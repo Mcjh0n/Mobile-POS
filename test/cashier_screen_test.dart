@@ -198,6 +198,17 @@ void main() {
     router.go('/cashier');
     await tester.pumpAndSettle();
 
+    // Products list is hidden by default until user searches.
+    expect(find.text('Oil Filter'), findsNothing);
+    expect(find.text('Cart is empty'), findsOneWidget);
+
+    final searchField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.hintText == 'Search name or barcode',
+    );
+    await tester.enterText(searchField, 'Oil');
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add Oil Filter'));
     await tester.pumpAndSettle();
     final increase = tester.widget<IconButton>(
@@ -207,34 +218,41 @@ void main() {
       ),
     );
     expect(increase.onPressed, isNull);
+    expect(find.text('Only 1 in stock'), findsOneWidget);
 
     await tester.tap(find.text('Inventory').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.point_of_sale_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('1 x P20.00'), findsOneWidget);
+    expect(find.text('P20.00 each'), findsOneWidget);
 
-    final percentage = find.text('Percentage');
-    await tester.ensureVisible(percentage);
-    await tester.tap(percentage);
+    // Apply a percentage discount via bottom sheet (admin PIN required for cashier).
+    await tester.tap(find.text('Add discount'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Percentage'));
     await tester.pumpAndSettle();
     Finder field(String label) => find.byWidgetPredicate(
       (widget) => widget is TextField && widget.decoration?.labelText == label,
     );
-    await tester.enterText(field('Discount (%)'), '12.50');
+    await tester.enterText(field('Percentage (%)'), '12.50');
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(PosMoneyRow, 'Discount amount'), findsOneWidget);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Admin PIN'), '1234');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discount 12.50%'), findsOneWidget);
     expect(find.text('P17.50'), findsOneWidget);
-    await tester.ensureVisible(field('Cash received (P)'));
-    await tester.enterText(field('Cash received (P)'), '20');
+
+    // Open pay sheet and verify change calculation.
+    await tester.tap(find.text('Pay P17.50'));
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.widgetWithText(PosMoneyRow, 'Change / Sukli'),
-        matching: find.text('P2.50'),
-      ),
-      findsOneWidget,
-    );
+    await tester.enterText(field('Cash received'), '20');
+    await tester.pumpAndSettle();
+    expect(find.text('P2.50'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Complete sale'))).pop();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
@@ -245,12 +263,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.point_of_sale_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('1 x P20.00'), findsOneWidget);
+    expect(find.text('P20.00 each'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Remove item'));
     await tester.pumpAndSettle();
-    expect(find.text('Scan or add a product to start a sale.'), findsOneWidget);
+    expect(find.text('Cart is empty'), findsOneWidget);
 
+    await tester.enterText(searchField, 'Oil');
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add Oil Filter'));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.settings_outlined));
@@ -266,6 +286,145 @@ void main() {
     await tester.tap(find.text('New Cashier').last);
     await tester.pumpAndSettle();
     expect(find.text('New Cashier'), findsOneWidget);
+  });
+
+  group('Cashier Task 5E widget tests', () {
+    Future<void> pumpCashier(
+      WidgetTester tester, {
+      List<Product> products = const [
+        Product(
+          id: 1,
+          name: 'Spark Plug',
+          barcode: '111222',
+          category: 'Engine',
+          price: 8000,
+          stock: 10,
+          lowStockLevel: 2,
+        ),
+        Product(
+          id: 2,
+          name: 'Brake Pad',
+          barcode: '333444',
+          category: 'Brakes',
+          price: 15000,
+          stock: 0,
+          lowStockLevel: 2,
+        ),
+      ],
+    }) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            printerStartupProvider.overrideWith((ref) async {}),
+            printerConnectedProvider.overrideWith((ref) async => false),
+            sessionProvider.overrideWith(_SignedInCashier.new),
+            shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
+            shopInfoProvider.overrideWith(
+              (ref) async => (name: 'Parts Shop', address: '', footer: ''),
+            ),
+            loginUsersProvider.overrideWith(
+              (ref) async => const [LoginUser(2, 'Cashier')],
+            ),
+            inventoryProductsProvider.overrideWith((ref) async => products),
+          ],
+          child: const PosApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PosApp)),
+      );
+      container.read(routerProvider).go('/cashier');
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('results hidden when search is empty and shown when typing', (
+      tester,
+    ) async {
+      await pumpCashier(tester);
+      expect(find.text('Spark Plug'), findsNothing);
+      expect(find.text('Brake Pad'), findsNothing);
+      expect(find.text('Cart is empty'), findsOneWidget);
+
+      final searchField = find.byWidgetPredicate(
+        (w) =>
+            w is TextField && w.decoration?.hintText == 'Search name or barcode',
+      );
+      await tester.enterText(searchField, 'Spark');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Spark Plug'), findsOneWidget);
+      expect(find.text('10 in stock'), findsOneWidget);
+    });
+
+    testWidgets('out-of-stock row cannot be added', (tester) async {
+      await pumpCashier(tester);
+
+      final searchField = find.byWidgetPredicate(
+        (w) =>
+            w is TextField && w.decoration?.hintText == 'Search name or barcode',
+      );
+      await tester.enterText(searchField, 'Brake');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Brake Pad'), findsOneWidget);
+      expect(find.text('Out of stock'), findsOneWidget);
+      expect(find.byTooltip('Add Brake Pad'), findsNothing);
+
+      await tester.tap(find.text('Brake Pad'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cart is empty'), findsOneWidget);
+    });
+
+    testWidgets('Pay button is disabled when cart is empty', (tester) async {
+      await pumpCashier(tester);
+
+      final payButton = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Pay P0.00'),
+      );
+      expect(payButton.onPressed, isNull);
+    });
+
+    testWidgets('change calculation shows short and valid change', (
+      tester,
+    ) async {
+      await pumpCashier(tester);
+
+      final searchField = find.byWidgetPredicate(
+        (w) =>
+            w is TextField && w.decoration?.hintText == 'Search name or barcode',
+      );
+      await tester.enterText(searchField, 'Spark');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add Spark Plug'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Pay P80.00'));
+      await tester.pumpAndSettle();
+
+      final cashField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Cash received',
+      );
+      await tester.enterText(cashField, '50');
+      await tester.pumpAndSettle();
+      expect(find.text('Short by P30.00'), findsOneWidget);
+      final confirmDisabled = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Complete sale'),
+      );
+      expect(confirmDisabled.onPressed, isNull);
+
+      await tester.tap(find.text('P100'));
+      await tester.pumpAndSettle();
+      expect(find.text('P20.00'), findsOneWidget);
+      final confirmEnabled = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Complete sale'),
+      );
+      expect(confirmEnabled.onPressed, isNotNull);
+    });
   });
 }
 
