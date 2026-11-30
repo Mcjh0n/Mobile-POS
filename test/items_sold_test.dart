@@ -117,6 +117,28 @@ void main() {
       excel['Items Sold'].rows.first[1]?.value,
       TextCellValue('${isoDay(start)} to ${isoDay(day)}'),
     );
+    expect(excel['Items Sold'].rows[1][1]?.value, DoubleCellValue(9.98));
+    expect(excel['Items Sold'].rows[5][3]?.value, DoubleCellValue(6.02));
+    expect(
+      excel['Items Sold'].rows[5][3]?.cellStyle?.numberFormat.formatCode,
+      '#,##0.00',
+    );
+    expect(excel['Items Sold'].rows.last[3]?.value, isA<FormulaCellValue>());
+    final transactionsExcel = Excel.decodeBytes(
+      await repository.exportRange(range, items: false),
+    );
+    expect(
+      transactionsExcel['Transactions'].rows[1][1]?.value,
+      isA<DateTimeCellValue>(),
+    );
+    expect(
+      transactionsExcel['Transactions'].rows[1][4]?.value,
+      DoubleCellValue(4.99),
+    );
+    expect(
+      transactionsExcel['Transactions'].rows.last[4]?.value,
+      isA<FormulaCellValue>(),
+    );
 
     session = cashier;
     report = await repository.rangeReport(range);

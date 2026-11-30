@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
 
+import '../../../core/utils/excel_utils.dart';
 import '../domain/product.dart';
 
 const inventoryColumns = [
@@ -67,6 +68,62 @@ List<ImportRow> previewWorkbook(Uint8List bytes) {
     }
   }
   return preview;
+}
+
+Uint8List exportInventoryWorkbook(List<Product> products) {
+  final workbook = Excel.createExcel();
+  final sheet = workbook['Sheet1'];
+  const headerRow = 0;
+  const firstDataRow = 1;
+  sheet.appendRow(
+    [
+      'Product',
+      'Barcode',
+      'Category',
+      'Stock',
+      'Low stock alert at',
+      'Unit price (PHP)',
+      'Cost (PHP)',
+      'Stock cost value (PHP)',
+      'Potential sales value (PHP)',
+    ].map(TextCellValue.new).toList(),
+  );
+  for (var index = 0; index < products.length; index++) {
+    final product = products[index];
+    final excelRow = firstDataRow + index + 1;
+    sheet.appendRow([
+      safeExcelText(product.name),
+      safeExcelText(product.barcode),
+      safeExcelText(product.category),
+      IntCellValue(product.stock),
+      IntCellValue(product.lowStockLevel),
+      excelPesos(product.price),
+      excelPesos(product.cost!),
+      FormulaCellValue('D$excelRow*G$excelRow'),
+      FormulaCellValue('D$excelRow*F$excelRow'),
+    ]);
+  }
+  final totalRow = firstDataRow + products.length;
+  sheet.appendRow([
+    TextCellValue('TOTAL'),
+    null,
+    null,
+    excelSum(3, firstDataRow, totalRow - 1),
+    null,
+    null,
+    null,
+    excelSum(7, firstDataRow, totalRow - 1),
+    excelSum(8, firstDataRow, totalRow - 1),
+  ]);
+  formatExcelHeader(sheet, headerRow, 9);
+  boldExcelRow(sheet, totalRow, 9);
+  formatExcelColumns(
+    sheet,
+    firstRow: firstDataRow,
+    rowCount: totalRow + 1,
+    moneyColumns: [5, 6, 7, 8],
+  );
+  return encodeExcel(workbook, frozenRows: const {1: 1});
 }
 
 String? _value(CellValue? value) => switch (value) {

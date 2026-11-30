@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/domain/product.dart';
+import '../../inventory/presentation/quick_add_stock_sheet.dart';
 import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sales_report.dart';
 import '../../sales/presentation/sales_screen.dart';
@@ -18,6 +19,7 @@ class HomeScreen extends ConsumerWidget {
     final today = ref.watch(salesReportProvider(SalesPeriod.daily));
     final recent = ref.watch(salesReportProvider(SalesPeriod.total));
     final products = ref.watch(inventoryProductsProvider);
+    final admin = ref.watch(sessionProvider)?.isAdmin == true;
     return ListView(
       padding: posPagePadding(context),
       children: [
@@ -72,7 +74,15 @@ class HomeScreen extends ConsumerWidget {
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [for (final item in low) _LowStockCard(item)],
+              children: [
+                for (final item in low)
+                  _LowStockCard(
+                    item,
+                    onRestock: admin
+                        ? () => openQuickAddStock(context, ref, item)
+                        : null,
+                  ),
+              ],
             );
           },
         ),
@@ -161,9 +171,7 @@ void showLowStockAlerts(BuildContext context) {
                               onOpen: () =>
                                   open('/inventory/product/${item.id}'),
                               onRestock: admin
-                                  ? () => open(
-                                      '/inventory/edit/${item.id}?restock=true',
-                                    )
+                                  ? () => openQuickAddStock(context, ref, item)
                                   : null,
                             ),
                         ],
@@ -251,7 +259,7 @@ class _LowStockCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: onRestock,
                   icon: const Icon(Icons.add_box_outlined),
-                  label: const Text('Restock'),
+                  label: const Text('Add stock'),
                 ),
             ],
           ),

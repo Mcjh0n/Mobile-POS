@@ -69,6 +69,11 @@ void main() {
           [earlier],
         );
         for (final statement in [
+          'DROP INDEX stock_logs_reversal',
+          'ALTER TABLE stock_logs DROP COLUMN note',
+          'ALTER TABLE stock_logs DROP COLUMN reversed_log_id',
+          'ALTER TABLE stock_logs DROP COLUMN previous_cost',
+          'ALTER TABLE stock_logs DROP COLUMN new_cost',
           'DROP INDEX products_by_name',
           'DROP INDEX products_by_barcode',
           'DROP TABLE sale_reversals',
@@ -182,7 +187,16 @@ void main() {
         await sales.exportExcel(SalesPeriod.total),
       );
       expect(excel.tables.keys, containsAll(['Summary', 'Transactions']));
-      expect(excel['Summary'].rows[1][1]?.value, IntCellValue(2000));
+      expect(excel['Summary'].rows[1][1]?.value, IntCellValue(20));
+      expect(
+        excel['Summary'].rows[1][1]?.cellStyle?.numberFormat.formatCode,
+        '#,##0.00',
+      );
+      expect(excel['Transactions'].rows[1][1]?.value, isA<DateTimeCellValue>());
+      expect(
+        excel['Transactions'].rows.last[4]?.value,
+        isA<FormulaCellValue>(),
+      );
       expect(
         excel['Transactions'].rows[1].last?.value,
         TextCellValue('Refunded'),

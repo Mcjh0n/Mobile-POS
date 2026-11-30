@@ -10,6 +10,7 @@ import '../../features/home/presentation/home_screen.dart';
 import '../../features/inventory/presentation/inventory_import.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
 import '../../features/inventory/presentation/product_editor.dart';
+import '../../features/inventory/presentation/receive_stock_screen.dart';
 import '../../features/printer/presentation/printer_screen.dart';
 import '../../features/sales/presentation/sale_detail_screen.dart';
 import '../../features/sales/presentation/sales_screen.dart';
@@ -38,16 +39,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/inventory/add', builder: (_, _) => const ProductEditor()),
       GoRoute(
+        path: '/inventory/receive',
+        builder: (_, _) => const ReceiveStockScreen(),
+      ),
+      GoRoute(
         path: '/inventory/product/:id',
         builder: (_, state) =>
             ProductDetails(id: int.tryParse(state.pathParameters['id']!) ?? -1),
       ),
       GoRoute(
         path: '/inventory/edit/:id',
-        builder: (_, state) => ProductEditor(
-          id: int.tryParse(state.pathParameters['id']!) ?? -1,
-          restock: state.uri.queryParameters['restock'] == 'true',
-        ),
+        builder: (_, state) =>
+            ProductEditor(id: int.tryParse(state.pathParameters['id']!) ?? -1),
       ),
       GoRoute(
         path: '/inventory/import',

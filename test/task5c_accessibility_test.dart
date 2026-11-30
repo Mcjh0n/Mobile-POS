@@ -107,7 +107,11 @@ void main() {
         await _reveal(tester, find.text('Brake Pad').last);
         _foreground(tester, 'Brake Pad');
         await _guidelines(tester);
-        await _reveal(tester, find.text('Pick date'));
+        await tester.drag(
+          find.byKey(const ValueKey('sales-date-filter-scroll')),
+          const Offset(-500, 0),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Pick date'));
         await tester.pumpAndSettle();
         _foreground(tester, 'One date');
@@ -355,6 +359,41 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Sales filters stay compact and date chips scroll at 360px', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(tester, '/sales', size: const Size(360, 740));
+
+    final header = find.byKey(const ValueKey('sales-filter-header'));
+    expect(tester.getSize(header).height, lessThan(160));
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('sales-view-segmented-control')))
+          .height,
+      48,
+    );
+    final dateFilters = tester.widget<ListView>(
+      find.byKey(const ValueKey('sales-date-filter-scroll')),
+    );
+    expect(dateFilters.scrollDirection, Axis.horizontal);
+    await tester.drag(
+      find.byKey(const ValueKey('sales-date-filter-scroll')),
+      const Offset(-400, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pick date'), findsOneWidget);
+    await tester.tap(find.text('Items Sold'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('sales-view-segmented-control')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await _guidelines(tester);
+  });
 
   testWidgets('Shop info actions stay above the keyboard at 360px', (
     tester,

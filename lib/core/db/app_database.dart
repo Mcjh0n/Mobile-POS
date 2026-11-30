@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -48,6 +48,7 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 2) await _createSalesReportingSchema();
         if (from < 3) await _addProductArchiveFlag();
         if (from < 4) await _addReceiptSnapshotSchema();
+        if (from < 5) await _addStockLogMetadata();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -56,6 +57,23 @@ class AppDatabase extends GeneratedDatabase {
   Future<void> _addProductArchiveFlag() => customStatement(
     'ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))',
   );
+
+  Future<void> _addStockLogMetadata() async {
+    await customStatement(
+      "ALTER TABLE stock_logs ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+    );
+    await customStatement(
+      'ALTER TABLE stock_logs ADD COLUMN reversed_log_id INTEGER REFERENCES stock_logs(id)',
+    );
+    await customStatement(
+      'ALTER TABLE stock_logs ADD COLUMN previous_cost INTEGER',
+    );
+    await customStatement('ALTER TABLE stock_logs ADD COLUMN new_cost INTEGER');
+    await customStatement(
+      'CREATE UNIQUE INDEX stock_logs_reversal ON stock_logs (reversed_log_id) '
+      'WHERE reversed_log_id IS NOT NULL',
+    );
+  }
 
   Future<void> _addReceiptSnapshotSchema() async {
     await customStatement('ALTER TABLE sales ADD COLUMN receipt_snapshot TEXT');
@@ -206,9 +224,14 @@ const _schema = [
     previous_stock INTEGER NOT NULL CHECK (previous_stock >= 0),
     new_stock INTEGER NOT NULL CHECK (new_stock >= 0),
     reason TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    note TEXT NOT NULL DEFAULT '',
+    reversed_log_id INTEGER REFERENCES stock_logs(id),
+    previous_cost INTEGER,
+    new_cost INTEGER
   )
   ''',
+  'CREATE UNIQUE INDEX stock_logs_reversal ON stock_logs (reversed_log_id) WHERE reversed_log_id IS NOT NULL',
   '''
   CREATE TABLE settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),

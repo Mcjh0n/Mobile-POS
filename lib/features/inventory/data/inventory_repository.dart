@@ -7,6 +7,7 @@ import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
 import '../../sales/data/sales_repository.dart';
+import 'excel_inventory.dart';
 import '../domain/product.dart';
 
 final Provider<InventoryRepository> inventoryRepositoryProvider =
@@ -18,6 +19,7 @@ final Provider<InventoryRepository> inventoryRepositoryProvider =
           // Refresh a dependent provider without creating a reverse dependency.
           if (!ref.mounted) return;
           ref.container.invalidate(inventoryProductsProvider, asReload: true);
+          ref.container.invalidate(stockHistoryProvider);
           ref.container.invalidate(rangeSalesProvider);
         },
       );
@@ -34,6 +36,12 @@ final cashierSearchProvider = FutureProvider.autoDispose
     .family<List<Product>, String>((ref, query) {
       ref.watch(sessionProvider);
       return ref.watch(inventoryRepositoryProvider).searchForCashier(query);
+    });
+
+final stockHistoryProvider = FutureProvider.autoDispose
+    .family<List<StockHistoryEntry>, int>((ref, productId) {
+      ref.watch(sessionProvider);
+      return ref.watch(inventoryRepositoryProvider).stockHistory(productId);
     });
 
 class InventoryRepository {
@@ -82,6 +90,15 @@ class InventoryRepository {
         .toList();
   }
 
+  Future<Uint8List> exportExcel() async {
+    final session = _authorize(admin: true);
+    final products = await list();
+    if (!identical(session, _authorize(admin: true))) {
+      throw const InventoryException('Your session changed.');
+    }
+    return exportInventoryWorkbook(products);
+  }
+
   Future<List<Product>> searchForCashier(String query) async {
     final session = _authorize();
     final value = query.trim();
@@ -101,6 +118,59 @@ class InventoryRepository {
     }
     return [for (final row in rows) _product(row)];
   }
+
+  Future<Product?> findForRestock(String barcode) async {
+    final session = _authorize(admin: true);
+    final row = await _db
+        .customSelect(
+          'SELECT id, name, barcode, category, cost, price, stock, low_stock_level '
+          'FROM products WHERE barcode = ? AND archived = 0 LIMIT 1',
+          variables: [Variable(barcode)],
+        )
+        .getSingleOrNull();
+    if (!identical(session, _authorize(admin: true))) {
+      throw const InventoryException('Your session changed.');
+    }
+    return row == null
+        ? null
+        : Product(
+            id: row.read<int>('id'),
+            name: row.read<String>('name'),
+            barcode: row.read<String>('barcode'),
+            category: row.read<String>('category'),
+            cost: row.read<int>('cost'),
+            price: row.read<int>('price'),
+            stock: row.read<int>('stock'),
+            lowStockLevel: row.read<int>('low_stock_level'),
+          );
+  }
+
+  Future<StockChange> restock({
+    required int productId,
+    required int quantity,
+    String note = '',
+    int? newCost,
+  }) async {
+    _authorize(admin: true);
+    final change = await StockRepository(_db, _session).restock(
+      productId: productId,
+      quantity: quantity,
+      note: note,
+      newCost: newCost,
+    );
+    _onChange();
+    return change;
+  }
+
+  Future<StockChange> undoRestock(int logId) async {
+    _authorize(admin: true);
+    final change = await StockRepository(_db, _session).undoRestock(logId);
+    _onChange();
+    return change;
+  }
+
+  Future<List<StockHistoryEntry>> stockHistory(int productId) =>
+      StockRepository(_db, _session).history(productId);
 
   Future<Product?> findCashierBarcode(String barcode) async {
     final session = _authorize();

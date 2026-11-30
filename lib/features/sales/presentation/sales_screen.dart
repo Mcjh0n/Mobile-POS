@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
@@ -63,6 +64,10 @@ class SalesScreen extends ConsumerStatefulWidget {
 }
 
 class _SalesScreenState extends ConsumerState<SalesScreen> {
+  final ScrollController _dateFilterController = ScrollController();
+  late final Map<_Quick, GlobalKey> _dateChipKeys = {
+    for (final quick in _Quick.values) quick: GlobalKey(),
+  };
   late SalesRange _range;
   _Quick _quick = _Quick.today;
   _Sort _sort = _Sort.quantity;
@@ -76,6 +81,29 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     super.initState();
     final today = localDay(DateTime.now());
     _range = SalesRange(today, today);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scrollSelectedDateIntoView();
+    });
+  }
+
+  @override
+  void dispose() {
+    _dateFilterController.dispose();
+    super.dispose();
+  }
+
+  void _scrollSelectedDateIntoView() {
+    final context = _dateChipKeys[_quick]?.currentContext;
+    if (context != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          context,
+          alignment: .5,
+          duration: PosStyle.transition,
+          curve: Curves.easeOut,
+        ),
+      );
+    }
   }
 
   Future<void> _select(_Quick quick) async {
@@ -140,11 +168,16 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     _update(quick, SalesRange(start, quick == _Quick.yesterday ? start! : now));
   }
 
-  void _update(_Quick quick, SalesRange range) => setState(() {
-    _quick = quick;
-    _range = range;
-    _highlight = null;
-  });
+  void _update(_Quick quick, SalesRange range) {
+    setState(() {
+      _quick = quick;
+      _range = range;
+      _highlight = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scrollSelectedDateIntoView();
+    });
+  }
 
   Future<void> _export(RangeSalesReport report) async {
     setState(() => _exporting = true);
@@ -187,94 +220,217 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         : start == end
         ? _date(end)
         : '${start.year == end.year ? _monthDay(start) : _date(start)} - ${_date(end)}';
+    final data = report.asData?.value;
     return RefreshIndicator(
       onRefresh: () async => ref.refresh(provider.future),
-      child: ListView(
+      child: CustomScrollView(
+        key: const ValueKey('sales-scroll-view'),
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: posPagePadding(context),
-        children: [
-          const Text('Sales', style: PosStyle.greeting),
-          const SizedBox(height: PosStyle.gap),
-          Wrap(
-            spacing: PosStyle.small,
-            runSpacing: PosStyle.small,
-            children: [
-              PosFilter(
-                'Transactions',
-                selected: !_items,
-                onTap: () => setState(() => _items = false),
-              ),
-              PosFilter(
-                'Items Sold',
-                selected: _items,
-                onTap: () => setState(() => _items = true),
-              ),
-            ],
+        slivers: [
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _SalesFilterHeader(child: _filters(period, admin, data)),
           ),
-          const SizedBox(height: PosStyle.gap),
-          Wrap(
-            spacing: PosStyle.small,
-            runSpacing: PosStyle.small,
-            children: [
-              for (final quick in _Quick.values)
-                PosFilter(
-                  quick.label,
-                  selected: quick == _quick,
-                  icon: quick == _Quick.custom
-                      ? Icons.calendar_today_outlined
-                      : null,
-                  onTap: () => _select(quick),
-                ),
-            ],
-          ),
-          const SizedBox(height: PosStyle.small),
-          Text(period, style: PosStyle.subtitle),
-          const SizedBox(height: PosStyle.roomy),
-          ...report.when(
-            skipLoadingOnRefresh: false,
-            loading: () => [const PosSkeleton()],
-            error: (_, _) => [
-              PosState(
-                'Could not load sales.',
-                Icons.error_outline,
-                onRetry: () => ref.invalidate(provider),
-              ),
-            ],
-            data: (data) => [
-              PosSurface(
-                hero: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_items ? 'Items sold' : 'Net sales'),
-                    Text(pesos(data.total), style: PosStyle.heroTotal),
-                    Text(
-                      _items
-                          ? '${posCount(data.quantity, 'unit')} · ${posCount(data.items.length, 'product')}'
-                          : posCount(data.count, 'completed transaction'),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              PosStyle.inset,
+              PosStyle.inset,
+              PosStyle.inset,
+              PosStyle.center +
+                  PosStyle.roomy +
+                  MediaQuery.viewPaddingOf(context).bottom,
+            ),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate(
+                report.when(
+                  skipLoadingOnRefresh: false,
+                  loading: () => [const PosSkeleton()],
+                  error: (_, _) => [
+                    PosState(
+                      'Could not load sales.',
+                      Icons.error_outline,
+                      onRetry: () => ref.invalidate(provider),
                     ),
+                  ],
+                  data: (data) => [
+                    PosSurface(
+                      hero: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_items ? 'Items sold' : 'Net sales'),
+                          Text(pesos(data.total), style: PosStyle.heroTotal),
+                          Text(
+                            _items
+                                ? '${posCount(data.quantity, 'unit')} · ${posCount(data.items.length, 'product')}'
+                                : posCount(data.count, 'completed transaction'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: PosStyle.roomy),
+                    ...(_items ? _itemsView(data, admin) : _transactions(data)),
                   ],
                 ),
               ),
-              if (admin) ...[
-                const SizedBox(height: PosStyle.inset),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: _exporting ? null : () => _export(data),
-                    icon: const Icon(Icons.file_download_outlined),
-                    label: Text(_exporting ? 'Exporting…' : 'Export Excel'),
-                  ),
-                ),
-              ],
-              const SizedBox(height: PosStyle.roomy),
-              ...(_items ? _itemsView(data, admin) : _transactions(data)),
-            ],
+            ),
           ),
         ],
       ),
     );
   }
+
+  Widget _filters(
+    String period,
+    bool admin,
+    RangeSalesReport? data,
+  ) => SizedBox(
+    key: const ValueKey('sales-filter-header'),
+    height: 152,
+    child: ColoredBox(
+      color: PosStyle.background,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: PosStyle.inset),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: PosStyle.target,
+              child: SegmentedButton<bool>(
+                key: const ValueKey('sales-view-segmented-control'),
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Transactions')),
+                  ButtonSegment(value: true, label: Text('Items Sold')),
+                ],
+                selected: {_items},
+                onSelectionChanged: (selection) =>
+                    setState(() => _items = selection.single),
+                showSelectedIcon: false,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, PosStyle.target),
+                  padding: const EdgeInsets.symmetric(horizontal: PosStyle.gap),
+                ),
+              ),
+            ),
+            const SizedBox(height: PosStyle.ring),
+            SizedBox(
+              height: PosStyle.target,
+              child: Stack(
+                children: [
+                  ListView.separated(
+                    key: const ValueKey('sales-date-filter-scroll'),
+                    controller: _dateFilterController,
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.zero,
+                    itemCount: _Quick.values.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(width: PosStyle.small),
+                    itemBuilder: (context, index) {
+                      final quick = _Quick.values[index];
+                      final selected = quick == _quick;
+                      return SizedBox(
+                        key: _dateChipKeys[quick],
+                        height: PosStyle.target,
+                        child: OutlinedButton(
+                          onPressed: () => _select(quick),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, PosStyle.target),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: PosStyle.inset,
+                            ),
+                            backgroundColor: selected
+                                ? PosStyle.blue
+                                : PosStyle.white,
+                            foregroundColor: selected
+                                ? PosStyle.white
+                                : PosStyle.filterInk,
+                            side: BorderSide(
+                              color: selected ? PosStyle.blue : PosStyle.border,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (selected)
+                                const Icon(Icons.check, size: 18)
+                              else if (quick == _Quick.custom)
+                                const Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 18,
+                                ),
+                              if (selected || quick == _Quick.custom)
+                                const SizedBox(width: PosStyle.small),
+                              Text(quick.label, maxLines: 1, softWrap: false),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: SizedBox(
+                        width: 28,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                PosStyle.background.withValues(alpha: 0),
+                                PosStyle.background,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: PosStyle.ring),
+            SizedBox(
+              height: PosStyle.target,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      period,
+                      key: const ValueKey('sales-selected-period'),
+                      style: PosStyle.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
+                    ),
+                  ),
+                  if (admin) ...[
+                    const SizedBox(width: PosStyle.small),
+                    OutlinedButton.icon(
+                      key: const ValueKey('sales-export-button'),
+                      onPressed: data == null || _exporting
+                          ? null
+                          : () => _export(data),
+                      icon: const Icon(Icons.file_download_outlined),
+                      label: Text(_exporting ? 'Exporting…' : 'Export Excel'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, PosStyle.target),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: PosStyle.small,
+                        ),
+                        textStyle: PosStyle.chipText,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   List<Widget> _transactions(RangeSalesReport data) => [
     PosSurface(
@@ -441,6 +597,29 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       ],
     ),
   );
+}
+
+class _SalesFilterHeader extends SliverPersistentHeaderDelegate {
+  const _SalesFilterHeader({required this.child});
+
+  final Widget child;
+
+  @override
+  double get minExtent => 152;
+
+  @override
+  double get maxExtent => 152;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => child;
+
+  @override
+  bool shouldRebuild(_SalesFilterHeader oldDelegate) =>
+      child != oldDelegate.child;
 }
 
 int _axisStep(int peakCentavos) {

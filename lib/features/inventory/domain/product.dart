@@ -33,8 +33,8 @@ class Product {
       name: name,
       barcode: barcode,
       category: category,
-      cost: _money(cost, 'Cost'),
-      price: _money(price, 'Selling price'),
+      cost: centavosFromPesoInput(cost, label: 'Cost'),
+      price: centavosFromPesoInput(price, label: 'Selling price'),
       stock: _quantity(stock, 'Stock'),
       lowStockLevel: _quantity(low, 'Low stock level'),
     );
@@ -49,7 +49,7 @@ int _quantity(String value, String label) {
   return number;
 }
 
-int _money(String value, String label) {
+int centavosFromPesoInput(String value, {String label = 'Amount'}) {
   if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value)) {
     throw FormatException(
       '$label must be a peso amount with up to two decimal places.',

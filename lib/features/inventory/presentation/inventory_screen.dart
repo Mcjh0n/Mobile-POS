@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,8 @@ import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
+import 'inventory_error.dart';
+import 'quick_add_stock_sheet.dart';
 
 enum _InventorySort {
   name('A-Z'),
@@ -28,6 +31,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   String _search = '';
   bool _lowOnly = false;
   bool _deleting = false;
+  bool _exporting = false;
   _InventorySort _sort = _InventorySort.name;
 
   Future<void> _remove(Product product) async {
@@ -75,6 +79,32 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       if (mounted) showInventoryError(context, error);
     } finally {
       if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    try {
+      final bytes = await ref.read(inventoryRepositoryProvider).exportExcel();
+      if (!mounted) return;
+      final path = await FilePicker.saveFile(
+        fileName: 'inventory.xlsx',
+        bytes: bytes,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: 'Export inventory',
+      );
+      if (mounted && path != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Inventory report saved.')),
+        );
+      }
+    } on InventoryException catch (error) {
+      if (mounted) showInventoryError(context, error);
+    } catch (_) {
+      if (mounted) showInventoryError(context, 'Could not export inventory.');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -130,6 +160,16 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       onPressed: () => context.push('/inventory/add'),
                       icon: const Icon(Icons.add),
                       label: const Text('Add product'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => context.push('/inventory/receive'),
+                      icon: const Icon(Icons.qr_code_scanner_outlined),
+                      label: const Text('Receive stock'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _exporting ? null : _export,
+                      icon: const Icon(Icons.file_download_outlined),
+                      label: Text(_exporting ? 'Exporting…' : 'Export Excel'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => context.push('/inventory/import'),
@@ -228,6 +268,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       onEdit: admin
                           ? () => context.push('/inventory/edit/${item.id}')
                           : null,
+                      onAddStock: admin
+                          ? () => openQuickAddStock(context, ref, item)
+                          : null,
                       onRemove: admin && !_deleting
                           ? () => _remove(item)
                           : null,
@@ -250,11 +293,13 @@ class ProductSummary extends StatelessWidget {
     required this.admin,
     this.onEdit,
     this.onRemove,
+    this.onAddStock,
   });
   final Product product;
   final bool admin;
   final VoidCallback? onEdit;
   final VoidCallback? onRemove;
+  final VoidCallback? onAddStock;
 
   @override
   Widget build(BuildContext context) => Opacity(
@@ -329,6 +374,18 @@ class ProductSummary extends StatelessWidget {
               Text(pesos(product.price), style: PosStyle.money),
             ],
           ),
+          if (onAddStock != null)
+            Padding(
+              padding: const EdgeInsets.only(top: PosStyle.gap),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: onAddStock,
+                  icon: const Icon(Icons.add_box_outlined),
+                  label: const Text('Add stock'),
+                ),
+              ),
+            ),
           if (admin && product.cost != null) ...[
             const SizedBox(height: PosStyle.small),
             Text.rich(
@@ -382,17 +439,15 @@ class ProductDetails extends ConsumerWidget {
                 ];
               }
               return [
-                ProductSummary(product: product, admin: admin),
-                if (admin)
-                  Padding(
-                    padding: const EdgeInsets.only(top: PosStyle.gap),
-                    child: FilledButton.icon(
-                      onPressed: () =>
-                          context.push('/inventory/edit/$id?restock=true'),
-                      icon: const Icon(Icons.add_box_outlined),
-                      label: const Text('Restock'),
-                    ),
-                  ),
+                ProductSummary(
+                  product: product,
+                  admin: admin,
+                  onAddStock: admin
+                      ? () => openQuickAddStock(context, ref, product)
+                      : null,
+                ),
+                const SizedBox(height: PosStyle.roomy),
+                _StockHistory(productId: id),
               ];
             },
           ),
@@ -402,13 +457,61 @@ class ProductDetails extends ConsumerWidget {
   }
 }
 
-void showInventoryError(BuildContext context, Object error) {
-  final text = switch (error) {
-    InventoryException() => error.message,
-    FormatException() => error.message,
-    _ => 'Could not complete the action. Please try again.',
-  };
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+class _StockHistory extends ConsumerWidget {
+  const _StockHistory({required this.productId});
+  final int productId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text('Stock history', style: PosStyle.section),
+      const SizedBox(height: PosStyle.gap),
+      ref
+          .watch(stockHistoryProvider(productId))
+          .when(
+            loading: () => const PosSkeleton(),
+            error: (_, _) => const PosState(
+              'Could not load stock history.',
+              Icons.error_outline,
+            ),
+            data: (entries) => entries.isEmpty
+                ? const PosState(
+                    'No stock changes yet.',
+                    Icons.history_outlined,
+                  )
+                : Column(
+                    children: [
+                      for (final entry in entries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: PosStyle.gap),
+                          child: PosSurface(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${entry.quantity > 0 ? '+' : ''}${entry.quantity} ${entry.reason}',
+                                  style: PosStyle.cardTitle,
+                                ),
+                                Text(
+                                  '${MaterialLocalizations.of(context).formatShortDate(entry.date)} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(entry.date))} · ${entry.user}',
+                                  style: PosStyle.subtitle,
+                                ),
+                                Text(
+                                  'Before ${entry.previousStock} · After ${entry.stock}',
+                                  style: PosStyle.subtitle,
+                                ),
+                                if (entry.note.isNotEmpty)
+                                  Text(entry.note, style: PosStyle.subtitle),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+    ],
+  );
 }
 
 class InventoryActionPage extends ConsumerWidget {

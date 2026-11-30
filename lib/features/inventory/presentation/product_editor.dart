@@ -11,9 +11,8 @@ import '../domain/product.dart';
 import 'inventory_screen.dart';
 
 class ProductEditor extends ConsumerWidget {
-  const ProductEditor({super.key, this.id, this.restock = false});
+  const ProductEditor({super.key, this.id});
   final int? id;
-  final bool restock;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => InventoryActionPage(
@@ -33,11 +32,7 @@ class ProductEditor extends ConsumerWidget {
                   final item = items.where((item) => item.id == id).firstOrNull;
                   return item == null || item.cost == null
                       ? const Center(child: Text('Product unavailable.'))
-                      : _ProductForm(
-                          key: ValueKey(id),
-                          product: item,
-                          restock: restock,
-                        );
+                      : _ProductForm(key: ValueKey(id), product: item);
                 },
               ),
   );
@@ -54,9 +49,8 @@ const _labels = [
 ];
 
 class _ProductForm extends ConsumerStatefulWidget {
-  const _ProductForm({super.key, this.product, this.restock = false});
+  const _ProductForm({super.key, this.product});
   final Product? product;
-  final bool restock;
 
   @override
   ConsumerState<_ProductForm> createState() => _ProductFormState();
@@ -65,6 +59,7 @@ class _ProductForm extends ConsumerStatefulWidget {
 class _ProductFormState extends ConsumerState<_ProductForm> {
   late final List<TextEditingController> _fields;
   final _reason = TextEditingController();
+  String _stockReason = 'Count correction';
   bool _busy = false;
   String? _error;
 
@@ -93,6 +88,10 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
     final price = double.tryParse(_fields[4].text.trim());
     return cost != null && price != null && price < cost;
   }
+
+  bool get _stockChanged =>
+      widget.product != null &&
+      int.tryParse(_fields[5].text.trim()) != widget.product!.stock;
 
   @override
   void dispose() {
@@ -154,13 +153,16 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
       final product = Product.fromFields(
         _fields.map((field) => field.text).toList(),
       );
+      final reason = widget.product == null
+          ? 'Initial stock'
+          : !_stockChanged
+          ? ''
+          : _stockReason == 'Other'
+          ? _reason.text.trim()
+          : _stockReason;
       await ref
           .read(inventoryRepositoryProvider)
-          .save(
-            product,
-            id: widget.product?.id,
-            reason: widget.product == null ? 'Initial stock' : _reason.text,
-          );
+          .save(product, id: widget.product?.id, reason: reason);
       if (mounted) context.go('/inventory');
     } catch (error) {
       if (mounted) {
@@ -192,13 +194,16 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
           child: TextField(
             controller: _fields[index],
             enabled: !_busy,
-            autofocus: widget.restock && index == 5,
-            onChanged: index == 3 || index == 4 ? (_) => setState(() {}) : null,
+            onChanged: index == 3 || index == 4 || index == 5
+                ? (_) => setState(() {})
+                : null,
             keyboardType: index >= 3
                 ? TextInputType.numberWithOptions(decimal: index < 5)
                 : TextInputType.text,
             decoration: InputDecoration(
-              labelText: _labels[index],
+              labelText: index == 5 && widget.product != null
+                  ? 'Adjust / correct stock'
+                  : _labels[index],
               helperText: index == 6
                   ? 'Item is marked LOW when stock is at or below this number'
                   : null,
@@ -223,13 +228,32 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
             uppercase: false,
           ),
         ),
-      if (widget.product != null)
-        TextField(
-          controller: _reason,
-          enabled: !_busy,
+      if (_stockChanged)
+        DropdownButtonFormField<String>(
+          initialValue: _stockReason,
           decoration: const InputDecoration(
             labelText: 'Reason for stock change',
           ),
+          items: [
+            for (final reason in [
+              'Damaged',
+              'Lost',
+              'Count correction',
+              'Other',
+            ])
+              DropdownMenuItem(value: reason, child: Text(reason)),
+          ],
+          onChanged: _busy
+              ? null
+              : (reason) {
+                  if (reason != null) setState(() => _stockReason = reason);
+                },
+        ),
+      if (_stockChanged && _stockReason == 'Other')
+        TextField(
+          controller: _reason,
+          enabled: !_busy,
+          decoration: const InputDecoration(labelText: 'Enter reason'),
         ),
       if (_error case final error?) ...[
         const SizedBox(height: 12),

@@ -6,6 +6,7 @@ import '../../../core/auth/admin_pin.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/db/stock_repository.dart';
+import '../../../core/utils/excel_utils.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
 import '../../cashier/domain/receipt.dart';
@@ -294,36 +295,56 @@ class SalesRepository {
     final summary = excel['Summary'];
     summary.appendRow([TextCellValue('Period'), TextCellValue(period.label)]);
     summary.appendRow([
-      TextCellValue('Net total (centavos)'),
-      IntCellValue(report.total),
+      TextCellValue('Net total (PHP)'),
+      excelPesos(report.total),
     ]);
     summary.appendRow([
       TextCellValue('Completed transactions'),
       IntCellValue(report.count),
     ]);
     summary.appendRow([]);
+    const summaryHeaderRow = 4;
+    const summaryFirstDataRow = 5;
     summary.appendRow([
       TextCellValue('Chart period start'),
-      TextCellValue('Net total (centavos)'),
+      TextCellValue('Amount (PHP)'),
       TextCellValue('Completed transactions'),
     ]);
     for (final bucket in report.buckets) {
       summary.appendRow([
-        TextCellValue(bucket.start.toIso8601String().split('T').first),
-        IntCellValue(bucket.total),
+        excelLocalDate(bucket.start),
+        excelPesos(bucket.total),
         IntCellValue(bucket.count),
       ]);
     }
+    final summaryTotalRow = summaryFirstDataRow + report.buckets.length;
+    summary.appendRow([
+      TextCellValue('TOTAL'),
+      excelSum(1, summaryFirstDataRow, summaryTotalRow - 1),
+      excelSum(2, summaryFirstDataRow, summaryTotalRow - 1),
+    ]);
+    formatExcelHeader(summary, summaryHeaderRow, 3);
+    boldExcelRow(summary, summaryTotalRow, 3);
+    formatExcelColumns(
+      summary,
+      firstRow: 1,
+      rowCount: summaryTotalRow + 1,
+      moneyColumns: [1],
+      dateColumns: [0],
+    );
     final transactions = excel['Transactions'];
+    const transactionHeaderRow = 0;
+    const transactionFirstRow = 1;
     transactions.appendRow([
       for (final header in [
         'Receipt',
-        'Local time',
+        'Date and time',
         'Cashier',
-        'Total (centavos)',
-        'Discount (centavos)',
-        'Cash (centavos)',
-        'Change (centavos)',
+        'Quantity',
+        'Amount (PHP)',
+        'Discount (PHP)',
+        'Cash (PHP)',
+        'Change (PHP)',
         'Status',
       ])
         TextCellValue(header),
@@ -331,20 +352,46 @@ class SalesRepository {
     for (final sale in report.transactions) {
       transactions.appendRow([
         IntCellValue(sale.id),
-        TextCellValue(sale.createdAt.toString().substring(0, 19)),
-        TextCellValue(sale.cashier),
-        IntCellValue(sale.total),
-        IntCellValue(sale.discount),
-        IntCellValue(sale.cash),
-        IntCellValue(sale.cash - sale.total),
+        excelLocalDate(sale.createdAt),
+        safeExcelText(sale.cashier),
+        IntCellValue(sale.quantity),
+        excelPesos(sale.total),
+        excelPesos(sale.discount),
+        excelPesos(sale.cash),
+        excelPesos(sale.cash - sale.total),
         TextCellValue(sale.reversal?.label ?? 'Completed'),
       ]);
     }
-    final bytes = excel.encode();
-    if (bytes == null) {
-      throw const SalesException('Could not create the Excel workbook.');
+    final transactionTotalRow =
+        transactionFirstRow + report.transactions.length;
+    final firstExcelRow = transactionFirstRow + 1;
+    transactions.appendRow([
+      TextCellValue('TOTAL'),
+      null,
+      null,
+      excelSum(3, transactionFirstRow, transactionTotalRow - 1),
+      for (final column in ['E', 'F', 'G', 'H'])
+        report.transactions.isEmpty
+            ? FormulaCellValue('SUM(0)')
+            : FormulaCellValue(
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Completed",$column$firstExcelRow:$column$transactionTotalRow)',
+              ),
+      null,
+    ]);
+    formatExcelHeader(transactions, transactionHeaderRow, 9);
+    boldExcelRow(transactions, transactionTotalRow, 9);
+    formatExcelColumns(
+      transactions,
+      firstRow: transactionFirstRow,
+      rowCount: transactionTotalRow + 1,
+      moneyColumns: [4, 5, 6, 7],
+      dateColumns: [1],
+    );
+    try {
+      return encodeExcel(excel, frozenRows: {1: summaryHeaderRow + 1, 2: 1});
+    } on FormatException catch (error) {
+      throw SalesException(error.message);
     }
-    return Uint8List.fromList(bytes);
   }
 }
 

@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../data/excel_inventory.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
+import 'inventory_error.dart';
 import 'inventory_screen.dart';
 
 class InventoryImport extends ConsumerStatefulWidget {
@@ -93,7 +94,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Use the first worksheet of an .xlsx file. Enter costs and prices in pesos. '
+            'Use the first worksheet of an .xlsx file. Enter prices in pesos, e.g. 123.50. '
             'Format barcodes as text to preserve leading zeros. Matching barcodes update existing products.',
           ),
           const SizedBox(height: 8),

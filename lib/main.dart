@@ -35,7 +35,7 @@ class PosApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(printerStartupProvider);
     return MaterialApp.router(
-      title: 'Motor Parts POS',
+      title: 'JRT Sales',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       builder: clampPosTextScaling,

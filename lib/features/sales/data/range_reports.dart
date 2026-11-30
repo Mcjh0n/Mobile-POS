@@ -113,96 +113,177 @@ extension SalesDateReporting on SalesRepository {
     final name = items ? 'Items Sold' : 'Summary';
     workbook.rename('Sheet1', name);
     final sheet = workbook[name];
-    sheet.appendRow([
-      TextCellValue('Period'),
-      TextCellValue('${isoDay(report.start)} to ${isoDay(range.end)}'),
-    ]);
-    sheet.appendRow([
-      TextCellValue('Net sales (centavos)'),
-      IntCellValue(report.total),
-    ]);
-    sheet.appendRow([
-      TextCellValue(items ? 'Units sold' : 'Completed transactions'),
-      IntCellValue(items ? report.quantity : report.count),
-    ]);
     if (items) {
+      sheet.appendRow([
+        TextCellValue('Period'),
+        TextCellValue('${isoDay(report.start)} to ${isoDay(range.end)}'),
+      ]);
+      sheet.appendRow([
+        TextCellValue('Net sales (PHP)'),
+        excelPesos(report.total),
+      ]);
+      sheet.appendRow([
+        TextCellValue('Units sold'),
+        IntCellValue(report.quantity),
+      ]);
       sheet.appendRow([
         TextCellValue('Different products'),
         IntCellValue(report.items.length),
       ]);
+      const headerRow = 4;
+      const firstDataRow = 5;
       sheet.appendRow(
         _headers([
           'Product',
           'Barcode',
           'Quantity',
-          'Net sales (centavos)',
-          'Cost estimate (centavos)',
-          'Profit estimate (centavos)',
+          'Amount (PHP)',
+          'Cost (PHP)',
+          'Profit (PHP)',
         ]),
       );
       for (final item in report.items) {
         sheet.appendRow([
-          TextCellValue(item.name),
-          TextCellValue(item.barcode ?? ''),
+          safeExcelText(item.name),
+          safeExcelText(item.barcode ?? ''),
           IntCellValue(item.quantity),
-          IntCellValue(item.amount),
-          if (item.cost case final cost?) IntCellValue(cost) else null,
-          if (item.profit case final profit?) IntCellValue(profit) else null,
+          excelPesos(item.amount),
+          if (item.cost case final cost?) excelPesos(cost) else null,
+          if (item.profit case final profit?) excelPesos(profit) else null,
         ]);
       }
+      final totalRow = firstDataRow + report.items.length;
+      sheet.appendRow([
+        TextCellValue('TOTAL'),
+        null,
+        excelSum(2, firstDataRow, totalRow - 1),
+        excelSum(3, firstDataRow, totalRow - 1),
+        excelSum(4, firstDataRow, totalRow - 1),
+        excelSum(5, firstDataRow, totalRow - 1),
+      ]);
+      formatExcelHeader(sheet, headerRow, 6);
+      boldExcelRow(sheet, totalRow, 6);
+      formatExcelColumns(
+        sheet,
+        firstRow: 1,
+        rowCount: totalRow + 1,
+        moneyColumns: [1, 3, 4, 5],
+      );
+      return _encodeReport(workbook, {1: headerRow + 1});
     } else {
+      sheet.appendRow([
+        TextCellValue('Period'),
+        TextCellValue('${isoDay(report.start)} to ${isoDay(range.end)}'),
+      ]);
+      sheet.appendRow([
+        TextCellValue('Net sales (PHP)'),
+        excelPesos(report.total),
+      ]);
+      sheet.appendRow([
+        TextCellValue('Completed transactions'),
+        IntCellValue(report.count),
+      ]);
+      sheet.appendRow([]);
+      const headerRow = 4;
+      const firstDataRow = 5;
       sheet.appendRow(
         _headers([
           'Chart period start',
-          'Net sales (centavos)',
+          'Amount (PHP)',
           'Completed transactions',
         ]),
       );
       for (final bucket in report.buckets) {
         sheet.appendRow([
-          TextCellValue(isoDay(bucket.start)),
-          IntCellValue(bucket.total),
+          excelLocalDate(bucket.start),
+          excelPesos(bucket.total),
           IntCellValue(bucket.count),
         ]);
       }
+      final totalRow = firstDataRow + report.buckets.length;
+      sheet.appendRow([
+        TextCellValue('TOTAL'),
+        excelSum(1, firstDataRow, totalRow - 1),
+        excelSum(2, firstDataRow, totalRow - 1),
+      ]);
+      formatExcelHeader(sheet, headerRow, 3);
+      boldExcelRow(sheet, totalRow, 3);
+      formatExcelColumns(
+        sheet,
+        firstRow: 1,
+        rowCount: totalRow + 1,
+        moneyColumns: [1],
+        dateColumns: [0],
+      );
       final transactions = workbook['Transactions'];
+      const transactionHeaderRow = 0;
+      const transactionFirstRow = 1;
       transactions.appendRow(
         _headers([
           'Receipt',
-          'Local time',
+          'Date and time',
           'Cashier',
           'Quantity',
-          'Net sales (centavos)',
-          'Discount (centavos)',
-          'Cash (centavos)',
-          'Change (centavos)',
+          'Amount (PHP)',
+          'Discount (PHP)',
+          'Cash (PHP)',
+          'Change (PHP)',
           'Status',
         ]),
       );
       for (final sale in report.transactions) {
         transactions.appendRow([
           IntCellValue(sale.id),
-          TextCellValue(sale.createdAt.toString()),
-          TextCellValue(sale.cashier),
+          excelLocalDate(sale.createdAt),
+          safeExcelText(sale.cashier),
           IntCellValue(sale.quantity),
-          IntCellValue(sale.total),
-          IntCellValue(sale.discount),
-          IntCellValue(sale.cash),
-          IntCellValue(sale.cash - sale.total),
+          excelPesos(sale.total),
+          excelPesos(sale.discount),
+          excelPesos(sale.cash),
+          excelPesos(sale.cash - sale.total),
           TextCellValue(sale.reversal?.label ?? 'Paid'),
         ]);
       }
+      final transactionTotalRow =
+          transactionFirstRow + report.transactions.length;
+      final firstExcelRow = transactionFirstRow + 1;
+      transactions.appendRow([
+        TextCellValue('TOTAL'),
+        null,
+        null,
+        excelSum(3, transactionFirstRow, transactionTotalRow - 1),
+        for (final column in ['E', 'F', 'G', 'H'])
+          report.transactions.isEmpty
+              ? FormulaCellValue('SUM(0)')
+              : FormulaCellValue(
+                  'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Paid",$column$firstExcelRow:$column$transactionTotalRow)',
+                ),
+        null,
+      ]);
+      formatExcelHeader(transactions, transactionHeaderRow, 9);
+      boldExcelRow(transactions, transactionTotalRow, 9);
+      formatExcelColumns(
+        transactions,
+        firstRow: transactionFirstRow,
+        rowCount: transactionTotalRow + 1,
+        moneyColumns: [4, 5, 6, 7],
+        dateColumns: [1],
+      );
+      return _encodeReport(workbook, {1: headerRow + 1, 2: 1});
     }
-    final bytes = workbook.encode();
-    if (bytes == null) {
-      throw const SalesException('Could not create the Excel workbook.');
-    }
-    return Uint8List.fromList(bytes);
   }
 }
 
 List<TextCellValue> _headers(List<String> values) =>
     values.map(TextCellValue.new).toList();
+
+Uint8List _encodeReport(Excel workbook, Map<int, int> frozenRows) {
+  try {
+    return encodeExcel(workbook, frozenRows: frozenRows);
+  } on FormatException catch (error) {
+    throw SalesException(error.message);
+  }
+}
 
 BigInt _gross(QueryRow line) =>
     BigInt.from(line.read<int>('quantity')) *
