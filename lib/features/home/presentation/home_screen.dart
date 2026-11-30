@@ -35,10 +35,7 @@ class HomeScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('Sales today'),
-                Text(
-                  pesos(report.total),
-                  style: PosStyle.greeting.copyWith(color: PosStyle.white),
-                ),
+                Text(pesos(report.total), style: PosStyle.heroTotal),
                 const SizedBox(height: PosStyle.small),
                 Text(posCount(report.count, 'transaction')),
                 const SizedBox(height: PosStyle.gap),
@@ -217,10 +214,15 @@ class _LowStockCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(item.name, style: PosStyle.cardTitle),
+            Text(
+              item.name,
+              style: PosStyle.cardTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
             Text(
               '${item.category} • ${item.barcode}',
-              style: const TextStyle(color: PosStyle.secondary),
+              style: PosStyle.subtitle,
             ),
             const SizedBox(height: PosStyle.small),
             Wrap(

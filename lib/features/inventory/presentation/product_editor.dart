@@ -233,10 +233,7 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
         ),
       if (_error case final error?) ...[
         const SizedBox(height: 12),
-        Text(
-          error,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
-        ),
+        Text(error, style: PosStyle.errorText),
       ],
       const SizedBox(height: 16),
       FilledButton(

@@ -258,18 +258,12 @@ class _Destination extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(tab.icon, color: color),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      tab.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: PosStyle.chipText.copyWith(
-                        color: color,
-                        letterSpacing: 0,
-                      ),
-                    ),
+                  Text(
+                    tab.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: PosStyle.navLabel.copyWith(color: color),
                   ),
                 ],
               ),

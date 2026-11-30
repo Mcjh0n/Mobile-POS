@@ -149,7 +149,11 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                   for (final user in accounts)
                                     DropdownMenuItem(
                                       value: user.id,
-                                      child: Text(user.name),
+                                      child: Text(
+                                        user.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                 ],
                                 onChanged: _busy || accounts.isEmpty
@@ -197,12 +201,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                               ),
                               child: Semantics(
                                 liveRegion: true,
-                                child: Text(
-                                  error,
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
-                                  ),
-                                ),
+                                child: Text(error, style: PosStyle.errorText),
                               ),
                             ),
                           for (final row in const ['123', '456', '789', ' 0<'])
@@ -236,7 +235,10 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                             onPressed: enabled
                                                 ? () => _editPin(key)
                                                 : null,
-                                            child: Text(key),
+                                            child: Text(
+                                              key,
+                                              style: PosStyle.pinDigit,
+                                            ),
                                           ),
                                         },
                                       ),

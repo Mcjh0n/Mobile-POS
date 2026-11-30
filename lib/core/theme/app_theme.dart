@@ -8,17 +8,19 @@ abstract final class PosStyle {
   static const background = Color(0xFFF5F7FB);
   static const white = Colors.white;
   static const ink = Color(0xFF111827);
-  static const secondary = Color(0xFF4B5563);
-  static const chip = Color(0xFFEEF1F6);
-  static const chipInk = Color(0xFF5B6470);
-  static const filterInk = Color(0xFF374151);
+  static const secondary = Color(0xFF374151);
+  static const hint = Color(0xFF6B7280);
+  static const disabledInk = Color(0xFF4B5563);
+  static const chip = Color(0xFFE5E7EB);
+  static const chipInk = secondary;
+  static const filterInk = secondary;
   static const border = Color(0xFFD1D5DB);
-  static const low = Color(0xFFC2410C);
-  static const lowInk = Color(0xFFC03F0C);
-  static const lowTint = Color(0xFFFFEBD6);
-  static const success = Color(0xFF0F766E);
-  static const successTint = Color(0xFFCCFBF1);
-  static const error = Color(0xFFB91C1C);
+  static const low = Color(0xFF92400E);
+  static const lowInk = low;
+  static const lowTint = Color(0xFFFEF3C7);
+  static const success = Color(0xFF065F46);
+  static const successTint = Color(0xFFD1FAE5);
+  static const error = Color(0xFF991B1B);
   static const errorTint = Color(0xFFFEE2E2);
   static const headerText = white;
   static const glass = Color(0x29FFFFFF);
@@ -33,6 +35,7 @@ abstract final class PosStyle {
   static const sectionGap = 32.0;
   static const formGap = 20.0;
   static const target = 48.0;
+  static const rowHeight = 56.0;
   static const center = 64.0;
   static const smallIcon = 16.0;
   static const cardRadius = BorderRadius.all(Radius.circular(28));
@@ -50,33 +53,102 @@ abstract final class PosStyle {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
+  static const family = 'PosRoboto';
   static const greeting = TextStyle(
+    fontFamily: family,
     fontSize: 28,
     fontWeight: FontWeight.w800,
-    height: 1.12,
+    fontVariations: [FontVariation.weight(800)],
+    letterSpacing: 0,
+    height: 1.3,
   );
   static const section = TextStyle(
-    fontSize: 24,
-    fontWeight: FontWeight.w800,
-    height: 1.14,
+    fontFamily: family,
+    fontSize: 20,
+    fontWeight: FontWeight.w700,
+    fontVariations: [FontVariation.weight(700)],
+    letterSpacing: 0,
+    height: 1.3,
   );
   static const cardTitle = TextStyle(
-    fontSize: 18,
-    fontWeight: FontWeight.w800,
-    height: 1.2,
+    fontFamily: family,
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    fontVariations: [FontVariation.weight(700)],
+    letterSpacing: 0,
+    height: 1.3,
     color: ink,
   );
-  static const body = TextStyle(fontSize: 14, height: 1.3);
-  // An explicit ListTile title style replaces Material's colored default.
-  static const rowTitle = TextStyle(
+  static const rowTitle = cardTitle;
+  static const body = TextStyle(
+    fontFamily: family,
     fontSize: 16,
-    fontWeight: FontWeight.w600,
-    color: ink,
+    fontWeight: FontWeight.w500,
+    fontVariations: [FontVariation.weight(500)],
+    letterSpacing: 0,
+    height: 1.35,
   );
   static const subtitle = TextStyle(
-    fontSize: 14,
-    fontWeight: FontWeight.w400,
+    fontFamily: family,
+    fontSize: 15,
+    fontWeight: FontWeight.w500,
+    fontVariations: [FontVariation.weight(500)],
+    letterSpacing: 0,
+    height: 1.35,
     color: secondary,
+  );
+  static const button = TextStyle(
+    fontFamily: family,
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    fontVariations: [FontVariation.weight(700)],
+    letterSpacing: 0,
+    height: 1.3,
+  );
+  static const input = TextStyle(
+    fontFamily: family,
+    fontSize: 17,
+    fontWeight: FontWeight.w500,
+    fontVariations: [FontVariation.weight(500)],
+    letterSpacing: 0,
+    height: 1.35,
+  );
+  static const pinDigit = TextStyle(
+    fontFamily: family,
+    fontSize: 24,
+    fontWeight: FontWeight.w700,
+    fontVariations: [FontVariation.weight(700)],
+    letterSpacing: 0,
+    height: 1.3,
+  );
+  static const money = TextStyle(
+    fontFamily: family,
+    fontSize: 17,
+    fontWeight: FontWeight.w800,
+    fontVariations: [FontVariation.weight(800)],
+    letterSpacing: 0,
+    height: 1.3,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+  static final grandTotal = money.copyWith(fontSize: 28);
+  static final heroTotal = grandTotal.copyWith(color: white);
+  static final inlineMoney = money.copyWith(fontSize: 15, color: ink);
+  static final chipMoney = money.copyWith(fontSize: 14);
+  static final hintText = body.copyWith(color: hint);
+  static final fieldLabel = body.copyWith(color: secondary);
+  static final errorText = body.copyWith(color: error);
+  static final sectionLabel = chipText.copyWith(
+    color: secondary,
+    letterSpacing: .5,
+  );
+  static final chartLabel = subtitle.copyWith(
+    fontSize: 14,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+  static final chartMoney = chipMoney.copyWith(color: secondary);
+  static final navLabel = chipText.copyWith(
+    letterSpacing: 0,
+    fontVariations: const [FontVariation.weight(700), FontVariation.width(85)],
   );
   static const overlay = SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -84,9 +156,12 @@ abstract final class PosStyle {
     statusBarBrightness: Brightness.dark,
   );
   static const chipText = TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w800,
-    letterSpacing: 0.55,
+    fontFamily: family,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    fontVariations: [FontVariation.weight(700)],
+    letterSpacing: .15,
+    height: 1.3,
   );
   static const transition = Duration(milliseconds: 150);
 }
@@ -101,7 +176,11 @@ ThemeData buildAppTheme() {
     error: PosStyle.error,
     errorContainer: PosStyle.errorTint,
   );
-  final base = ThemeData(useMaterial3: true, colorScheme: colors);
+  final base = ThemeData(
+    useMaterial3: true,
+    colorScheme: colors,
+    fontFamily: PosStyle.family,
+  );
   const buttonSize = Size(PosStyle.target, PosStyle.target);
   return base.copyWith(
     scaffoldBackgroundColor: PosStyle.background,
@@ -113,32 +192,43 @@ ThemeData buildAppTheme() {
           platform: const _PosPageTransition(),
       },
     ),
-    textTheme: base.textTheme
-        .copyWith(
-          headlineMedium: PosStyle.greeting,
-          headlineSmall: PosStyle.section,
-          titleLarge: PosStyle.cardTitle,
-          titleMedium: PosStyle.cardTitle,
-          bodyMedium: PosStyle.body,
-          labelLarge: PosStyle.body.copyWith(fontWeight: FontWeight.w700),
-          labelSmall: PosStyle.chipText,
-        )
-        .apply(bodyColor: PosStyle.ink, displayColor: PosStyle.ink),
-    appBarTheme: const AppBarTheme(
+    textTheme:
+        const TextTheme(
+              displayLarge: PosStyle.greeting,
+              displayMedium: PosStyle.greeting,
+              displaySmall: PosStyle.greeting,
+              headlineLarge: PosStyle.greeting,
+              headlineMedium: PosStyle.greeting,
+              headlineSmall: PosStyle.greeting,
+              titleLarge: PosStyle.section,
+              titleMedium: PosStyle.rowTitle,
+              titleSmall: PosStyle.rowTitle,
+              bodyLarge: PosStyle.input,
+              bodyMedium: PosStyle.body,
+              bodySmall: PosStyle.subtitle,
+              labelLarge: PosStyle.button,
+              labelMedium: PosStyle.body,
+              labelSmall: PosStyle.chipText,
+            )
+            .apply(bodyColor: PosStyle.ink, displayColor: PosStyle.ink)
+            .copyWith(bodySmall: PosStyle.subtitle),
+    appBarTheme: AppBarTheme(
       systemOverlayStyle: PosStyle.overlay,
       backgroundColor: PosStyle.blue,
       foregroundColor: PosStyle.white,
+      titleTextStyle: PosStyle.rowTitle.copyWith(color: PosStyle.white),
       scrolledUnderElevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: PosStyle.headerRadius),
+      shape: const RoundedRectangleBorder(borderRadius: PosStyle.headerRadius),
     ),
     listTileTheme: const ListTileThemeData(
       titleTextStyle: PosStyle.rowTitle,
       subtitleTextStyle: PosStyle.subtitle,
+      minTileHeight: PosStyle.rowHeight,
     ),
     popupMenuTheme: const PopupMenuThemeData(textStyle: PosStyle.rowTitle),
-    snackBarTheme: const SnackBarThemeData(
+    snackBarTheme: SnackBarThemeData(
       backgroundColor: PosStyle.navy,
-      contentTextStyle: TextStyle(color: PosStyle.white, fontSize: 14),
+      contentTextStyle: PosStyle.body.copyWith(color: PosStyle.white),
       actionTextColor: PosStyle.white,
     ),
     cardTheme: const CardThemeData(
@@ -149,22 +239,29 @@ ThemeData buildAppTheme() {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: PosStyle.cardRadius),
     ),
-    inputDecorationTheme: const InputDecorationTheme(
+    inputDecorationTheme: InputDecorationTheme(
+      constraints: const BoxConstraints(minHeight: PosStyle.target),
+      labelStyle: PosStyle.fieldLabel,
+      floatingLabelStyle: PosStyle.fieldLabel,
+      hintStyle: PosStyle.hintText,
+      helperStyle: PosStyle.subtitle,
+      errorStyle: PosStyle.errorText,
+      counterStyle: PosStyle.subtitle,
       filled: true,
       fillColor: PosStyle.white,
-      contentPadding: EdgeInsets.symmetric(
+      contentPadding: const EdgeInsets.symmetric(
         horizontal: PosStyle.inset,
         vertical: PosStyle.gap,
       ),
-      border: OutlineInputBorder(
+      border: const OutlineInputBorder(
         borderRadius: PosStyle.cardRadius,
         borderSide: BorderSide(color: PosStyle.chip),
       ),
-      enabledBorder: OutlineInputBorder(
+      enabledBorder: const OutlineInputBorder(
         borderRadius: PosStyle.cardRadius,
         borderSide: BorderSide(color: PosStyle.chip),
       ),
-      focusedBorder: OutlineInputBorder(
+      focusedBorder: const OutlineInputBorder(
         borderRadius: PosStyle.cardRadius,
         borderSide: BorderSide(color: PosStyle.blue, width: 2),
       ),
@@ -172,18 +269,54 @@ ThemeData buildAppTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        textStyle: PosStyle.button,
+        disabledForegroundColor: PosStyle.disabledInk,
+        disabledBackgroundColor: PosStyle.chip,
         minimumSize: buttonSize,
         shape: const StadiumBorder(),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        textStyle: PosStyle.button,
+        disabledForegroundColor: PosStyle.disabledInk,
+        disabledBackgroundColor: PosStyle.chip,
         minimumSize: buttonSize,
         shape: const StadiumBorder(),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(minimumSize: buttonSize),
+      style: TextButton.styleFrom(
+        minimumSize: buttonSize,
+        textStyle: PosStyle.button,
+        disabledForegroundColor: PosStyle.disabledInk,
+        disabledBackgroundColor: PosStyle.chip,
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        textStyle: const WidgetStatePropertyAll(PosStyle.button),
+        minimumSize: const WidgetStatePropertyAll(buttonSize),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? PosStyle.disabledInk
+              : null,
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.disabled) ? PosStyle.chip : null,
+        ),
+      ),
+    ),
+    datePickerTheme: DatePickerThemeData(
+      dayForegroundColor: _calendarForeground,
+      yearForegroundColor: _calendarForeground,
+      todayForegroundColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? PosStyle.white
+            : PosStyle.blue,
+      ),
+      weekdayStyle: PosStyle.subtitle,
     ),
     dialogTheme: const DialogThemeData(
       shape: RoundedRectangleBorder(borderRadius: PosStyle.cardRadius),
@@ -202,8 +335,71 @@ ThemeData buildAppTheme() {
   );
 }
 
+final WidgetStateProperty<Color?> _calendarForeground =
+    WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.selected)) return PosStyle.white;
+      if (states.contains(WidgetState.disabled)) return PosStyle.disabledInk;
+      return PosStyle.ink;
+    });
+
+Widget clampPosTextScaling(BuildContext context, Widget? child) =>
+    MediaQuery.withClampedTextScaling(
+      minScaleFactor: 1,
+      maxScaleFactor: 1.3,
+      child: child ?? const SizedBox.shrink(),
+    );
+
 String posCount(int count, String noun) =>
     '$count $noun${count == 1 ? '' : 's'}';
+
+class PosLabeledMoney extends StatelessWidget {
+  const PosLabeledMoney(this.label, this.amount, {super.key});
+
+  final String label;
+  final String amount;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      text: label,
+      children: [TextSpan(text: amount, style: PosStyle.inlineMoney)],
+    ),
+    style: PosStyle.subtitle,
+  );
+}
+
+class PosMoneyRow extends StatelessWidget {
+  const PosMoneyRow({
+    super.key,
+    required this.label,
+    required this.amount,
+    this.grand = false,
+  });
+  final String label;
+  final String amount;
+  final bool grand;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: PosStyle.rowHeight),
+    child: Row(
+      children: [
+        Expanded(child: Text(label, style: PosStyle.subtitle)),
+        const SizedBox(width: PosStyle.small),
+        Flexible(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              amount,
+              textAlign: TextAlign.end,
+              style: grand ? PosStyle.grandTotal : PosStyle.money,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
 
 Future<T?> showPosSheet<T>({
   required BuildContext context,
@@ -476,13 +672,15 @@ class PosChip extends StatelessWidget {
     super.key,
     this.icon,
     this.tone = PosTone.neutral,
-    this.uppercase = true,
+    this.uppercase = false,
+    this.isMoney = false,
   });
 
   final String label;
   final IconData? icon;
   final PosTone tone;
   final bool uppercase;
+  final bool isMoney;
 
   @override
   Widget build(BuildContext context) {
@@ -515,7 +713,9 @@ class PosChip extends StatelessWidget {
               TextSpan(text: icon == null ? text : ' $text'),
             ],
           ),
-          style: PosStyle.chipText.copyWith(color: foreground),
+          style: (isMoney ? PosStyle.chipMoney : PosStyle.chipText).copyWith(
+            color: foreground,
+          ),
         ),
       ),
     );

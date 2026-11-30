@@ -193,7 +193,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: posPagePadding(context),
         children: [
-          const Text('Sales', style: PosStyle.section),
+          const Text('Sales', style: PosStyle.greeting),
           const SizedBox(height: PosStyle.gap),
           Wrap(
             spacing: PosStyle.small,
@@ -212,27 +212,23 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             ],
           ),
           const SizedBox(height: PosStyle.gap),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final quick in _Quick.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: PosStyle.small),
-                    child: PosFilter(
-                      quick.label,
-                      selected: quick == _quick,
-                      icon: quick == _Quick.custom
-                          ? Icons.calendar_today_outlined
-                          : null,
-                      onTap: () => _select(quick),
-                    ),
-                  ),
-              ],
-            ),
+          Wrap(
+            spacing: PosStyle.small,
+            runSpacing: PosStyle.small,
+            children: [
+              for (final quick in _Quick.values)
+                PosFilter(
+                  quick.label,
+                  selected: quick == _quick,
+                  icon: quick == _Quick.custom
+                      ? Icons.calendar_today_outlined
+                      : null,
+                  onTap: () => _select(quick),
+                ),
+            ],
           ),
           const SizedBox(height: PosStyle.small),
-          Text(period, style: const TextStyle(color: PosStyle.secondary)),
+          Text(period, style: PosStyle.subtitle),
           const SizedBox(height: PosStyle.roomy),
           ...report.when(
             skipLoadingOnRefresh: false,
@@ -251,10 +247,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(_items ? 'Items sold' : 'Net sales'),
-                    Text(
-                      pesos(data.total),
-                      style: PosStyle.greeting.copyWith(color: PosStyle.white),
-                    ),
+                    Text(pesos(data.total), style: PosStyle.heroTotal),
                     Text(
                       _items
                           ? '${posCount(data.quantity, 'unit')} · ${posCount(data.items.length, 'product')}'
@@ -389,7 +382,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           child: Card(
             child: ListTile(
               contentPadding: PosStyle.page,
-              title: Text(item.name),
+              title: Text(
+                item.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -398,19 +395,17 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                     spacing: PosStyle.inset,
                     runSpacing: PosStyle.small,
                     children: [
-                      Text('Qty ${item.quantity}'),
-                      Text('Sales ${pesos(item.amount)}'),
+                      Text(posCount(item.quantity, 'unit')),
+                      PosLabeledMoney('Sales ', pesos(item.amount)),
                       if (admin) ...[
-                        Text(
-                          item.cost == null
-                              ? 'Cost —'
-                              : 'Est. cost ${pesos(item.cost!)}',
-                        ),
-                        Text(
-                          item.profit == null
-                              ? 'Profit —'
-                              : 'Est. profit ${pesos(item.profit!)}',
-                        ),
+                        if (item.cost case final cost?)
+                          PosLabeledMoney('Est. cost ', pesos(cost))
+                        else
+                          const Text('Cost —'),
+                        if (item.profit case final profit?)
+                          PosLabeledMoney('Est. profit ', pesos(profit))
+                        else
+                          const Text('Profit —'),
                       ],
                     ],
                   ),
@@ -434,8 +429,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         for (final sale in item.sales)
           ListTile(
             title: Text(saleDateTime(context, sale.date)),
-            subtitle: Text(
-              '${sale.cashier} · ${posCount(sale.quantity, 'unit')} · ${pesos(sale.amount)}',
+            subtitle: PosLabeledMoney(
+              '${sale.cashier} · ${posCount(sale.quantity, 'unit')} · ',
+              pesos(sale.amount),
             ),
             onTap: () {
               Navigator.pop(context);
@@ -474,6 +470,17 @@ class _RangeChart extends StatelessWidget {
   final DateTime selected;
   final ValueChanged<DateTime> onSelect;
 
+  double _labelWidth(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final width = painter.width.ceilToDouble();
+    painter.dispose();
+    return width;
+  }
+
   @override
   Widget build(BuildContext context) {
     final step = _axisStep(
@@ -482,8 +489,21 @@ class _RangeChart extends StatelessWidget {
     const divisions = 4;
     const plotHeight = 148.0;
     final ceiling = step * divisions * 100.0;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final labelStyle = PosStyle.chartLabel;
     final labelHeight =
-        MediaQuery.textScalerOf(context).scale(16) + PosStyle.ring;
+        textScaler.scale(labelStyle.fontSize!) * labelStyle.height! +
+        PosStyle.ring;
+    final ticks = [
+      for (var tick = divisions; tick >= 0; tick--) _wholePesos(step * tick),
+    ];
+    final tickWidths = [
+      for (final tick in ticks) _labelWidth(context, tick, labelStyle),
+    ];
+    final axisWidth = math.min(
+      104.0,
+      tickWidths.reduce(math.max) + PosStyle.small,
+    );
     final daily =
         buckets.length == 1 || buckets[1].start == nextDay(buckets.first.start);
     final weekly =
@@ -493,25 +513,22 @@ class _RangeChart extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: math.min(86, MediaQuery.textScalerOf(context).scale(55)),
+          width: axisWidth,
           height: plotHeight + 2 * labelHeight,
           child: Stack(
             children: [
               for (var tick = 0; tick <= divisions; tick++)
-                Positioned(
-                  top: labelHeight / 2 + tick * plotHeight / divisions,
-                  left: 0,
-                  right: PosStyle.small,
-                  height: labelHeight,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      _wholePesos(step * (divisions - tick)),
-                      style: PosStyle.subtitle,
+                if (tickWidths[tick] <= axisWidth - PosStyle.small)
+                  Positioned(
+                    top: labelHeight / 2 + tick * plotHeight / divisions,
+                    left: 0,
+                    right: PosStyle.small,
+                    height: labelHeight,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(ticks[tick], style: labelStyle, maxLines: 1),
                     ),
                   ),
-                ),
             ],
           ),
         ),
@@ -520,7 +537,7 @@ class _RangeChart extends StatelessWidget {
             builder: (context, constraints) {
               final scrolls = buckets.length > 7;
               final cellWidth = scrolls
-                  ? math.max(64.0, MediaQuery.textScalerOf(context).scale(56))
+                  ? math.max(72.0, textScaler.scale(68))
                   : constraints.maxWidth / buckets.length;
               final plot = Row(
                 children: [
@@ -528,7 +545,9 @@ class _RangeChart extends StatelessWidget {
                     SizedBox(
                       width: cellWidth,
                       child: _bar(
+                        context,
                         bucket: bucket,
+                        width: cellWidth,
                         plotHeight: plotHeight,
                         labelHeight: labelHeight,
                         ceiling: ceiling,
@@ -560,8 +579,10 @@ class _RangeChart extends StatelessWidget {
     );
   }
 
-  Widget _bar({
+  Widget _bar(
+    BuildContext context, {
     required SalesBucket bucket,
+    required double width,
     required double plotHeight,
     required double labelHeight,
     required double ceiling,
@@ -571,6 +592,14 @@ class _RangeChart extends StatelessWidget {
     final active = bucket.start == selected;
     final color = active ? PosStyle.navy : PosStyle.blue;
     final amount = pesos(bucket.total);
+    final showAmount =
+        bucket.total > 0 &&
+        _labelWidth(context, amount, PosStyle.chartMoney) <=
+            width - PosStyle.ring;
+    final showLabel =
+        label.isNotEmpty &&
+        _labelWidth(context, label, PosStyle.chartLabel) <=
+            width - PosStyle.ring;
     final height = bucket.total == 0
         ? PosStyle.ring
         : bucket.total / ceiling * plotHeight;
@@ -604,22 +633,8 @@ class _RangeChart extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (bucket.total > 0)
-                        SizedBox(
-                          height: labelHeight,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 1),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                amount,
-                                style: PosStyle.chipText.copyWith(
-                                  color: PosStyle.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                      if (showAmount)
+                        Text(amount, style: PosStyle.chartMoney, maxLines: 1),
                       DecoratedBox(
                         decoration: BoxDecoration(
                           color: color,
@@ -633,21 +648,20 @@ class _RangeChart extends StatelessWidget {
                     ],
                   ),
                 ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: labelHeight,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      style: PosStyle.chipText.copyWith(
-                        color: active ? PosStyle.blue : PosStyle.secondary,
+                if (showLabel)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: labelHeight,
+                    child: Center(
+                      child: Text(
+                        label,
+                        style: PosStyle.chartLabel,
+                        maxLines: 1,
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -682,7 +696,7 @@ class SaleCard extends StatelessWidget {
             spacing: PosStyle.small,
             runSpacing: PosStyle.small,
             children: [
-              PosChip(pesos(sale.total)),
+              PosChip(pesos(sale.total), isMoney: true),
               PosChip(posCount(sale.quantity, 'item')),
               PosChip(
                 sale.reversal?.label ?? 'Paid',

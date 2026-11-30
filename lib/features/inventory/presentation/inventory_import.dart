@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
+
 import '../data/excel_inventory.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
@@ -103,11 +105,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
             label: const Text('Choose Excel file'),
           ),
           if (_busy) const LinearProgressIndicator(),
-          if (_error case final error?)
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+          if (_error case final error?) Text(error, style: PosStyle.errorText),
           if (_fileName case final fileName?) ...[
             const SizedBox(height: 12),
             Text(fileName, style: Theme.of(context).textTheme.titleMedium),
@@ -125,11 +123,24 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text('Row ${row.number} • ${product.name}'),
-                  subtitle: Text(
-                    '${existing.contains(product.barcode) ? 'Update' : 'Add'} • '
-                    '${product.barcode} • ${product.category}\n'
-                    '${pesos(product.price)} • Cost: ${pesos(product.cost!)}\n'
-                    'Stock: ${product.stock} • Low stock level: ${product.lowStockLevel}',
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${existing.contains(product.barcode) ? 'Update' : 'Add'} • '
+                        '${product.barcode} • ${product.category}',
+                      ),
+                      Wrap(
+                        spacing: PosStyle.small,
+                        children: [
+                          PosLabeledMoney('Price ', pesos(product.price)),
+                          PosLabeledMoney('Cost ', pesos(product.cost!)),
+                        ],
+                      ),
+                      Text(
+                        '${product.stock} in stock • Low stock level ${product.lowStockLevel}',
+                      ),
+                    ],
                   ),
                 )
               else

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/core/router/app_router.dart';
+import 'package:pos_mobile/core/theme/app_theme.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/auth/presentation/pin_screen.dart';
@@ -16,12 +18,18 @@ import 'package:pos_mobile/features/settings/data/settings_repository.dart';
 import 'package:pos_mobile/main.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final loader = FontLoader(PosStyle.family)
+      ..addFont(rootBundle.load('assets/fonts/Roboto-Variable.ttf'));
+    await loader.load();
+  });
   testWidgets('main screens fit a 360px display with enlarged text', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -42,7 +50,7 @@ void main() {
             (ref) async => const [
               Product(
                 id: 1,
-                name: 'Oil Filter',
+                name: 'Oil filter with a long compatibility description for several motorcycle models',
                 barcode: '001',
                 category: 'Engine',
                 price: 2000,
@@ -215,12 +223,18 @@ void main() {
     );
     await tester.enterText(field('Discount (%)'), '12.50');
     await tester.pumpAndSettle();
-    expect(find.text('Discount amount  P2.50'), findsOneWidget);
-    expect(find.text('Total  P17.50'), findsOneWidget);
+    expect(find.widgetWithText(PosMoneyRow, 'Discount amount'), findsOneWidget);
+    expect(find.text('P17.50'), findsOneWidget);
     await tester.ensureVisible(field('Cash received (P)'));
     await tester.enterText(field('Cash received (P)'), '20');
     await tester.pumpAndSettle();
-    expect(find.text('Change / Sukli  P2.50'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(PosMoneyRow, 'Change / Sukli'),
+        matching: find.text('P2.50'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();

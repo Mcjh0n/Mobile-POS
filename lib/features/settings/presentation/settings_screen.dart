@@ -182,10 +182,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(label, style: PosStyle.rowTitle),
+                          Text(label, style: PosStyle.subtitle),
+                          const SizedBox(height: PosStyle.small),
                           Text(
                             value.isEmpty ? '—' : value,
-                            style: PosStyle.subtitle,
+                            style: PosStyle.rowTitle,
                           ),
                         ],
                       ),
@@ -276,10 +277,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          name.toUpperCase(),
-          style: PosStyle.chipText.copyWith(color: PosStyle.chipInk),
-        ),
+        Text(name.toUpperCase(), style: PosStyle.sectionLabel),
         const SizedBox(height: PosStyle.small),
         PosSurface(
           padding: EdgeInsets.zero,

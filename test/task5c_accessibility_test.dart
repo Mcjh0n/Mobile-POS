@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
@@ -15,6 +16,7 @@ import 'package:pos_mobile/features/sales/domain/sales_range.dart';
 import 'package:pos_mobile/features/sales/domain/sales_report.dart';
 import 'package:pos_mobile/features/settings/data/settings_repository.dart';
 import 'package:pos_mobile/main.dart';
+import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 final _day = DateTime(2026, 11, 30);
 final SaleTransaction _sale = (
@@ -47,6 +49,12 @@ const _product = Product(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final loader = FontLoader(PosStyle.family)
+      ..addFont(rootBundle.load('assets/fonts/Roboto-Variable.ttf'));
+    await loader.load();
+  });
   for (final (name, path) in [
     ('Home', '/home'),
     ('Cashier', '/cashier'),
@@ -71,6 +79,7 @@ void main() {
       if (name == 'Cashier') {
         _foreground(tester, 'Oil Filter');
         expect(find.text('001 · P200.00 · 2 in stock'), findsOneWidget);
+        expect(find.text('Add an item to pay'), findsOneWidget);
       }
       if (name == 'Sales') {
         await tester.tap(find.text('Items Sold'));
@@ -84,8 +93,18 @@ void main() {
         _foreground(tester, 'One date');
         _foreground(tester, 'Date range');
         await _guidelines(tester);
+        await tester.tap(find.text('One date'));
+        await tester.pumpAndSettle();
+        expect(find.byType(DatePickerDialog), findsOneWidget);
+        await _guidelines(tester);
       }
       if (name == 'Settings') {
+        await tester.tap(find.byTooltip('Edit shop info').hitTestable());
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await _guidelines(tester);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
         for (final row in [
           'Printer',
           'Auto-print receipt',
@@ -99,6 +118,26 @@ void main() {
         await _guidelines(tester);
       }
     });
+  }
+
+  for (final (title, path) in [
+    ('Bluetooth printer', '/settings/printer'),
+    ('Backup and restore', '/settings/backup'),
+  ]) {
+    testWidgets(
+      '$title fits 360px at 1.3x and meets accessibility guidelines',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _open(tester, path);
+        expect(find.text(title), findsOneWidget);
+        if (path.endsWith('/printer')) {
+          expect(find.text('No paired printers found.'), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+        await _guidelines(tester);
+      },
+    );
   }
 
   testWidgets('all Settings rows share the same icon and title positions', (
@@ -167,11 +206,13 @@ void main() {
   });
 
   testWidgets(
-    'chart fits 360px at 200% text with whole-peso ticks and scrolls long ranges',
+    'chart fits 360px at capped 1.3x text with whole-peso ticks and scrolls long ranges',
     (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await _open(tester, '/sales', buckets: 10);
+      final context = tester.element(find.text('Today'));
+      expect(MediaQuery.textScalerOf(context).scale(20), closeTo(26, .01));
       await _reveal(tester, find.text('P50'));
       expect(find.text('P0.00'), findsNothing);
       expect(find.text('P100'), findsOneWidget);
@@ -226,6 +267,7 @@ Future<void> _open(WidgetTester tester, String path, {int buckets = 1}) async {
     ProviderScope(
       overrides: [
         sessionProvider.overrideWith(_Admin.new),
+        printerRepositoryProvider.overrideWithValue(_DisconnectedPrinter()),
         printerStartupProvider.overrideWith((ref) async {}),
         printerConnectedProvider.overrideWith((ref) async => false),
         printerAutoPrintProvider.overrideWith((ref) async => false),
@@ -285,4 +327,19 @@ class _Admin extends SessionController {
     role: UserRole.admin,
     mustChangePin: false,
   );
+}
+
+class _DisconnectedPrinter implements PrinterRepository {
+  @override
+  bool get supported => true;
+
+  @override
+  Future<bool> autoPrintEnabled() async => false;
+
+  @override
+  Future<List<BluetoothInfo>> paired({bool requestPermission = false}) async =>
+      [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -196,7 +196,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
           child: ListView(
             padding: posPagePadding(context),
             children: [
-              Text('Cashier', style: theme.textTheme.headlineSmall),
+              const Text('Cashier', style: PosStyle.greeting),
               const SizedBox(height: PosStyle.gap),
               Row(
                 children: [
@@ -242,9 +242,26 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                               title: Text(
                                 product.name,
                                 style: PosStyle.cardTitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              subtitle: Text(
-                                '${product.barcode.isEmpty ? 'No barcode' : product.barcode} · ${pesos(product.price)} · ${product.stock} in stock',
+                              subtitle: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text:
+                                          '${product.barcode.isEmpty ? 'No barcode' : product.barcode} · ',
+                                    ),
+                                    TextSpan(
+                                      text: pesos(product.price),
+                                      style: PosStyle.inlineMoney,
+                                    ),
+                                    TextSpan(
+                                      text: ' · ${product.stock} in stock',
+                                    ),
+                                  ],
+                                ),
+                                style: PosStyle.subtitle,
                               ),
                               trailing: IconButton(
                                 constraints: const BoxConstraints.tightFor(
@@ -279,7 +296,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                 const Text('Scan or add a product to start a sale.'),
               for (final entry in _cart.entries)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: PosStyle.small),
+                  padding: const EdgeInsets.only(bottom: PosStyle.gap),
                   child: PosSurface(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -287,9 +304,12 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                         Text(
                           entry.value.product.name,
                           style: PosStyle.cardTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        Text(
-                          '${entry.value.quantity} x ${pesos(entry.value.product.price)}',
+                        PosLabeledMoney(
+                          '${entry.value.quantity} x ',
+                          pesos(entry.value.product.price),
                         ),
                         Wrap(
                           children: [
@@ -336,11 +356,10 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                   ),
                 ),
               const Divider(height: PosStyle.sectionGap),
-              Text(
-                cents == null
-                    ? 'Subtotal exceeds the limit.'
-                    : 'Subtotal  ${pesos(cents)}',
-              ),
+              if (cents == null)
+                Text('Subtotal exceeds the limit.', style: PosStyle.errorText)
+              else
+                PosMoneyRow(label: 'Subtotal', amount: pesos(cents)),
               const SizedBox(height: PosStyle.gap),
               Align(
                 alignment: Alignment.centerLeft,
@@ -374,7 +393,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                     : null,
               ),
               if (_percentageDiscount && discount != null && discount > 0)
-                Text('Discount amount  ${pesos(discount)}'),
+                PosMoneyRow(label: 'Discount amount', amount: pesos(discount)),
               const SizedBox(height: PosStyle.gap),
               _moneyField(
                 'Cash received (P)',
@@ -383,8 +402,11 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                 error: cash == null ? 'Enter a valid peso amount.' : null,
               ),
               const SizedBox(height: PosStyle.gap),
-              Text(
-                'Change / Sukli  ${total == null || cash == null || cash < total ? "--" : pesos(cash - total)}',
+              PosMoneyRow(
+                label: 'Change / Sukli',
+                amount: total == null || cash == null || cash < total
+                    ? '—'
+                    : pesos(cash - total),
               ),
               if (_cash.isNotEmpty &&
                   cash != null &&
@@ -392,7 +414,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                   cash < total)
                 Text(
                   'Cash received is below the total.',
-                  style: TextStyle(color: theme.colorScheme.error),
+                  style: PosStyle.errorText,
                 ),
             ],
           ),
@@ -405,28 +427,52 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
             PosStyle.small,
           ),
           child: PosSurface(
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    'Total  ${total == null ? "--" : pesos(total)}',
-                    style: theme.textTheme.titleLarge,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Total', style: PosStyle.subtitle),
+                          const SizedBox(height: PosStyle.small),
+                          Text(
+                            total == null ? '—' : pesos(total),
+                            style: PosStyle.grandTotal,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: PosStyle.gap),
+                    Flexible(
+                      child: FilledButton.icon(
+                        onPressed: canPay && discount != null
+                            ? () => _checkout(
+                                discount,
+                                cash,
+                                discount > 0 && session?.isAdmin != true,
+                              )
+                            : null,
+                        icon: const Icon(Icons.payments_outlined),
+                        label: Text(_paying ? 'Processing…' : 'Pay'),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: PosStyle.gap),
-                Flexible(
-                  child: FilledButton.icon(
-                    onPressed: canPay && discount != null
-                        ? () => _checkout(
-                            discount,
-                            cash,
-                            discount > 0 && session?.isAdmin != true,
-                          )
-                        : null,
-                    icon: const Icon(Icons.payments_outlined),
-                    label: Text(_paying ? 'Processing…' : 'Pay'),
+                if (!canPay && !_paying)
+                  Padding(
+                    padding: const EdgeInsets.only(top: PosStyle.small),
+                    child: Text(
+                      _cart.isEmpty
+                          ? 'Add an item to pay'
+                          : total == null
+                          ? 'Check the discount amount'
+                          : 'Enter enough cash to pay',
+                      style: PosStyle.subtitle,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -445,6 +491,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       key: ValueKey(label),
       initialValue: value,
       enabled: !_paying,
+      style: PosStyle.money,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(labelText: label, errorText: error),
       onChanged: (value) => setState(() => onChanged(value)),

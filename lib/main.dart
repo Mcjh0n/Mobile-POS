@@ -38,6 +38,7 @@ class PosApp extends ConsumerWidget {
       title: 'Motor Parts POS',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
+      builder: clampPosTextScaling,
       routerConfig: ref.watch(routerProvider),
     );
   }

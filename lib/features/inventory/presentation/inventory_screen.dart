@@ -86,7 +86,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           ),
           sliver: SliverList.list(
             children: [
-              const Text('Inventory', style: PosStyle.section),
+              const Text('Inventory', style: PosStyle.greeting),
               const SizedBox(height: PosStyle.gap),
               TextField(
                 decoration: const InputDecoration(
@@ -256,7 +256,14 @@ class ProductSummary extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(product.name, style: PosStyle.cardTitle)),
+            Expanded(
+              child: Text(
+                product.name,
+                style: PosStyle.cardTitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             if (onEdit != null)
               IconButton(
                 tooltip: 'Edit product',
@@ -312,12 +319,23 @@ class ProductSummary extends StatelessWidget {
               ],
             ),
             PosChip('Min ${product.lowStockLevel}', uppercase: false),
-            Text(pesos(product.price), style: PosStyle.section),
+            Text(pesos(product.price), style: PosStyle.money),
           ],
         ),
         if (admin && product.cost != null) ...[
           const SizedBox(height: PosStyle.small),
-          Text('Cost ${pesos(product.cost!)}', style: PosStyle.subtitle),
+          Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(text: 'Cost '),
+                TextSpan(
+                  text: pesos(product.cost!),
+                  style: PosStyle.inlineMoney,
+                ),
+              ],
+            ),
+            style: PosStyle.subtitle,
+          ),
         ],
       ],
     ),

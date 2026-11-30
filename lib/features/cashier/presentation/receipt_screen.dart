@@ -122,10 +122,10 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         Text('Receipt #${receipt.id}', textAlign: TextAlign.center),
         const SizedBox(height: PosStyle.roomy),
         for (final (label, amount) in _totals(receipt))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(label),
-            trailing: Text(pesos(amount)),
+          PosMoneyRow(
+            label: label,
+            amount: pesos(amount),
+            grand: label == 'Total',
           ),
         const SizedBox(height: PosStyle.inset),
         if (_printMessage case final message?) ...[

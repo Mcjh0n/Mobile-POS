@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/domain/product.dart';
 import '../../printer/data/printer_repository.dart';
@@ -134,16 +135,29 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                   'Receipt #${sale.id}',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                Text(saleDateTime(context, sale.createdAt)),
+                Text(
+                  saleDateTime(context, sale.createdAt),
+                  style: PosStyle.subtitle,
+                ),
                 Text('Cashier: ${sale.cashier}'),
                 Text(sale.reversal?.label ?? 'Completed'),
                 const Divider(height: 32),
                 for (final item in receipt.items)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(item.name),
-                    subtitle: Text('${item.quantity} x ${pesos(item.price)}'),
-                    trailing: Text(pesos(item.quantity * item.price)),
+                    title: Text(
+                      item.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: PosLabeledMoney(
+                      '${item.quantity} x ',
+                      pesos(item.price),
+                    ),
+                    trailing: Text(
+                      pesos(item.quantity * item.price),
+                      style: PosStyle.money,
+                    ),
                   ),
                 const Divider(height: 32),
                 _amount('Discount', receipt.discount),
@@ -196,9 +210,6 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     );
   }
 
-  Widget _amount(String label, int amount) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(label),
-    trailing: Text(pesos(amount)),
-  );
+  Widget _amount(String label, int amount) =>
+      PosMoneyRow(label: label, amount: pesos(amount), grand: label == 'Total');
 }
