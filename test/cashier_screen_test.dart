@@ -41,7 +41,25 @@ void main() {
           sessionProvider.overrideWith(_SignedInCashier.new),
           shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
           shopInfoProvider.overrideWith(
-            (ref) async => (name: 'Parts Shop', address: '', footer: ''),
+            (ref) async => (
+              name: 'Parts Shop',
+              address: '',
+              footer: '',
+              phone: '',
+              tin: '',
+            ),
+          ),
+          receiptOptionsProvider.overrideWith(
+            (ref) async => (
+              paperWidth: 58,
+              copies: 1,
+              showCashier: true,
+              showCustomer: true,
+              showBarcode: true,
+              showDisclaimer: false,
+              footer: '',
+              returnPolicy: '',
+            ),
           ),
           loginUsersProvider.overrideWith(
             (ref) async => const [LoginUser(1, 'Admin')],
@@ -58,6 +76,21 @@ void main() {
                 lowStockLevel: 1,
               ),
             ],
+          ),
+          cashierSearchProvider.overrideWith(
+            (ref, query) async => query.isEmpty
+                ? const []
+                : const [
+                    Product(
+                      id: 1,
+                      name: 'Oil filter with a long compatibility description for several motorcycle models',
+                      barcode: '001',
+                      category: 'Engine',
+                      price: 2000,
+                      stock: 1,
+                      lowStockLevel: 1,
+                    ),
+                  ],
           ),
           salesReportProvider.overrideWith(
             (ref, period) async => SalesReport(
@@ -146,13 +179,31 @@ void main() {
           sessionProvider.overrideWith(_SignedInCashier.new),
           shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
           shopInfoProvider.overrideWith(
-            (ref) async => (name: 'Parts Shop', address: '', footer: ''),
+            (ref) async => (
+              name: 'Parts Shop',
+              address: '',
+              footer: '',
+              phone: '',
+              tin: '',
+            ),
           ),
           loginUsersProvider.overrideWith(
             (ref) async => const [
               LoginUser(1, 'Admin'),
               LoginUser(2, 'New Cashier'),
             ],
+          ),
+          receiptOptionsProvider.overrideWith(
+            (ref) async => (
+              paperWidth: 58,
+              copies: 1,
+              showCashier: true,
+              showCustomer: true,
+              showBarcode: true,
+              showDisclaimer: false,
+              footer: '',
+              returnPolicy: '',
+            ),
           ),
           inventoryProductsProvider.overrideWith(
             (ref) async => [
@@ -167,6 +218,21 @@ void main() {
                 lowStockLevel: 1,
               ),
             ],
+          ),
+          cashierSearchProvider.overrideWith(
+            (ref, query) async => query.isEmpty
+                ? const []
+                : const [
+                    Product(
+                      id: 1,
+                      name: 'Oil Filter',
+                      barcode: '001',
+                      category: 'Engine',
+                      price: 2000,
+                      stock: 1,
+                      lowStockLevel: 1,
+                    ),
+                  ],
           ),
         ],
         child: const PosApp(),
@@ -254,14 +320,29 @@ void main() {
     Navigator.of(tester.element(find.text('Complete sale'))).pop();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    router.go('/settings');
+    await tester.pumpAndSettle();
+    final settingsScroll = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        )
+        .hitTestable()
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Change user'),
+      180,
+      scrollable: settingsScroll,
+    );
+    await tester.drag(settingsScroll, const Offset(0, -160));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Change user'));
     await tester.pumpAndSettle();
     expect(find.text('The current cart will be cleared.'), findsOneWidget);
     await tester.tap(find.text('Keep cart'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.point_of_sale_outlined));
+    router.go('/cashier');
     await tester.pumpAndSettle();
     expect(find.text('P20.00 each'), findsOneWidget);
 
@@ -273,8 +354,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add Oil Filter'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    router.go('/settings');
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Change user'),
+      180,
+      scrollable: settingsScroll,
+    );
     await tester.tap(find.text('Change user'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Discard and change'));
@@ -324,12 +410,41 @@ void main() {
             sessionProvider.overrideWith(_SignedInCashier.new),
             shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
             shopInfoProvider.overrideWith(
-              (ref) async => (name: 'Parts Shop', address: '', footer: ''),
+              (ref) async => (
+                name: 'Parts Shop',
+                address: '',
+                footer: '',
+                phone: '',
+                tin: '',
+              ),
+            ),
+            receiptOptionsProvider.overrideWith(
+              (ref) async => (
+                paperWidth: 58,
+                copies: 1,
+                showCashier: true,
+                showCustomer: true,
+                showBarcode: true,
+                showDisclaimer: false,
+                footer: '',
+                returnPolicy: '',
+              ),
             ),
             loginUsersProvider.overrideWith(
               (ref) async => const [LoginUser(2, 'Cashier')],
             ),
             inventoryProductsProvider.overrideWith((ref) async => products),
+            cashierSearchProvider.overrideWith((ref, query) async {
+              final normalized = query.toLowerCase();
+              return products
+                  .where(
+                    (product) =>
+                        product.name.toLowerCase().contains(normalized) ||
+                        product.barcode.toLowerCase().contains(normalized),
+                  )
+                  .take(10)
+                  .toList();
+            }),
           ],
           child: const PosApp(),
         ),
@@ -352,7 +467,8 @@ void main() {
 
       final searchField = find.byWidgetPredicate(
         (w) =>
-            w is TextField && w.decoration?.hintText == 'Search name or barcode',
+            w is TextField &&
+            w.decoration?.hintText == 'Search name or barcode',
       );
       await tester.enterText(searchField, 'Spark');
       await tester.pumpAndSettle();
@@ -361,12 +477,75 @@ void main() {
       expect(find.text('10 in stock'), findsOneWidget);
     });
 
+    testWidgets('typing in search does not rebuild the cart row', (
+      tester,
+    ) async {
+      await pumpCashier(tester);
+      final searchField = find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == 'Search name or barcode',
+      );
+      await tester.enterText(searchField, 'Spark');
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add Spark Plug'));
+      await tester.pumpAndSettle();
+
+      final cartRow = find.byKey(const ValueKey('cart-1'));
+      final before = tester.widget<Dismissible>(cartRow);
+      await tester.enterText(searchField, 'Brake');
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Brake Pad'), findsOneWidget);
+      expect(identical(before, tester.widget<Dismissible>(cartRow)), isTrue);
+    });
+
+    testWidgets('low-stock search result keeps the available count visible', (
+      tester,
+    ) async {
+      await pumpCashier(
+        tester,
+        products: const [
+          Product(
+            id: 8,
+            name: 'Low Filter',
+            barcode: 'LOW001',
+            category: 'Engine',
+            price: 2500,
+            stock: 2,
+            lowStockLevel: 2,
+          ),
+        ],
+      );
+      final searchField = find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == 'Search name or barcode',
+      );
+      await tester.enterText(searchField, 'Low');
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText &&
+              widget.text.toPlainText(includePlaceholders: false) ==
+                  ' 2 in stock · LOW',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('LOW'), findsNothing);
+    });
+
     testWidgets('out-of-stock row cannot be added', (tester) async {
       await pumpCashier(tester);
 
       final searchField = find.byWidgetPredicate(
         (w) =>
-            w is TextField && w.decoration?.hintText == 'Search name or barcode',
+            w is TextField &&
+            w.decoration?.hintText == 'Search name or barcode',
       );
       await tester.enterText(searchField, 'Brake');
       await tester.pumpAndSettle();
@@ -396,7 +575,8 @@ void main() {
 
       final searchField = find.byWidgetPredicate(
         (w) =>
-            w is TextField && w.decoration?.hintText == 'Search name or barcode',
+            w is TextField &&
+            w.decoration?.hintText == 'Search name or barcode',
       );
       await tester.enterText(searchField, 'Spark');
       await tester.pumpAndSettle();

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
@@ -31,6 +32,20 @@ class _PinScreenState extends ConsumerState<PinScreen> {
         _pin += digit;
       }
     });
+  }
+
+  void _keyPressed(String key) {
+    switch (key) {
+      case 'clear':
+        setState(() {
+          _pin = '';
+          _error = null;
+        });
+      case 'backspace':
+        _editPin('');
+      default:
+        _editPin(key);
+    }
   }
 
   Future<void> _submit(int? userId) async {
@@ -204,48 +219,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                 child: Text(error, style: PosStyle.errorText),
                               ),
                             ),
-                          for (final row in const ['123', '456', '789', ' 0<'])
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: PosStyle.small,
-                              ),
-                              child: Row(
-                                children: [
-                                  for (final key in row.split(''))
-                                    Expanded(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: PosStyle.ring,
-                                        ),
-                                        child: switch (key) {
-                                          ' ' => const SizedBox.shrink(),
-                                          '<' => IconButton(
-                                            tooltip: 'Delete digit',
-                                            onPressed: enabled
-                                                ? () => _editPin('')
-                                                : null,
-                                            icon: const Icon(
-                                              Icons.backspace_outlined,
-                                            ),
-                                          ),
-                                          _ => OutlinedButton(
-                                            style: OutlinedButton.styleFrom(
-                                              minimumSize: const Size(48, 48),
-                                            ),
-                                            onPressed: enabled
-                                                ? () => _editPin(key)
-                                                : null,
-                                            child: Text(
-                                              key,
-                                              style: PosStyle.pinDigit,
-                                            ),
-                                          ),
-                                        },
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                          PinKeypad(enabled: enabled, onKey: _keyPressed),
                           const SizedBox(height: PosStyle.small),
                           FilledButton(
                             onPressed: enabled && _pin.length == 4
@@ -273,4 +247,85 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       ),
     );
   }
+}
+
+class PinKeypad extends StatefulWidget {
+  const PinKeypad({super.key, required this.enabled, required this.onKey});
+
+  final bool enabled;
+  final ValueChanged<String> onKey;
+
+  @override
+  State<PinKeypad> createState() => _PinKeypadState();
+}
+
+class _PinKeypadState extends State<PinKeypad> {
+  final Set<int> _pointers = {};
+  bool _ignoreMultiTouch = false;
+
+  static const _keys = [
+    ['1', '2', '3'],
+    ['4', '5', '6'],
+    ['7', '8', '9'],
+    ['clear', '0', 'backspace'],
+  ];
+
+  void _dispatch(String key) {
+    if (!widget.enabled || _ignoreMultiTouch) return;
+    HapticFeedback.selectionClick();
+    widget.onKey(key);
+  }
+
+  void _pointerDown(PointerDownEvent event) {
+    if (_pointers.isNotEmpty) _ignoreMultiTouch = true;
+    _pointers.add(event.pointer);
+  }
+
+  void _pointerFinished(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    if (_pointers.isEmpty && _ignoreMultiTouch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _ignoreMultiTouch = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _pointerDown,
+    onPointerUp: _pointerFinished,
+    onPointerCancel: _pointerFinished,
+    child: Column(
+      children: [
+        for (final (rowIndex, row) in _keys.indexed) ...[
+          if (rowIndex > 0) const SizedBox(height: 12),
+          Row(
+            children: [
+              for (final (columnIndex, key) in row.indexed) ...[
+                if (columnIndex > 0) const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton(
+                    key: ValueKey('pin-key-$key'),
+                    onPressed: widget.enabled ? () => _dispatch(key) : null,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(72),
+                      overlayColor: PosStyle.blueTint,
+                    ),
+                    child: switch (key) {
+                      'clear' => const Text('Clear'),
+                      'backspace' => const Icon(
+                        Icons.backspace_outlined,
+                        semanticLabel: 'Backspace',
+                      ),
+                      _ => Text(key, style: PosStyle.pinDigit),
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
 }

@@ -6,6 +6,7 @@ import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../data/printer_repository.dart';
+import '../../settings/data/settings_repository.dart';
 
 class PrinterScreen extends ConsumerStatefulWidget {
   const PrinterScreen({super.key});
@@ -95,6 +96,11 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
     final status = ref.watch(printerConnectedProvider);
     final connected = status.asData?.value == true;
     final supported = ref.watch(printerRepositoryProvider).supported;
+    final paperWidth = ref
+        .watch(receiptOptionsProvider)
+        .asData
+        ?.value
+        .paperWidth;
 
     return Scaffold(
       appBar: AppBar(title: Text(shopName)),
@@ -130,7 +136,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                             ? 'Checking connection...'
                             : 'Not connected',
                       ),
-                subtitle: const Text('58 mm ESC/POS'),
+                subtitle: Text('${paperWidth ?? 58} mm ESC/POS'),
               ),
             ),
             if (_working) const LinearProgressIndicator(),

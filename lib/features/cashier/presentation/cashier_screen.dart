@@ -44,24 +44,15 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
   String _appliedDiscountLabel = '';
   String? _approvedAdminPin;
 
-  // ── Search state ───────────────────────────────────────────────────────
-  final _searchController = TextEditingController();
-  final _searchFocusNode = FocusNode();
-  final _searchOverlayLink = LayerLink();
-  OverlayEntry? _resultsOverlay;
   OverlayEntry? _toastOverlay;
   Timer? _toastTimer;
-  String _searchQuery = '';
 
   // ── Cart scroll ────────────────────────────────────────────────────────
   final _cartScrollController = ScrollController();
 
   @override
   void dispose() {
-    _removeOverlay();
     _removeToastOverlay();
-    _searchController.dispose();
-    _searchFocusNode.dispose();
     _cartScrollController.dispose();
     super.dispose();
   }
@@ -139,8 +130,9 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Clear cart?'),
-        content:
-            const Text('All items will be removed. This cannot be undone.'),
+        content: const Text(
+          'All items will be removed. This cannot be undone.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -170,48 +162,26 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
 
   // ── Search helpers ─────────────────────────────────────────────────────
 
-  void _onSearchChanged(String value) {
-    setState(() => _searchQuery = value.trim());
-
-    if (_searchQuery.isNotEmpty) {
-      _showResults();
-      // Auto-add on exact barcode match (hardware scanner presses Enter)
-      _tryAutoAddByBarcode(_searchQuery);
+  Future<bool> _tryAutoAddByBarcode(String barcode) async {
+    final product = await ref
+        .read(inventoryRepositoryProvider)
+        .findCashierBarcode(barcode);
+    if (!mounted || product == null) return false;
+    final result = _add(product);
+    HapticFeedback.lightImpact();
+    if (result.added) {
+      _showAddedToast(result.message);
     } else {
-      _removeOverlay();
+      _showToast(result.message);
     }
+    return result.added;
   }
 
-  void _onSearchSubmitted(String value) {
-    final query = value.trim();
-    if (query.isEmpty) return;
-    _tryAutoAddByBarcode(query);
-  }
-
-  void _tryAutoAddByBarcode(String barcode) {
-    final products = ref.read(inventoryProductsProvider).asData?.value;
-    if (products == null) return;
-    for (final product in products) {
-      if (product.barcode == barcode) {
-        final result = _add(product);
-        HapticFeedback.lightImpact();
-        if (result.added) {
-          _showAddedToast(result.message);
-        } else {
-          _showToast(result.message);
-        }
-        _clearSearchAndCloseResults();
-        return;
-      }
-    }
-  }
-
-  void _addFromSearch(Product product) {
+  bool _addFromSearch(Product product) {
     final result = _add(product);
     if (result.added) {
       HapticFeedback.lightImpact();
       _showAddedToast(result.message);
-      _clearSearchAndCloseResults();
       // Scroll to top to show newest item
       if (_cartScrollController.hasClients) {
         _cartScrollController.animateTo(
@@ -223,14 +193,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     } else {
       _showToast(result.message);
     }
-  }
-
-  void _clearSearchAndCloseResults() {
-    _searchController.clear();
-    setState(() => _searchQuery = '');
-    _removeOverlay();
-    // Keep keyboard open for next item
-    _searchFocusNode.requestFocus();
+    return result.added;
   }
 
   void _showAddedToast(String message) {
@@ -290,69 +253,24 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       );
   }
 
-  // ── Overlay management ─────────────────────────────────────────────────
-
-  void _showResults() {
-    _removeOverlay();
-    final overlay = Overlay.of(context, rootOverlay: false);
-    _resultsOverlay = OverlayEntry(builder: (_) => _buildResultsOverlay());
-    overlay.insert(_resultsOverlay!);
-  }
-
-  void _removeOverlay() {
-    _resultsOverlay?.remove();
-    _resultsOverlay?.dispose();
-    _resultsOverlay = null;
-  }
-
-  void _rebuildOverlay() {
-    _resultsOverlay?.markNeedsBuild();
-  }
-
-  Widget _buildResultsOverlay() {
-    return Positioned(
-      width: MediaQuery.sizeOf(context).width - 2 * PosStyle.inset,
-      child: CompositedTransformFollower(
-        link: _searchOverlayLink,
-        showWhenUnlinked: false,
-        offset: const Offset(0, 4),
-        targetAnchor: Alignment.bottomLeft,
-        followerAnchor: Alignment.topLeft,
-        child: TapRegion(
-          onTapOutside: (_) {
-            _clearSearchAndCloseResults();
-          },
-          child: _SearchResultsCard(
-            query: _searchQuery,
-            cart: _cart,
-            paying: _paying,
-            onAdd: _addFromSearch,
-            isAdmin: ref.read(sessionProvider)?.isAdmin == true,
-          ),
-        ),
-      ),
-    );
-  }
-
   // ── Scanner ────────────────────────────────────────────────────────────
 
   void _scan() {
     FocusManager.instance.primaryFocus?.unfocus();
-    _removeOverlay();
     final shopName =
         ref.read(shopNameProvider).asData?.value ?? defaultShopName;
     Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute(
         builder: (_) => _CashierScanner(
           shopName: shopName,
-          onBarcode: (barcode) {
-            final products = ref.read(inventoryProductsProvider).asData?.value;
-            if (products == null) {
-              return (message: 'Products are unavailable.', added: false);
+          onBarcode: (barcode) async {
+            final product = await ref
+                .read(inventoryRepositoryProvider)
+                .findCashierBarcode(barcode);
+            if (!mounted) {
+              return (message: 'Scanner closed.', added: false);
             }
-            for (final product in products) {
-              if (product.barcode == barcode) return _add(product);
-            }
+            if (product != null) return _add(product);
             final isAdmin = ref.read(sessionProvider)?.isAdmin == true;
             return (
               message: isAdmin
@@ -418,18 +336,27 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
 
   void _showPaySheet(int total, int discount) {
     FocusManager.instance.primaryFocus?.unfocus();
-    _removeOverlay();
-    showPosSheet<int?>(
+    showPosSheet<({int cash, String? customer, String? vehicle})?>(
       context: context,
       builder: (context) => _PaySheet(total: total),
-    ).then((cash) {
-      if (cash != null && mounted) {
-        _doCheckout(discount, cash);
+    ).then((payment) {
+      if (payment != null && mounted) {
+        _doCheckout(
+          discount,
+          payment.cash,
+          customer: payment.customer,
+          vehicle: payment.vehicle,
+        );
       }
     });
   }
 
-  Future<void> _doCheckout(int discount, int cash) async {
+  Future<void> _doCheckout(
+    int discount,
+    int cash, {
+    String? customer,
+    String? vehicle,
+  }) async {
     if (_paying) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _paying = true);
@@ -457,6 +384,8 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
             discount: discount,
             cash: cash,
             adminPin: pin,
+            customer: customer,
+            vehicle: vehicle,
           );
       if (!mounted) return;
       setState(() {
@@ -497,14 +426,13 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     if (cents == null) return (subtotal: null, discount: null, total: null);
 
     final enteredDiscount = _amount(_discount);
-    final validPercentage =
-        enteredDiscount != null && enteredDiscount <= 10000;
+    final validPercentage = enteredDiscount != null && enteredDiscount <= 10000;
     final discount = _percentageDiscount
         ? validPercentage
               ? ((subtotal * BigInt.from(enteredDiscount) +
                             BigInt.from(5000)) ~/
                         BigInt.from(10000))
-                  .toInt()
+                    .toInt()
               : null
         : enteredDiscount;
 
@@ -527,75 +455,20 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       );
     }
 
-    final products = ref.watch(inventoryProductsProvider);
-    final byId = <int, Product>{};
-    for (final p in products.asData?.value ?? <Product>[]) {
-      byId[p.id!] = p;
-    }
     final totals = _calcTotals();
-
-    // Update overlay when search/products change
-    if (_searchQuery.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _rebuildOverlay());
-    }
 
     return Column(
       children: [
-        // ── Search bar ─────────────────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            PosStyle.inset,
-            PosStyle.inset,
-            PosStyle.inset,
-            PosStyle.small,
-          ),
-          child: CompositedTransformTarget(
-            link: _searchOverlayLink,
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: _searchFocusNode,
-                    enabled: !_paying,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_outlined),
-                      hintText: 'Search name or barcode',
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: _clearSearchAndCloseResults,
-                              tooltip: 'Clear search',
-                            )
-                          : null,
-                    ),
-                    onChanged: _onSearchChanged,
-                    onSubmitted: _onSearchSubmitted,
-                  ),
-                ),
-                const SizedBox(width: PosStyle.small),
-                SizedBox(
-                  width: PosStyle.target,
-                  height: PosStyle.target,
-                  child: IconButton.filledTonal(
-                    tooltip: 'Scan barcode',
-                    onPressed:
-                        _paying || !products.hasValue ? null : _scan,
-                    icon: const Icon(Icons.qr_code_scanner_outlined),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        _CashierSearch(
+          cart: Map.unmodifiable(_cart),
+          paying: _paying,
+          onAdd: _addFromSearch,
+          onBarcodeSubmitted: _tryAutoAddByBarcode,
+          onScan: _scan,
         ),
 
         // ── Cart (main content) ────────────────────────────────────────
-        Expanded(
-          child: _cart.isEmpty
-              ? _buildEmptyCart()
-              : _buildCartList(byId),
-        ),
+        Expanded(child: _cart.isEmpty ? _buildEmptyCart() : _buildCartList()),
 
         // ── Discount chip ──────────────────────────────────────────────
         if (_cart.isNotEmpty) _buildDiscountArea(),
@@ -613,11 +486,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.shopping_cart_outlined,
-              size: 64,
-              color: PosStyle.hint,
-            ),
+            Icon(Icons.shopping_cart_outlined, size: 64, color: PosStyle.hint),
             const SizedBox(height: PosStyle.gap),
             Text(
               'Cart is empty',
@@ -635,9 +504,9 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     );
   }
 
-  Widget _buildCartList(Map<int, Product> byId) {
+  Widget _buildCartList() {
     final theme = Theme.of(context);
-    return ListView(
+    return ListView.builder(
       controller: _cartScrollController,
       padding: EdgeInsets.fromLTRB(
         PosStyle.inset,
@@ -645,67 +514,64 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
         PosStyle.inset,
         PosStyle.small,
       ),
-      children: [
-        // Cart title row
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Cart (${_cart.length})',
-                style: theme.textTheme.titleLarge,
-              ),
-            ),
-            TextButton(
-              onPressed: _paying ? null : _clearCart,
-              child: const Text('Clear'),
-            ),
-          ],
-        ),
-        const SizedBox(height: PosStyle.small),
-        // Cart items
-        for (final id in _cartOrder)
-          if (_cart[id] case final line?)
-            Padding(
-              padding: const EdgeInsets.only(bottom: PosStyle.small),
-              child: Dismissible(
-                key: ValueKey(id),
-                direction: DismissDirection.endToStart,
-                background: Container(
-                  alignment: Alignment.centerRight,
-                  padding:
-                      const EdgeInsets.only(right: PosStyle.inset),
-                  decoration: BoxDecoration(
-                    color: PosStyle.errorTint,
-                    borderRadius: PosStyle.cardRadius,
-                  ),
-                  child: Icon(Icons.delete_outline, color: PosStyle.error),
-                ),
-                onDismissed: (_) => _remove(id),
-                child: _CartItemCard(
-                  product: line.product,
-                  quantity: line.quantity,
-                  maxStock: byId[id]?.stock ?? line.product.stock,
-                  paying: _paying,
-                  onDecrease: line.quantity > 1
-                      ? () => _setQuantity(id, line.quantity - 1)
-                      : null,
-                  onIncrease:
-                      line.quantity < (byId[id]?.stock ?? line.product.stock)
-                          ? () {
-                              final result = _add(byId[id] ?? line.product);
-                              if (!result.added) _showToast(result.message);
-                            }
-                          : null,
-                  onQuantityTap: () => _showQuantityEditor(
-                    id,
-                    line,
-                    byId[id]?.stock ?? line.product.stock,
-                  ),
-                  onRemove: () => _remove(id),
+      itemCount: _cartOrder.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Cart (${_cart.length})',
+                  style: theme.textTheme.titleLarge,
                 ),
               ),
+              TextButton(
+                onPressed: _paying ? null : _clearCart,
+                child: const Text('Clear'),
+              ),
+            ],
+          );
+        }
+        final id = _cartOrder[index - 1];
+        final line = _cart[id];
+        if (line == null) return const SizedBox.shrink();
+        return Padding(
+          key: ValueKey(id),
+          padding: const EdgeInsets.only(bottom: PosStyle.small),
+          child: Dismissible(
+            key: ValueKey('cart-$id'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: PosStyle.inset),
+              decoration: BoxDecoration(
+                color: PosStyle.errorTint,
+                borderRadius: PosStyle.cardRadius,
+              ),
+              child: Icon(Icons.delete_outline, color: PosStyle.error),
             ),
-      ],
+            onDismissed: (_) => _remove(id),
+            child: _CartItemCard(
+              product: line.product,
+              quantity: line.quantity,
+              maxStock: line.product.stock,
+              paying: _paying,
+              onDecrease: line.quantity > 1
+                  ? () => _setQuantity(id, line.quantity - 1)
+                  : null,
+              onIncrease: line.quantity < line.product.stock
+                  ? () {
+                      final result = _add(line.product);
+                      if (!result.added) _showToast(result.message);
+                    }
+                  : null,
+              onQuantityTap: () =>
+                  _showQuantityEditor(id, line, line.product.stock),
+              onRemove: () => _remove(id),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -724,9 +590,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
           autofocus: true,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: InputDecoration(
-            hintText: '1–$maxStock',
-          ),
+          decoration: InputDecoration(hintText: '1–$maxStock'),
         ),
         actions: [
           TextButton(
@@ -781,10 +645,22 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       ),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: ActionChip(
-          avatar: const Icon(Icons.percent, size: PosStyle.smallIcon),
-          label: const Text('Add discount'),
-          onPressed: _paying ? null : _showDiscountSheet,
+        child: SizedBox(
+          height: 48,
+          child: ActionChip(
+            avatar: const Icon(
+              Icons.percent,
+              size: PosStyle.smallIcon,
+              color: Color(0xFF1D4ED8),
+            ),
+            label: const Text(
+              'Add discount',
+              style: TextStyle(color: Color(0xFF1D4ED8)),
+            ),
+            backgroundColor: const Color(0xFFDBEAFE),
+            side: BorderSide.none,
+            onPressed: _paying ? null : _showDiscountSheet,
+          ),
         ),
       ),
     );
@@ -851,13 +727,9 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                 onPressed: canPay
                     ? () => _showPaySheet(total, totals.discount ?? 0)
                     : null,
-                style: FilledButton.styleFrom(
-                  shape: const StadiumBorder(),
-                ),
+                style: FilledButton.styleFrom(shape: const StadiumBorder()),
                 child: Text(
-                  total != null
-                      ? 'Pay ${pesos(total)}'
-                      : 'Pay',
+                  total != null ? 'Pay ${pesos(total)}' : 'Pay',
                   style: PosStyle.button.copyWith(
                     color: canPay ? PosStyle.white : null,
                   ),
@@ -934,10 +806,7 @@ class _CartItemCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    pesos(lineTotal),
-                    style: PosStyle.money,
-                  ),
+                  Text(pesos(lineTotal), style: PosStyle.money),
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
                     tooltip: 'Remove item',
@@ -994,7 +863,7 @@ class _CartItemCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'Only $maxStock in stock',
-                    style: PosStyle.errorText.copyWith(fontSize: 13),
+                    style: PosStyle.errorText.copyWith(fontSize: 14),
                   ),
                 ),
               ],
@@ -1009,6 +878,165 @@ class _CartItemCard extends StatelessWidget {
 // =========================================================================
 // Search results floating card
 // =========================================================================
+
+class _CashierSearch extends ConsumerStatefulWidget {
+  const _CashierSearch({
+    required this.cart,
+    required this.paying,
+    required this.onAdd,
+    required this.onBarcodeSubmitted,
+    required this.onScan,
+  });
+
+  final Map<int, ({Product product, int quantity})> cart;
+  final bool paying;
+  final bool Function(Product) onAdd;
+  final Future<bool> Function(String) onBarcodeSubmitted;
+  final VoidCallback onScan;
+
+  @override
+  ConsumerState<_CashierSearch> createState() => _CashierSearchState();
+}
+
+class _CashierSearchState extends ConsumerState<_CashierSearch> {
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+  final _link = LayerLink();
+  OverlayEntry? _results;
+  Timer? _debounce;
+  String _query = '';
+
+  @override
+  void didUpdateWidget(covariant _CashierSearch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cart != widget.cart || oldWidget.paying != widget.paying) {
+      _results?.markNeedsBuild();
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _removeResults();
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _changed(String value) {
+    _debounce?.cancel();
+    final query = value.trim();
+    if (query.isEmpty) {
+      setState(() => _query = '');
+      _removeResults();
+      return;
+    }
+    _showResults();
+    setState(() => _query = '');
+    _debounce = Timer(const Duration(milliseconds: 200), () {
+      if (!mounted) return;
+      setState(() => _query = query);
+      _results?.markNeedsBuild();
+    });
+  }
+
+  void _showResults() {
+    if (_results != null) return;
+    _results = OverlayEntry(builder: _buildResultsOverlay);
+    Overlay.of(context, rootOverlay: false).insert(_results!);
+  }
+
+  void _removeResults() {
+    _results?.remove();
+    _results?.dispose();
+    _results = null;
+  }
+
+  void _clear({bool keepFocus = true}) {
+    _debounce?.cancel();
+    _controller.clear();
+    setState(() => _query = '');
+    _removeResults();
+    if (keepFocus) _focus.requestFocus();
+  }
+
+  Widget _buildResultsOverlay(BuildContext context) => Positioned(
+    width: MediaQuery.sizeOf(context).width - 2 * PosStyle.inset,
+    child: CompositedTransformFollower(
+      link: _link,
+      showWhenUnlinked: false,
+      offset: const Offset(0, 4),
+      targetAnchor: Alignment.bottomLeft,
+      followerAnchor: Alignment.topLeft,
+      child: TapRegion(
+        onTapOutside: (_) => _clear(keepFocus: false),
+        child: RepaintBoundary(
+          child: _SearchResultsCard(
+            query: _query,
+            cart: widget.cart,
+            paying: widget.paying,
+            onAdd: (product) {
+              if (widget.onAdd(product)) _clear();
+            },
+            isAdmin: ref.read(sessionProvider)?.isAdmin == true,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _submitBarcode(String value) async {
+    if (await widget.onBarcodeSubmitted(value.trim())) _clear();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      PosStyle.inset,
+      PosStyle.inset,
+      PosStyle.inset,
+      PosStyle.small,
+    ),
+    child: CompositedTransformTarget(
+      link: _link,
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              focusNode: _focus,
+              enabled: !widget.paying,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_outlined),
+                hintText: 'Search name or barcode',
+                suffixIcon: _controller.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: _clear,
+                        tooltip: 'Clear search',
+                      )
+                    : null,
+              ),
+              onChanged: _changed,
+              onSubmitted: _submitBarcode,
+            ),
+          ),
+          const SizedBox(width: PosStyle.small),
+          SizedBox(
+            width: PosStyle.target,
+            height: PosStyle.target,
+            child: IconButton.filledTonal(
+              tooltip: 'Scan barcode',
+              onPressed: widget.paying ? null : widget.onScan,
+              icon: const Icon(Icons.qr_code_scanner_outlined),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
 class _SearchResultsCard extends ConsumerWidget {
   const _SearchResultsCard({
@@ -1027,35 +1055,33 @@ class _SearchResultsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final products = ref.watch(inventoryProductsProvider);
-    final available = products.asData?.value ?? const <Product>[];
-    final lowerQuery = query.toLowerCase();
-    final matches = available
-        .where(
-          (product) =>
-              product.name.toLowerCase().contains(lowerQuery) ||
-              product.barcode.toLowerCase().contains(lowerQuery),
-        )
-        .take(5)
-        .toList();
+    final search = ref.watch(cashierSearchProvider(query));
+    final products = search.asData?.value ?? const <Product>[];
 
     return Material(
-      elevation: 8,
+      elevation: 2,
       borderRadius: PosStyle.cardRadius,
       color: PosStyle.white,
-      shadowColor: PosStyle.midnight.withValues(alpha: 0.3),
-      child: matches.isEmpty
+      child: search.isLoading && query.isNotEmpty
+          ? const Padding(
+              padding: PosStyle.page,
+              child: Center(child: Text('Searching…')),
+            )
+          : products.isEmpty
           ? Padding(
               padding: PosStyle.page,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('No product found', style: PosStyle.subtitle),
+                  Text(
+                    search.hasError
+                        ? 'Could not search products.'
+                        : 'No product found',
+                    style: PosStyle.subtitle,
+                  ),
                   if (isAdmin)
                     TextButton.icon(
-                      onPressed: () {
-                        context.push('/inventory/add');
-                      },
+                      onPressed: () => context.push('/inventory/add'),
                       icon: const Icon(Icons.add),
                       label: const Text('Add product'),
                     ),
@@ -1063,15 +1089,12 @@ class _SearchResultsCard extends ConsumerWidget {
               ),
             )
           : ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 5 * 72.0),
-              child: ListView.separated(
+              constraints: const BoxConstraints(maxHeight: 10 * 76.0),
+              child: ListView.builder(
                 shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: PosStyle.small),
-                itemCount: matches.length,
-                separatorBuilder: (_, _) =>
-                    const Divider(height: 1, indent: PosStyle.inset),
+                itemCount: products.length,
                 itemBuilder: (context, index) {
-                  final product = matches[index];
+                  final product = products[index];
                   final remaining =
                       product.stock - (cart[product.id]?.quantity ?? 0);
                   final outOfStock = remaining <= 0;
@@ -1080,16 +1103,15 @@ class _SearchResultsCard extends ConsumerWidget {
                   return Opacity(
                     opacity: outOfStock ? 0.5 : 1.0,
                     child: ListTile(
-                      onTap: outOfStock || paying
-                          ? null
-                          : () => onAdd(product),
+                      key: ValueKey('search-${product.id}'),
+                      onTap: outOfStock || paying ? null : () => onAdd(product),
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: PosStyle.inset,
                         vertical: PosStyle.small,
                       ),
                       title: Text(
                         product.name,
-                        style: PosStyle.cardTitle,
+                        style: PosStyle.cardTitle.copyWith(fontSize: 17),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1118,19 +1140,14 @@ class _SearchResultsCard extends ConsumerWidget {
                             outOfStock: outOfStock,
                           ),
                           if (!outOfStock && !paying)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                left: PosStyle.small,
+                            IconButton(
+                              constraints: const BoxConstraints.tightFor(
+                                width: 48,
+                                height: 48,
                               ),
-                              child: IconButton(
-                                constraints: const BoxConstraints.tightFor(
-                                  width: PosStyle.target,
-                                  height: PosStyle.target,
-                                ),
-                                tooltip: 'Add ${product.name}',
-                                icon: const Icon(Icons.add_circle_outline),
-                                onPressed: () => onAdd(product),
-                              ),
+                              tooltip: 'Add ${product.name}',
+                              icon: const Icon(Icons.add_circle_outline),
+                              onPressed: () => onAdd(product),
                             ),
                         ],
                       ),
@@ -1157,22 +1174,17 @@ class _StockChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (outOfStock) {
-      return const PosChip(
-        'Out of stock',
-        tone: PosTone.error,
-      );
+      return const PosChip('Out of stock', tone: PosTone.error);
     }
     if (isLow) {
-      return const PosChip(
-        'LOW',
+      return PosChip(
+        '$stock in stock · LOW',
         icon: Icons.warning_amber_outlined,
         tone: PosTone.low,
+        uppercase: false,
       );
     }
-    return PosChip(
-      '$stock in stock',
-      tone: PosTone.success,
-    );
+    return PosChip('$stock in stock', tone: PosTone.success, uppercase: false);
   }
 }
 
@@ -1195,8 +1207,7 @@ class _DiscountSheetState extends State<_DiscountSheet> {
   @override
   Widget build(BuildContext context) {
     final isValid = _amount(_value) != null && _amount(_value)! > 0;
-    final validPercentage =
-        _isPercent ? (_amount(_value) ?? 0) <= 10000 : true;
+    final validPercentage = _isPercent ? (_amount(_value) ?? 0) <= 10000 : true;
 
     return SafeArea(
       top: false,
@@ -1228,24 +1239,22 @@ class _DiscountSheetState extends State<_DiscountSheet> {
             TextFormField(
               autofocus: true,
               style: PosStyle.money,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: InputDecoration(
                 labelText: _isPercent ? 'Percentage (%)' : 'Amount (P)',
                 errorText: _value.isNotEmpty && !isValid
                     ? 'Enter a valid amount'
                     : _isPercent && !validPercentage
-                        ? 'Max 100%'
-                        : null,
+                    ? 'Max 100%'
+                    : null,
               ),
               onChanged: (v) => setState(() => _value = v),
             ),
             if (widget.needsPin) ...[
               const SizedBox(height: PosStyle.small),
-              Text(
-                'Admin PIN required to apply',
-                style: PosStyle.subtitle,
-              ),
+              Text('Admin PIN required to apply', style: PosStyle.subtitle),
             ],
             const SizedBox(height: PosStyle.gap),
             SizedBox(
@@ -1257,10 +1266,11 @@ class _DiscountSheetState extends State<_DiscountSheet> {
                         final label = _isPercent
                             ? '${_value.trim()}%'
                             : pesos(cents);
-                        Navigator.pop(
-                          context,
-                          (cents: cents, isPercent: _isPercent, label: label),
-                        );
+                        Navigator.pop(context, (
+                          cents: cents,
+                          isPercent: _isPercent,
+                          label: label,
+                        ));
                       }
                     : null,
                 child: const Text('Apply'),
@@ -1288,6 +1298,8 @@ class _PaySheet extends StatefulWidget {
 class _PaySheetState extends State<_PaySheet> {
   final _cashController = TextEditingController();
   String _cash = '';
+  String _customer = '';
+  String _vehicle = '';
   bool _confirming = false;
 
   @override
@@ -1309,8 +1321,7 @@ class _PaySheetState extends State<_PaySheet> {
     final cashCents = _amount(_cash);
     final total = widget.total;
     final change = cashCents != null ? cashCents - total : null;
-    final canConfirm =
-        !_confirming && cashCents != null && cashCents >= total;
+    final canConfirm = !_confirming && cashCents != null && cashCents >= total;
     final isShort = cashCents != null && cashCents < total && _cash.isNotEmpty;
 
     return SafeArea(
@@ -1333,8 +1344,9 @@ class _PaySheetState extends State<_PaySheet> {
               controller: _cashController,
               autofocus: true,
               style: PosStyle.money,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               decoration: InputDecoration(
                 labelText: 'Cash received',
                 errorText: isShort
@@ -1352,18 +1364,37 @@ class _PaySheetState extends State<_PaySheet> {
                   ActionChip(
                     label: Text(chip.label),
                     onPressed: () {
-                      final value = chip.value == -1
-                          ? total
-                          : chip.value;
+                      final value = chip.value == -1 ? total : chip.value;
                       final formatted = pesoInput(value);
                       _cashController.value = TextEditingValue(
                         text: formatted,
-                        selection:
-                            TextSelection.collapsed(offset: formatted.length),
+                        selection: TextSelection.collapsed(
+                          offset: formatted.length,
+                        ),
                       );
                       setState(() => _cash = formatted);
                     },
                   ),
+              ],
+            ),
+            const SizedBox(height: PosStyle.small),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Add customer'),
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Name (optional)',
+                  ),
+                  onChanged: (value) => _customer = value,
+                ),
+                const SizedBox(height: PosStyle.small),
+                TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Motorcycle model / plate (optional)',
+                  ),
+                  onChanged: (value) => _vehicle = value,
+                ),
               ],
             ),
             const SizedBox(height: PosStyle.roomy),
@@ -1375,9 +1406,7 @@ class _PaySheetState extends State<_PaySheet> {
                     children: [
                       Text('Change', style: PosStyle.subtitle),
                       Text(
-                        change != null && change >= 0
-                            ? pesos(change)
-                            : '—',
+                        change != null && change >= 0 ? pesos(change) : '—',
                         style: PosStyle.grandTotal.copyWith(
                           color: change != null && change >= 0
                               ? PosStyle.success
@@ -1396,12 +1425,18 @@ class _PaySheetState extends State<_PaySheet> {
                 onPressed: canConfirm
                     ? () {
                         setState(() => _confirming = true);
-                        Navigator.pop(context, cashCents);
+                        Navigator.pop(context, (
+                          cash: cashCents,
+                          customer: _customer.trim().isEmpty
+                              ? null
+                              : _customer.trim(),
+                          vehicle: _vehicle.trim().isEmpty
+                              ? null
+                              : _vehicle.trim(),
+                        ));
                       }
                     : null,
-                child: Text(
-                  _confirming ? 'Processing…' : 'Complete sale',
-                ),
+                child: Text(_confirming ? 'Processing…' : 'Complete sale'),
               ),
             ),
           ],
@@ -1424,7 +1459,7 @@ class _CashierScanner extends StatefulWidget {
   });
 
   final String shopName;
-  final ({String message, bool added}) Function(String) onBarcode;
+  final Future<({String message, bool added})> Function(String) onBarcode;
   final bool isAdmin;
   final VoidCallback? onAddProduct;
 
@@ -1432,7 +1467,8 @@ class _CashierScanner extends StatefulWidget {
   State<_CashierScanner> createState() => _CashierScannerState();
 }
 
-class _CashierScannerState extends State<_CashierScanner> {
+class _CashierScannerState extends State<_CashierScanner>
+    with WidgetsBindingObserver {
   final _camera = MobileScannerController(detectionTimeoutMs: 350);
   String _status = '';
   bool _statusIsError = false;
@@ -1443,12 +1479,28 @@ class _CashierScannerState extends State<_CashierScanner> {
   bool _permissionDenied = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_camera.start());
+    } else {
+      unawaited(_camera.stop());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _camera.dispose();
     super.dispose();
   }
 
-  void _detect(BarcodeCapture capture) {
+  Future<void> _detect(BarcodeCapture capture) async {
     if (!mounted) return;
     for (final barcode in capture.barcodes) {
       final value = barcode.rawValue;
@@ -1460,7 +1512,8 @@ class _CashierScannerState extends State<_CashierScanner> {
       _lastSeen = now;
       _lastBarcode = value;
       if (repeated) return;
-      final result = widget.onBarcode(value);
+      final result = await widget.onBarcode(value);
+      if (!mounted) return;
       setState(() {
         _status = result.added
             ? 'Added: ${result.message.replaceFirst('Added: ', '')}'
@@ -1533,9 +1586,10 @@ class _CashierScannerState extends State<_CashierScanner> {
             Positioned.fill(
               child: MobileScanner(
                 controller: _camera,
-                onDetect: _detect,
+                onDetect: (capture) => unawaited(_detect(capture)),
                 errorBuilder: (_, error) {
-                  if (error.errorCode == MobileScannerErrorCode.permissionDenied) {
+                  if (error.errorCode ==
+                      MobileScannerErrorCode.permissionDenied) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) setState(() => _permissionDenied = true);
                     });
@@ -1591,9 +1645,7 @@ class _CashierScannerState extends State<_CashierScanner> {
                         backgroundColor: Colors.black54,
                         foregroundColor: Colors.white,
                       ),
-                      icon: Icon(
-                        _torchOn ? Icons.flash_on : Icons.flash_off,
-                      ),
+                      icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
                       tooltip: 'Toggle torch',
                     ),
                   ],
@@ -1624,7 +1676,9 @@ class _CashierScannerState extends State<_CashierScanner> {
                         _statusIsError
                             ? Icons.error_outline
                             : Icons.check_circle_outline,
-                        color: _statusIsError ? PosStyle.error : PosStyle.success,
+                        color: _statusIsError
+                            ? PosStyle.error
+                            : PosStyle.success,
                       ),
                       const SizedBox(width: PosStyle.small),
                       Expanded(

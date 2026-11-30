@@ -8,7 +8,23 @@ import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
 
-typedef ShopInfo = ({String name, String address, String footer});
+typedef ShopInfo = ({
+  String name,
+  String address,
+  String footer,
+  String phone,
+  String tin,
+});
+typedef ReceiptOptions = ({
+  int paperWidth,
+  int copies,
+  bool showCashier,
+  bool showCustomer,
+  bool showBarcode,
+  bool showDisclaimer,
+  String footer,
+  String returnPolicy,
+});
 typedef CashierAccount = ({int id, String name, bool active});
 
 final Provider<SettingsRepository>
@@ -24,6 +40,7 @@ settingsRepositoryProvider = Provider<SettingsRepository>(
       container.invalidate(shopNameProvider);
       container.invalidate(cashierAccountsProvider);
       container.invalidate(loginUsersProvider);
+      container.invalidate(receiptOptionsProvider);
     },
   ),
 );
@@ -38,6 +55,13 @@ final cashierAccountsProvider =
       ref.watch(sessionProvider);
       return ref.watch(settingsRepositoryProvider).cashiers();
     });
+
+final receiptOptionsProvider = FutureProvider.autoDispose<ReceiptOptions>((
+  ref,
+) {
+  ref.watch(sessionProvider);
+  return ref.watch(settingsRepositoryProvider).receiptOptions();
+});
 
 class SettingsRepository {
   const SettingsRepository(this._db, this._session, this._changed);
@@ -66,7 +90,8 @@ class SettingsRepository {
     final session = _authorize(admin: false);
     final row = await _db
         .customSelect(
-          'SELECT shop_name, address, receipt_footer FROM settings WHERE id = 1',
+          'SELECT shop_name, address, receipt_footer, phone, tin '
+          'FROM settings WHERE id = 1',
         )
         .getSingle();
     _check(session);
@@ -74,6 +99,30 @@ class SettingsRepository {
       name: row.read<String>('shop_name'),
       address: row.read<String>('address'),
       footer: row.read<String>('receipt_footer'),
+      phone: row.read<String>('phone'),
+      tin: row.read<String>('tin'),
+    );
+  }
+
+  Future<ReceiptOptions> receiptOptions() async {
+    final session = _authorize(admin: false);
+    final row = await _db
+        .customSelect(
+          'SELECT paper_width, receipt_copies, show_cashier, show_customer, '
+          'show_barcode, show_disclaimer, receipt_footer, return_policy '
+          'FROM settings WHERE id = 1',
+        )
+        .getSingle();
+    _check(session);
+    return (
+      paperWidth: row.read<int>('paper_width'),
+      copies: row.read<int>('receipt_copies'),
+      showCashier: row.read<int>('show_cashier') == 1,
+      showCustomer: row.read<int>('show_customer') == 1,
+      showBarcode: row.read<int>('show_barcode') == 1,
+      showDisclaimer: row.read<int>('show_disclaimer') == 1,
+      footer: row.read<String>('receipt_footer'),
+      returnPolicy: row.read<String>('return_policy'),
     );
   }
 
@@ -81,8 +130,40 @@ class SettingsRepository {
     final name = shop.name.trim();
     if (name.isEmpty) throw const SettingsException('Enter a shop name.');
     await _db.customStatement(
-      'UPDATE settings SET shop_name = ?, address = ?, receipt_footer = ? WHERE id = 1',
-      [name, shop.address.trim(), shop.footer.trim()],
+      'UPDATE settings SET shop_name = ?, address = ?, receipt_footer = ?, '
+      'phone = ?, tin = ? WHERE id = 1',
+      [
+        name,
+        shop.address.trim(),
+        shop.footer.trim(),
+        shop.phone.trim(),
+        shop.tin.trim(),
+      ],
+    );
+  });
+
+  Future<void> saveReceiptOptions(ReceiptOptions options) => _write(() async {
+    if (options.paperWidth != 58 && options.paperWidth != 80) {
+      throw const SettingsException('Choose 58 mm or 80 mm paper.');
+    }
+    if (options.copies != 1 && options.copies != 2) {
+      throw const SettingsException('Choose one or two copies.');
+    }
+    await _db.customStatement(
+      'UPDATE settings SET paper_width = ?, receipt_copies = ?, '
+      'show_cashier = ?, show_customer = ?, show_barcode = ?, '
+      'show_disclaimer = ?, receipt_footer = ?, return_policy = ? '
+      'WHERE id = 1',
+      [
+        options.paperWidth,
+        options.copies,
+        options.showCashier ? 1 : 0,
+        options.showCustomer ? 1 : 0,
+        options.showBarcode ? 1 : 0,
+        options.showDisclaimer ? 1 : 0,
+        options.footer.trim(),
+        options.returnPolicy.trim(),
+      ],
     );
   });
 

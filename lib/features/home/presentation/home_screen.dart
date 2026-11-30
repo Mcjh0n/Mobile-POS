@@ -207,46 +207,54 @@ class _LowStockCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: PosStyle.small),
-    child: PosSurface(
-      child: InkWell(
-        borderRadius: PosStyle.cardRadius,
-        onTap: onOpen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              item.name,
-              style: PosStyle.cardTitle,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            Text(
-              '${item.category} • ${item.barcode}',
-              style: PosStyle.subtitle,
-            ),
-            const SizedBox(height: PosStyle.small),
-            Wrap(
-              spacing: PosStyle.small,
-              runSpacing: PosStyle.small,
-              children: [
-                PosChip(
-                  '${item.stock} left · min ${item.lowStockLevel}',
-                  uppercase: false,
-                ),
-                const PosChip(
-                  'LOW',
-                  icon: Icons.warning_amber_outlined,
-                  tone: PosTone.low,
-                ),
-              ],
-            ),
-            if (onRestock != null)
-              TextButton.icon(
-                onPressed: onRestock,
-                icon: const Icon(Icons.add_box_outlined),
-                label: const Text('Restock'),
+    child: Opacity(
+      opacity: item.stock == 0 ? 0.55 : 1,
+      child: PosSurface(
+        child: InkWell(
+          borderRadius: PosStyle.cardRadius,
+          onTap: onOpen,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.name,
+                style: PosStyle.cardTitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-          ],
+              Text(
+                '${item.category} • ${item.barcode}',
+                style: PosStyle.subtitle,
+              ),
+              const SizedBox(height: PosStyle.small),
+              Wrap(
+                spacing: PosStyle.small,
+                runSpacing: PosStyle.small,
+                children: [
+                  if (item.stock == 0)
+                    const PosChip(
+                      'Out of stock',
+                      tone: PosTone.error,
+                      uppercase: false,
+                    )
+                  else
+                    PosChip(
+                      '${item.stock} in stock · LOW',
+                      icon: Icons.warning_amber_outlined,
+                      tone: PosTone.low,
+                      uppercase: false,
+                    ),
+                  PosChip('Min ${item.lowStockLevel}', uppercase: false),
+                ],
+              ),
+              if (onRestock != null)
+                TextButton.icon(
+                  onPressed: onRestock,
+                  icon: const Icon(Icons.add_box_outlined),
+                  label: const Text('Restock'),
+                ),
+            ],
+          ),
         ),
       ),
     ),

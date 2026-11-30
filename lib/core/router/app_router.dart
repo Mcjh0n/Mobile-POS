@@ -149,11 +149,13 @@ class _PosShell extends ConsumerWidget {
     return Scaffold(
       body: Column(
         children: [
-          PosHeader(
-            shop: shopName,
-            user: user,
-            full: shell.currentIndex == _Tab.home.index,
-            onAlerts: () => showLowStockAlerts(context),
+          RepaintBoundary(
+            child: PosHeader(
+              shop: shopName,
+              user: user,
+              full: shell.currentIndex == _Tab.home.index,
+              onAlerts: () => showLowStockAlerts(context),
+            ),
           ),
           Expanded(child: SafeArea(top: false, bottom: false, child: shell)),
         ],
@@ -172,11 +174,13 @@ class _PosShell extends ConsumerWidget {
             children: [
               const Positioned.fill(
                 top: PosStyle.gap,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: PosStyle.white,
-                    borderRadius: PosStyle.pill,
-                    boxShadow: PosStyle.shadow,
+                child: RepaintBoundary(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: PosStyle.white,
+                      borderRadius: PosStyle.pill,
+                      boxShadow: PosStyle.shadow,
+                    ),
                   ),
                 ),
               ),
@@ -218,23 +222,24 @@ class _Destination extends StatelessWidget {
         selected: selected,
         child: Center(
           heightFactor: 1,
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: PosStyle.white,
-              boxShadow: PosStyle.shadow,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(PosStyle.ring),
-              child: IconButton.filled(
-                tooltip: 'Cashier',
-                onPressed: onTap,
-                style: IconButton.styleFrom(
-                  minimumSize: const Size.square(
-                    PosStyle.center - 2 * PosStyle.ring,
+          child: RepaintBoundary(
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: PosStyle.white,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(PosStyle.ring),
+                child: IconButton.filled(
+                  tooltip: 'Cashier',
+                  onPressed: onTap,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(
+                      PosStyle.center - 2 * PosStyle.ring,
+                    ),
                   ),
+                  icon: Icon(tab.icon),
                 ),
-                icon: Icon(tab.icon),
               ),
             ),
           ),

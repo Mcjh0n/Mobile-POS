@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pdf;
+import 'package:barcode/barcode.dart' as barcode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -27,6 +28,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   bool _sharing = false;
   bool _printFailed = false;
   bool _printSent = false;
+  bool _itemsExpanded = false;
   String? _printMessage;
 
   @override
@@ -51,10 +53,14 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
       _printFailed = false;
       _printSent = true;
       _printMessage = 'Print job sent.';
-    } catch (_) {
+    } on PrinterException catch (error) {
       if (!mounted) return;
       _printFailed = true;
-      _printMessage = 'Could not print the receipt. The sale is saved.';
+      _printMessage = error.message;
+    } catch (error) {
+      if (!mounted) return;
+      _printFailed = true;
+      _printMessage = 'Could not print receipt ($error). The sale is saved.';
     } finally {
       if (mounted) {
         ref.invalidate(printerConnectedProvider);
@@ -75,7 +81,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
     try {
       final box = context.findRenderObject() as RenderBox;
       final origin = box.localToGlobal(Offset.zero) & box.size;
-      final bytes = await _receiptPdf(receipt, PdfPageFormat.a4);
+      final bytes = await receiptPdf(receipt);
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile.fromData(bytes, mimeType: 'application/pdf')],
@@ -99,13 +105,16 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   Widget build(BuildContext context) {
     final receipt = widget.receipt;
     final theme = Theme.of(context);
-    final supported = ref.watch(printerRepositoryProvider).supported;
     final status = ref.watch(printerConnectedProvider);
     final connected = status.asData?.value == true;
     return ListView(
       padding: posPagePadding(context),
       children: [
-        Icon(Icons.check_circle_outline, size: 56, color: PosStyle.success),
+        const Icon(
+          Icons.check_circle_outline,
+          size: 56,
+          color: PosStyle.success,
+        ),
         const SizedBox(height: PosStyle.gap),
         Text(
           'Payment complete',
@@ -114,112 +123,275 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         ),
         const Center(
           child: PosChip(
-            'Paid',
+            'PAID',
             icon: Icons.check_circle_outline,
             tone: PosTone.success,
           ),
         ),
-        Text('Receipt #${receipt.id}', textAlign: TextAlign.center),
+        const SizedBox(height: 12),
+        Text('Receipt #${receipt.receiptNumber}', textAlign: TextAlign.center),
         const SizedBox(height: PosStyle.roomy),
-        for (final (label, amount) in _totals(receipt))
-          PosMoneyRow(
-            label: label,
-            amount: pesos(amount),
-            grand: label == 'Total',
+        PosSurface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Sale summary', style: PosStyle.cardTitle),
+              const SizedBox(height: PosStyle.small),
+              for (final (index, item) in receipt.items.indexed)
+                if (_itemsExpanded || index < 3)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: PosStyle.ring,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${item.quantity} x ${item.name}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: PosStyle.body,
+                          ),
+                        ),
+                        Text(
+                          pesos(item.price * item.quantity),
+                          style: PosStyle.money,
+                        ),
+                      ],
+                    ),
+                  ),
+              if (receipt.items.length > 3)
+                TextButton(
+                  onPressed: () =>
+                      setState(() => _itemsExpanded = !_itemsExpanded),
+                  child: Text(
+                    _itemsExpanded
+                        ? 'Show fewer items'
+                        : 'Show all ${receipt.items.length} items',
+                  ),
+                ),
+              const Divider(height: PosStyle.roomy),
+              _paymentRow('Subtotal', receipt.total + receipt.discount),
+              if (receipt.discount > 0)
+                _paymentRow('Discount', receipt.discount),
+              _paymentRow('Total', receipt.total, large: true),
+              _paymentRow('Cash', receipt.cash),
+              _paymentRow(
+                'Change',
+                receipt.change,
+                large: true,
+                color: PosStyle.success,
+              ),
+            ],
           ),
+        ),
+        const SizedBox(height: PosStyle.gap),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Receipt preview', style: PosStyle.cardTitle),
+          children: [ReceiptPreview(receipt: receipt)],
+        ),
         const SizedBox(height: PosStyle.inset),
+        if (_printing) ...[
+          const LinearProgressIndicator(),
+          const SizedBox(height: PosStyle.small),
+          const Text('Sending print job…'),
+        ],
         if (_printMessage case final message?) ...[
-          Text(message),
+          Text(
+            message,
+            style: _printFailed ? PosStyle.errorText : PosStyle.subtitle,
+          ),
           const SizedBox(height: PosStyle.small),
         ],
-        if (supported && !connected)
-          FilledButton.icon(
-            onPressed: _printing || status.isLoading ? null : _connect,
-            icon: const Icon(Icons.bluetooth_searching),
-            label: Text(
-              status.isLoading ? 'Checking printer...' : 'Connect printer',
-            ),
+        FilledButton.icon(
+          onPressed: _printing || status.isLoading
+              ? null
+              : connected
+              ? () => _print()
+              : _connect,
+          icon: Icon(
+            connected ? Icons.print_outlined : Icons.bluetooth_searching,
           ),
-        if (connected || _printFailed)
-          FilledButton.icon(
-            onPressed: _printing || !connected ? null : () => _print(),
-            icon: const Icon(Icons.print_outlined),
-            label: Text(
-              _printFailed
-                  ? 'Retry print'
-                  : _printSent
-                  ? 'Print again'
-                  : 'Print',
-            ),
+          label: Text(
+            _printFailed
+                ? 'Retry print'
+                : connected
+                ? _printSent
+                      ? 'Print receipt again'
+                      : 'Print receipt'
+                : 'Connect printer',
           ),
+        ),
         OutlinedButton.icon(
           onPressed: _sharing ? null : _share,
           icon: const Icon(Icons.share_outlined),
           label: const Text('Share receipt'),
         ),
+        FilledButton(onPressed: widget.onDone, child: const Text('New sale')),
         TextButton(onPressed: widget.onDone, child: const Text('Skip')),
       ],
     );
   }
+
+  Widget _paymentRow(
+    String label,
+    int amount, {
+    bool large = false,
+    Color? color,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: PosStyle.ring),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(label, style: large ? PosStyle.section : PosStyle.money),
+        ),
+        Text(
+          pesos(amount),
+          style: (large ? PosStyle.section : PosStyle.money).copyWith(
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
-List<(String, int)> _totals(Receipt receipt) => [
-  if (receipt.discount > 0) ('Discount', receipt.discount),
-  ('Total', receipt.total),
-  ('Cash received', receipt.cash),
-  ('Change / Sukli', receipt.change),
-];
+class ReceiptPreview extends StatelessWidget {
+  const ReceiptPreview({super.key, required this.receipt});
 
-Future<Uint8List> _receiptPdf(Receipt receipt, PdfPageFormat format) {
+  final Receipt receipt;
+
+  @override
+  Widget build(BuildContext context) => PosSurface(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          receipt.shopName,
+          textAlign: TextAlign.center,
+          style: PosStyle.section,
+        ),
+        if (receipt.address.isNotEmpty)
+          Text(receipt.address, textAlign: TextAlign.center),
+        if (receipt.phone.isNotEmpty)
+          Text(receipt.phone, textAlign: TextAlign.center),
+        if (receipt.tin.isNotEmpty)
+          Text(receipt.tin, textAlign: TextAlign.center),
+        const Divider(height: PosStyle.roomy),
+        if (receipt.duplicate)
+          const Text(
+            'DUPLICATE COPY',
+            textAlign: TextAlign.center,
+            style: PosStyle.cardTitle,
+          ),
+        if (receipt.voided)
+          Text('VOID', textAlign: TextAlign.center, style: PosStyle.errorText),
+        Text('Receipt #${receipt.receiptNumber}'),
+        Text(receipt.createdAt.toLocal().toString().substring(0, 19)),
+        if (receipt.showCashier) Text('Cashier: ${receipt.cashier}'),
+        if (receipt.showCustomer && receipt.customer != null)
+          Text('Customer: ${receipt.customer}'),
+        if (receipt.vehicle?.isNotEmpty == true)
+          Text('Vehicle: ${receipt.vehicle}'),
+        const Divider(height: PosStyle.roomy),
+        for (final item in receipt.items) ...[
+          Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${item.quantity} x ${pesos(item.price)}',
+                  style: PosStyle.subtitle,
+                ),
+              ),
+              Text(pesos(item.quantity * item.price), style: PosStyle.money),
+            ],
+          ),
+        ],
+        const Divider(height: PosStyle.roomy),
+        for (final line in receiptPrintLines(
+          receipt,
+          columns: receiptColumns(receipt.paperWidth),
+        ).skipWhile((line) => !line.text.startsWith('Subtotal')))
+          Text(
+            line.text.trim(),
+            textAlign: TextAlign.left,
+            style: line.bold ? PosStyle.cardTitle : PosStyle.body,
+          ),
+        if (receipt.showBarcode)
+          RepaintBoundary(
+            child: SizedBox(
+              height: 64,
+              child: CustomPaint(
+                painter: _ReceiptBarcodePainter(receipt.receiptNumber),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _ReceiptBarcodePainter extends CustomPainter {
+  const _ReceiptBarcodePainter(this.value);
+
+  final String value;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bars = barcode.Barcode.code128()
+        .make(value, width: size.width, height: size.height, drawText: false)
+        .whereType<barcode.BarcodeBar>();
+    final paint = Paint()..color = Colors.black;
+    for (final bar in bars) {
+      if (bar.black) {
+        canvas.drawRect(
+          Rect.fromLTWH(bar.left, bar.top, bar.width, bar.height),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ReceiptBarcodePainter oldDelegate) =>
+      oldDelegate.value != value;
+}
+
+Future<Uint8List> receiptPdf(
+  Receipt receipt, {
+  PdfPageFormat format = PdfPageFormat.a4,
+}) {
   final document = pdf.Document(title: 'Receipt #${receipt.id}');
   document.addPage(
     pdf.MultiPage(
       pageFormat: format,
-      header: (_) => pdf.Column(
-        crossAxisAlignment: pdf.CrossAxisAlignment.start,
-        children: [
-          pdf.Text(
-            receipt.shopName,
-            style: pdf.TextStyle(fontSize: 18, fontWeight: pdf.FontWeight.bold),
-          ),
-          if (receipt.address.isNotEmpty) pdf.Text(receipt.address),
-          pdf.SizedBox(height: PosStyle.small),
-          pdf.Text('Receipt #${receipt.id}'),
-          pdf.Text(receipt.createdAt.toString().substring(0, 19)),
-          pdf.Text('Cashier: ${receipt.cashier}'),
-          pdf.SizedBox(height: PosStyle.gap),
-        ],
-      ),
       build: (_) => [
-        pdf.Table(
-          columnWidths: const {1: pdf.FixedColumnWidth(70)},
-          children: [
-            for (final item in receipt.items)
-              pdf.TableRow(
-                children: [
-                  pdf.Padding(
-                    padding: const pdf.EdgeInsets.only(bottom: 6),
-                    child: pdf.Text(
-                      '${item.name}\n${item.quantity} x ${pesos(item.price)}',
-                    ),
-                  ),
-                  pdf.Text(
-                    pesos(item.price * item.quantity),
-                    textAlign: pdf.TextAlign.right,
-                  ),
-                ],
-              ),
-          ],
-        ),
-        pdf.Divider(),
-        for (final (label, amount) in _totals(receipt))
-          pdf.Row(
-            mainAxisAlignment: pdf.MainAxisAlignment.spaceBetween,
-            children: [pdf.Text(label), pdf.Text(pesos(amount))],
+        for (final line in receiptPrintLines(
+          receipt,
+          columns: receiptColumns(receipt.paperWidth),
+        ))
+          pdf.Text(
+            line.text,
+            textAlign: line.center ? pdf.TextAlign.center : pdf.TextAlign.left,
+            style: pdf.TextStyle(
+              fontSize: line.doubleHeight ? 16 : 9,
+              fontWeight: line.bold
+                  ? pdf.FontWeight.bold
+                  : pdf.FontWeight.normal,
+            ),
           ),
-        if (receipt.footer.isNotEmpty) ...[
-          pdf.SizedBox(height: PosStyle.gap),
-          pdf.Text(receipt.footer),
+        if (receipt.showBarcode) ...[
+          pdf.SizedBox(height: 8),
+          pdf.BarcodeWidget(
+            data: receipt.receiptNumber,
+            barcode: pdf.Barcode.code128(),
+            width: 180,
+            height: 48,
+            drawText: true,
+          ),
         ],
       ],
     ),

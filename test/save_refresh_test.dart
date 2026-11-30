@@ -56,7 +56,13 @@ void main() {
     container.listen(shopNameProvider, (_, _) {});
     await container.read(shopInfoProvider.future);
     await container.read(shopNameProvider.future);
-    const updated = (name: 'New Shop', address: 'Manila', footer: 'Salamat');
+    const updated = (
+      name: 'New Shop',
+      address: 'Manila',
+      footer: 'Salamat',
+      phone: '',
+      tin: '',
+    );
     await container.read(settingsRepositoryProvider).saveShop(updated);
     expect(await container.read(shopInfoProvider.future), updated);
     expect(await container.read(shopNameProvider.future), 'New Shop');

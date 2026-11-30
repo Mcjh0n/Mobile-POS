@@ -139,7 +139,7 @@ abstract final class PosStyle {
   static final errorText = body.copyWith(color: error);
   static final sectionLabel = chipText.copyWith(
     color: secondary,
-    letterSpacing: .5,
+    letterSpacing: 0,
   );
   static final chartLabel = subtitle.copyWith(
     fontSize: 14,

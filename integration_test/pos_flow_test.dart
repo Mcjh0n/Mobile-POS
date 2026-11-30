@@ -144,6 +144,8 @@ void main() {
       name: 'Temporary change',
       address: '',
       footer: '',
+      phone: '',
+      tin: '',
     ));
     await backup.restore(snapshot, '2468');
     container.read(restartPosProvider)();

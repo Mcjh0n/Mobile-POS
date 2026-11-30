@@ -30,6 +30,12 @@ final inventoryProductsProvider = FutureProvider.autoDispose<List<Product>>((
   return ref.watch(inventoryRepositoryProvider).list();
 });
 
+final cashierSearchProvider = FutureProvider.autoDispose
+    .family<List<Product>, String>((ref, query) {
+      ref.watch(sessionProvider);
+      return ref.watch(inventoryRepositoryProvider).searchForCashier(query);
+    });
+
 class InventoryRepository {
   InventoryRepository(this._db, this._session, this._onChange);
 
@@ -75,6 +81,51 @@ class InventoryRepository {
         )
         .toList();
   }
+
+  Future<List<Product>> searchForCashier(String query) async {
+    final session = _authorize();
+    final value = query.trim();
+    if (value.isEmpty) return const [];
+    final rows = await _db
+        .customSelect(
+          'SELECT id, name, barcode, category, price, stock, low_stock_level '
+          'FROM products WHERE archived = 0 AND '
+          '(instr(lower(name), lower(?)) > 0 OR '
+          'instr(lower(barcode), lower(?)) > 0) '
+          'ORDER BY name COLLATE NOCASE, id LIMIT 10',
+          variables: [Variable(value), Variable(value)],
+        )
+        .get();
+    if (!identical(session, _authorize())) {
+      throw const InventoryException('Your session changed.');
+    }
+    return [for (final row in rows) _product(row)];
+  }
+
+  Future<Product?> findCashierBarcode(String barcode) async {
+    final session = _authorize();
+    final row = await _db
+        .customSelect(
+          'SELECT id, name, barcode, category, price, stock, low_stock_level '
+          'FROM products WHERE barcode = ? AND archived = 0 LIMIT 1',
+          variables: [Variable(barcode)],
+        )
+        .getSingleOrNull();
+    if (!identical(session, _authorize())) {
+      throw const InventoryException('Your session changed.');
+    }
+    return row == null ? null : _product(row);
+  }
+
+  Product _product(QueryRow row) => Product(
+    id: row.read<int>('id'),
+    name: row.read<String>('name'),
+    barcode: row.read<String>('barcode'),
+    category: row.read<String>('category'),
+    price: row.read<int>('price'),
+    stock: row.read<int>('stock'),
+    lowStockLevel: row.read<int>('low_stock_level'),
+  );
 
   Future<void> save(Product product, {int? id, required String reason}) =>
       _write(() => _save(product, id, reason));

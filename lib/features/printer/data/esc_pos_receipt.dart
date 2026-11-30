@@ -3,37 +3,39 @@ import 'dart:typed_data';
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 
 import '../../cashier/domain/receipt.dart';
-import '../../inventory/domain/product.dart';
 
 Future<List<int>> receiptBytes(Receipt receipt) async {
-  final generator = Generator(PaperSize.mm58, await CapabilityProfile.load());
-  return [
-    ...generator.reset(),
-    ..._text(generator, receipt.shopName, center: true, bold: true),
-    if (receipt.address.isNotEmpty)
-      ..._text(generator, receipt.address, center: true),
-    ...generator.hr(),
-    ..._text(generator, 'Receipt #${receipt.id}'),
-    ..._text(generator, receipt.createdAt.toString().substring(0, 19)),
-    ..._text(generator, 'Cashier: ${receipt.cashier}'),
-    ...generator.hr(),
-    for (final item in receipt.items) ...[
-      ..._text(generator, item.name),
-      ..._text(generator, '${item.quantity} x ${pesos(item.price)}'),
-      ..._text(generator, pesos(item.quantity * item.price), right: true),
-    ],
-    ...generator.hr(),
-    if (receipt.discount > 0)
-      ..._text(generator, 'Discount: ${pesos(receipt.discount)}'),
-    ..._text(generator, 'Total: ${pesos(receipt.total)}', bold: true),
-    ..._text(generator, 'Cash: ${pesos(receipt.cash)}'),
-    ..._text(generator, 'Change: ${pesos(receipt.change)}'),
-    if (receipt.footer.isNotEmpty) ...[
-      ...generator.hr(),
-      ..._text(generator, receipt.footer, center: true),
-    ],
-    ...generator.feed(3),
-  ];
+  final columns = receiptColumns(receipt.paperWidth);
+  final paper = receipt.paperWidth == 80 ? PaperSize.mm80 : PaperSize.mm58;
+  final generator = Generator(paper, await CapabilityProfile.load());
+  final bytes = <int>[];
+  for (var copy = 0; copy < receipt.copies; copy++) {
+    bytes.addAll(generator.reset());
+    for (final line in receiptPrintLines(receipt, columns: columns)) {
+      bytes.addAll(
+        _text(
+          generator,
+          line.text,
+          columns: columns,
+          center: line.center,
+          bold: line.bold,
+          doubleHeight: line.doubleHeight,
+        ),
+      );
+    }
+    if (receipt.showBarcode) {
+      bytes.addAll(
+        generator.barcode(
+          Barcode.code128('{C${receipt.receiptNumber}'.split('')),
+          width: 2,
+          height: 64,
+          align: PosAlign.center,
+        ),
+      );
+    }
+    bytes.addAll(generator.feed(3));
+  }
+  return bytes;
 }
 
 Future<List<int>> testPrintBytes(String shopName) async {
@@ -47,45 +49,25 @@ Future<List<int>> testPrintBytes(String shopName) async {
   ];
 }
 
-// Use the printer's CP437 text table for common Filipino characters and
-// substitute characters that the default printer font does not support.
 List<int> _text(
   Generator generator,
   String value, {
+  int columns = 32,
   bool center = false,
-  bool right = false,
   bool bold = false,
+  bool doubleHeight = false,
 }) {
-  const accents = {'ñ': 164, 'Ñ': 165, 'é': 130, 'É': 144, 'ü': 129, 'Ü': 154};
-  final bytes = <int>[];
-  for (final line in value.split(RegExp(r'\r\n|\r|\n'))) {
-    final characters = line.runes
-        .map(
-          (rune) => rune >= 32 && rune <= 126
-              ? rune
-              : accents[String.fromCharCode(rune)] ?? 63,
-        )
-        .toList();
-    for (
-      var offset = 0;
-      offset < characters.length || offset == 0;
-      offset += 32
-    ) {
-      bytes.addAll(
-        generator.textEncoded(
-          Uint8List.fromList(characters.skip(offset).take(32).toList()),
-          styles: PosStyles(
-            align: center
-                ? PosAlign.center
-                : right
-                ? PosAlign.right
-                : PosAlign.left,
-            bold: bold,
-            codeTable: 'CP437',
-          ),
+  final lines = wrapReceiptText(value, columns);
+  return [
+    for (final line in lines)
+      ...generator.textEncoded(
+        Uint8List.fromList(line.codeUnits),
+        styles: PosStyles(
+          align: center ? PosAlign.center : PosAlign.left,
+          bold: bold,
+          height: doubleHeight ? PosTextSize.size2 : PosTextSize.size1,
+          codeTable: 'CP437',
         ),
-      );
-    }
-  }
-  return bytes;
+      ),
+  ];
 }

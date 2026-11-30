@@ -36,6 +36,8 @@ class CheckoutRepository {
     required int discount,
     required int cash,
     String? adminPin,
+    String? customer,
+    String? vehicle,
   }) async {
     final session = _session();
     if (session == null || session.mustChangePin) {
@@ -100,7 +102,9 @@ class CheckoutRepository {
 
       final settings = await _db
           .customSelect(
-            'SELECT shop_name, address, receipt_footer FROM settings WHERE id = 1',
+            'SELECT shop_name, address, receipt_footer, phone, tin, return_policy, '
+            'paper_width, receipt_copies, show_cashier, show_customer, '
+            'show_barcode, show_disclaimer FROM settings WHERE id = 1',
           )
           .getSingle();
       final createdAt = DateTime.now();
@@ -127,18 +131,34 @@ class CheckoutRepository {
         await stocks.deductSaleItem(id, line.id);
       }
       _checkSession(session);
-      return Receipt(
+      final receipt = Receipt(
         id: id,
         createdAt: createdAt,
         cashier: session.user.name,
         shopName: settings.read<String>('shop_name'),
         address: settings.read<String>('address'),
         footer: settings.read<String>('receipt_footer'),
+        phone: settings.read<String>('phone'),
+        tin: settings.read<String>('tin'),
+        returnPolicy: settings.read<String>('return_policy'),
+        customer: customer?.trim().isEmpty == true ? null : customer?.trim(),
+        vehicle: vehicle?.trim().isEmpty == true ? null : vehicle?.trim(),
+        paperWidth: settings.read<int>('paper_width'),
+        copies: settings.read<int>('receipt_copies'),
+        showCashier: settings.read<int>('show_cashier') == 1,
+        showCustomer: settings.read<int>('show_customer') == 1,
+        showBarcode: settings.read<int>('show_barcode') == 1,
+        showDisclaimer: settings.read<int>('show_disclaimer') == 1,
         items: List.unmodifiable(validated.map((line) => line.item)),
         total: total,
         discount: discount,
         cash: cash,
       );
+      await _db.customStatement(
+        'UPDATE sales SET receipt_snapshot = ? WHERE id = ?',
+        [receipt.encode(), id],
+      );
+      return receipt;
     });
     _onSale();
     return receipt;

@@ -69,10 +69,22 @@ void main() {
           [earlier],
         );
         for (final statement in [
+          'DROP INDEX products_by_name',
+          'DROP INDEX products_by_barcode',
           'DROP TABLE sale_reversals',
           'DROP INDEX sales_by_date',
           'DROP INDEX sale_items_by_sale',
           'PRAGMA user_version = 1',
+          'ALTER TABLE sales DROP COLUMN receipt_snapshot',
+          'ALTER TABLE settings DROP COLUMN phone',
+          'ALTER TABLE settings DROP COLUMN tin',
+          'ALTER TABLE settings DROP COLUMN return_policy',
+          'ALTER TABLE settings DROP COLUMN paper_width',
+          'ALTER TABLE settings DROP COLUMN receipt_copies',
+          'ALTER TABLE settings DROP COLUMN show_cashier',
+          'ALTER TABLE settings DROP COLUMN show_customer',
+          'ALTER TABLE settings DROP COLUMN show_barcode',
+          'ALTER TABLE settings DROP COLUMN show_disclaimer',
           'ALTER TABLE products DROP COLUMN archived',
         ]) {
           await original.customStatement(statement);

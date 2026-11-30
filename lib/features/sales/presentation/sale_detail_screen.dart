@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
-import '../../inventory/domain/product.dart';
+import '../../cashier/domain/receipt.dart';
+import '../../cashier/presentation/receipt_screen.dart';
 import '../../printer/data/printer_repository.dart';
 import '../data/sales_repository.dart';
 import '../domain/sales_report.dart';
-import 'sales_screen.dart';
 
 class SaleDetailScreen extends ConsumerStatefulWidget {
   const SaleDetailScreen({super.key, required this.id});
@@ -23,7 +24,29 @@ class SaleDetailScreen extends ConsumerStatefulWidget {
 
 class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
   bool _busy = false;
+  bool _sharing = false;
   bool _reprintFailed = false;
+
+  Future<void> _share(Receipt receipt) async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      final box = context.findRenderObject() as RenderBox;
+      final origin = box.localToGlobal(Offset.zero) & box.size;
+      final bytes = await receiptPdf(receipt);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(bytes, mimeType: 'application/pdf')],
+          fileNameOverrides: ['receipt-${receipt.id}.pdf'],
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (error) {
+      if (mounted) _message('Could not share receipt: $error');
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
 
   Future<void> _reverse(SaleReversal kind) async {
     setState(() => _busy = true);
@@ -131,39 +154,14 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Text(
-                  'Receipt #${sale.id}',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                ReceiptPreview(receipt: receipt),
+                const SizedBox(height: PosStyle.gap),
+                OutlinedButton.icon(
+                  onPressed: _sharing ? null : () => _share(receipt),
+                  icon: const Icon(Icons.share_outlined),
+                  label: const Text('Share receipt'),
                 ),
-                Text(
-                  saleDateTime(context, sale.createdAt),
-                  style: PosStyle.subtitle,
-                ),
-                Text('Cashier: ${sale.cashier}'),
-                Text(sale.reversal?.label ?? 'Completed'),
                 const Divider(height: 32),
-                for (final item in receipt.items)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      item.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: PosLabeledMoney(
-                      '${item.quantity} x ',
-                      pesos(item.price),
-                    ),
-                    trailing: Text(
-                      pesos(item.quantity * item.price),
-                      style: PosStyle.money,
-                    ),
-                  ),
-                const Divider(height: 32),
-                _amount('Discount', receipt.discount),
-                _amount('Total', receipt.total),
-                _amount('Cash received', receipt.cash),
-                _amount('Change / Sukli', receipt.change),
                 if (admin && active) ...[
                   const SizedBox(height: 16),
                   if (supported)
@@ -209,7 +207,4 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
       ),
     );
   }
-
-  Widget _amount(String label, int amount) =>
-      PosMoneyRow(label: label, amount: pesos(amount), grand: label == 'Total');
 }

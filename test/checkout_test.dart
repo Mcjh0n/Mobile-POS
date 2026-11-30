@@ -6,6 +6,7 @@ import 'package:pos_mobile/core/db/stock_repository.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/cashier/data/checkout_repository.dart';
 import 'package:pos_mobile/features/cashier/domain/receipt.dart';
+import 'package:pos_mobile/features/sales/data/sales_repository.dart';
 
 void main() {
   test('checkout verifies discounts and commits the sale, items and stock together', () async {
@@ -98,6 +99,8 @@ void main() {
       discount: 200,
       cash: 5000,
       adminPin: '9842',
+      customer: 'Nina',
+      vehicle: 'Wave 125 · ABC 1234',
     );
     expect(notifications, 1);
     expect(receipt.total, 4300);
@@ -135,5 +138,24 @@ void main() {
           .map((row) => row.read<int>('stock')),
       [1, 2],
     );
+
+    await db.customStatement(
+      "UPDATE products SET name = 'Renamed filter', price = 9999 WHERE id = 1",
+    );
+    await db.customStatement(
+      "UPDATE settings SET shop_name = 'Changed shop', address = 'Changed address' WHERE id = 1",
+    );
+    final detail = await SalesRepository(
+      db,
+      () => cashier,
+      () {},
+    ).detail(receipt.id);
+    expect(detail.receipt.shopName, receipt.shopName);
+    expect(detail.receipt.address, receipt.address);
+    expect(detail.receipt.items.first.name, 'Filter');
+    expect(detail.receipt.items.first.price, 1500);
+    expect(detail.receipt.customer, 'Nina');
+    expect(detail.receipt.vehicle, 'Wave 125 · ABC 1234');
+    expect(detail.receipt.total, 4300);
   });
 }

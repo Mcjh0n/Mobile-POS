@@ -77,9 +77,29 @@ void main() {
         await _guidelines(tester);
       }
       if (name == 'Cashier') {
+        final search = find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField &&
+              widget.decoration?.hintText == 'Search name or barcode',
+        );
+        await tester.enterText(search, 'Oil');
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pumpAndSettle();
         _foreground(tester, 'Oil Filter');
-        expect(find.text('001 · P200.00 · 2 in stock'), findsOneWidget);
-        expect(find.text('Add an item to pay'), findsOneWidget);
+        expect(find.text('001 · P200.00'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is RichText &&
+                widget.text.toPlainText(includePlaceholders: false) ==
+                    ' 2 in stock · LOW',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Scan or search a product to start a sale.'),
+          findsOneWidget,
+        );
       }
       if (name == 'Sales') {
         await tester.tap(find.text('Items Sold'));
@@ -276,10 +296,34 @@ Future<void> _open(WidgetTester tester, String path, {int buckets = 1}) async {
           (ref) async => const [LoginUser(1, 'Admin')],
         ),
         shopInfoProvider.overrideWith(
-          (ref) async =>
-              (name: 'Parts Shop', address: 'Manila', footer: 'Salamat'),
+          (ref) async => (
+            name: 'Parts Shop',
+            address: 'Manila',
+            footer: 'Salamat',
+            phone: '',
+            tin: '',
+          ),
+        ),
+        receiptOptionsProvider.overrideWith(
+          (ref) async => (
+            paperWidth: 58,
+            copies: 1,
+            showCashier: true,
+            showCustomer: true,
+            showBarcode: true,
+            showDisclaimer: false,
+            footer: 'Salamat',
+            returnPolicy: '',
+          ),
         ),
         inventoryProductsProvider.overrideWith((ref) async => const [_product]),
+        cashierSearchProvider.overrideWith(
+          (ref, query) async => query.isEmpty
+              ? const []
+              : query.toLowerCase() == 'oil'
+              ? const [_product]
+              : const [],
+        ),
         salesReportProvider.overrideWith(
           (ref, period) async => SalesReport(
             period: period,

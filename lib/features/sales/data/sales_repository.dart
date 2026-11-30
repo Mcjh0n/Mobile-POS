@@ -143,15 +143,29 @@ class SalesRepository {
     final session = _authorize();
     final detail = await _db.transaction(() async {
       final sale = await _find(id);
+      final snapshot = await _db
+          .customSelect(
+            'SELECT receipt_snapshot FROM sales WHERE id = ?',
+            variables: [Variable(id)],
+          )
+          .getSingle();
       final items = await _db
           .customSelect(
             'SELECT product_name, quantity, unit_price FROM sale_items WHERE sale_id = ? ORDER BY id',
             variables: [Variable(id)],
           )
           .get();
+      final encoded = snapshot.readNullable<String>('receipt_snapshot');
+      if (encoded != null) {
+        final receipt = Receipt.decode(encoded)
+            .copyWith(voided: sale.reversal == SaleReversal.voided);
+        return (sale: sale, receipt: receipt);
+      }
       final settings = await _db
           .customSelect(
-            'SELECT shop_name, address, receipt_footer FROM settings WHERE id = 1',
+            'SELECT shop_name, address, receipt_footer, phone, tin, return_policy, '
+            'paper_width, receipt_copies, show_cashier, show_customer, '
+            'show_barcode, show_disclaimer FROM settings WHERE id = 1',
           )
           .getSingle();
       return (
@@ -163,6 +177,15 @@ class SalesRepository {
           shopName: settings.read<String>('shop_name'),
           address: settings.read<String>('address'),
           footer: settings.read<String>('receipt_footer'),
+          phone: settings.read<String>('phone'),
+          tin: settings.read<String>('tin'),
+          returnPolicy: settings.read<String>('return_policy'),
+          paperWidth: settings.read<int>('paper_width'),
+          copies: settings.read<int>('receipt_copies'),
+          showCashier: settings.read<int>('show_cashier') == 1,
+          showCustomer: settings.read<int>('show_customer') == 1,
+          showBarcode: settings.read<int>('show_barcode') == 1,
+          showDisclaimer: settings.read<int>('show_disclaimer') == 1,
           items: List.unmodifiable([
             for (final item in items)
               (
@@ -188,7 +211,7 @@ class SalesRepository {
     if (detail.sale.reversal != null) {
       throw const SalesException('This sale has been reversed.');
     }
-    return detail.receipt;
+    return detail.receipt.copyWith(duplicate: true);
   }
 
   Future<SaleTransaction> _find(int id) async {

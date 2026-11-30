@@ -3,6 +3,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart';
 
 import '../auth/pin_hash.dart';
+import '../../features/cashier/domain/receipt.dart';
 
 enum UserRole { admin, cashier }
 
@@ -13,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -39,12 +40,14 @@ class AppDatabase extends GeneratedDatabase {
           'INSERT INTO settings (id, shop_name) VALUES (1, ?)',
           [defaultShopName],
         );
+        await _addReceiptSnapshotSchema();
       });
     },
     onUpgrade: (_, from, to) async {
       await transaction(() async {
         if (from < 2) await _createSalesReportingSchema();
         if (from < 3) await _addProductArchiveFlag();
+        if (from < 4) await _addReceiptSnapshotSchema();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -53,6 +56,84 @@ class AppDatabase extends GeneratedDatabase {
   Future<void> _addProductArchiveFlag() => customStatement(
     'ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))',
   );
+
+  Future<void> _addReceiptSnapshotSchema() async {
+    await customStatement('ALTER TABLE sales ADD COLUMN receipt_snapshot TEXT');
+    for (final (name, declaration) in const [
+      ('phone', "TEXT NOT NULL DEFAULT ''"),
+      ('tin', "TEXT NOT NULL DEFAULT ''"),
+      ('return_policy', "TEXT NOT NULL DEFAULT ''"),
+      ('paper_width', 'INTEGER NOT NULL DEFAULT 58'),
+      ('receipt_copies', 'INTEGER NOT NULL DEFAULT 1'),
+      ('show_cashier', 'INTEGER NOT NULL DEFAULT 1'),
+      ('show_customer', 'INTEGER NOT NULL DEFAULT 1'),
+      ('show_barcode', 'INTEGER NOT NULL DEFAULT 1'),
+      ('show_disclaimer', 'INTEGER NOT NULL DEFAULT 0'),
+    ]) {
+      await customStatement(
+        'ALTER TABLE settings ADD COLUMN $name $declaration',
+      );
+    }
+    await customStatement(
+      "UPDATE settings SET receipt_footer = 'Salamat po! Balik po kayo!' "
+      "WHERE receipt_footer = ''",
+    );
+    await customStatement('CREATE INDEX products_by_name ON products (name)');
+    await customStatement(
+      'CREATE INDEX products_by_barcode ON products (barcode)',
+    );
+
+    final sales = await customSelect(
+      'SELECT s.id, s.created_at, s.total, s.discount, s.cash_received, '
+      'u.name AS cashier FROM sales s JOIN users u ON u.id = s.user_id '
+      'WHERE s.receipt_snapshot IS NULL ORDER BY s.id',
+    ).get();
+    final settings = await customSelect(
+      'SELECT shop_name, address, receipt_footer, phone, tin, return_policy, '
+      'paper_width, receipt_copies, show_cashier, show_customer, show_barcode, '
+      'show_disclaimer FROM settings WHERE id = 1',
+    ).getSingle();
+    for (final sale in sales) {
+      final rows = await customSelect(
+        'SELECT product_name, unit_price, quantity FROM sale_items '
+        'WHERE sale_id = ? ORDER BY id',
+        variables: [Variable(sale.read<int>('id'))],
+      ).get();
+      final receipt = Receipt(
+        id: sale.read<int>('id'),
+        createdAt: DateTime.parse('${sale.read<String>('created_at')}Z')
+            .toLocal(),
+        cashier: sale.read<String>('cashier'),
+        shopName: settings.read<String>('shop_name'),
+        address: settings.read<String>('address'),
+        footer: settings.read<String>('receipt_footer'),
+        phone: settings.read<String>('phone'),
+        tin: settings.read<String>('tin'),
+        returnPolicy: settings.read<String>('return_policy'),
+        paperWidth: settings.read<int>('paper_width'),
+        copies: settings.read<int>('receipt_copies'),
+        showCashier: settings.read<int>('show_cashier') == 1,
+        showCustomer: settings.read<int>('show_customer') == 1,
+        showBarcode: settings.read<int>('show_barcode') == 1,
+        showDisclaimer: settings.read<int>('show_disclaimer') == 1,
+        items: [
+          for (final row in rows)
+            (
+              name: row.read<String>('product_name'),
+              price: row.read<int>('unit_price'),
+              quantity: row.read<int>('quantity'),
+            ),
+        ],
+        total: sale.read<int>('total'),
+        discount: sale.read<int>('discount'),
+        cash: sale.read<int>('cash_received'),
+      );
+      await customStatement(
+        'UPDATE sales SET receipt_snapshot = ? WHERE id = ?',
+        [receipt.encode(), receipt.id],
+      );
+    }
+  }
 
   Future<void> _createSalesReportingSchema() async {
     await customStatement('''

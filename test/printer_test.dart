@@ -67,16 +67,16 @@ void main() {
       for (final line in [
         'Parts Shop',
         'Manila',
-        'Receipt #12',
+        'Receipt #000012',
         '2026-11-30 15:30:00',
         'Cashier: Cashier One',
         'Oil Filter',
         '2 x P12.50',
         'P25.00',
-        'Discount: P2.00',
-        'Total: P23.00',
-        'Cash: P30.00',
-        'Change: P7.00',
+        'Discount',
+        'P23.00',
+        'P30.00',
+        'P7.00',
         'Salamat!',
       ]) {
         expect(text, contains(line));
@@ -89,4 +89,43 @@ void main() {
       );
     },
   );
+
+  test('receipt lines wrap within 32 and 48 columns and mark copies', () {
+    final receipt = Receipt(
+      id: 12,
+      createdAt: DateTime(2026, 11, 30, 15, 30),
+      cashier: 'Cashier',
+      shopName: 'Parts Shop',
+      address: '',
+      footer: '',
+      items: const [
+        (
+          name: 'Very long motorcycle accessory name with unsupported ₱ symbol',
+          price: 1250,
+          quantity: 2,
+        ),
+      ],
+      total: 2300,
+      discount: 200,
+      cash: 3000,
+      duplicate: true,
+      voided: true,
+      showBarcode: true,
+    );
+    for (final columns in [32, 48]) {
+      final lines = receiptPrintLines(receipt, columns: columns);
+      expect(lines, isNotEmpty);
+      expect(lines.every((line) => line.text.length <= columns), isTrue);
+      expect(lines.map((line) => line.text), contains('DUPLICATE COPY'));
+      expect(lines.map((line) => line.text), contains('VOID'));
+      expect(lines.map((line) => line.text).join(' '), contains('TOTAL'));
+    }
+    expect(receipt.change, 700);
+    expect(wrapReceiptText('A' * 80, 32).map((line) => line.length), [
+      32,
+      32,
+      16,
+    ]);
+    expect(wrapReceiptText('A' * 80, 48).map((line) => line.length), [48, 32]);
+  });
 }

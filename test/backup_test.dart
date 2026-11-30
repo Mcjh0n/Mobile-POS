@@ -48,6 +48,8 @@ void main() {
         name: 'Parts Shop',
         address: 'Manila',
         footer: 'Salamat',
+        phone: '',
+        tin: '',
       ));
       await settings.addCashier('Ana', '4567');
       final account = (await settings.cashiers()).single;
@@ -92,7 +94,13 @@ void main() {
       for (final table in ['stock_logs', 'sale_items', 'sales', 'products']) {
         await db.customStatement('DELETE FROM $table');
       }
-      await settings.saveShop((name: 'Changed', address: '', footer: ''));
+      await settings.saveShop((
+        name: 'Changed',
+        address: '',
+        footer: '',
+        phone: '',
+        tin: '',
+      ));
 
       await expectLater(
         backup.restore(snapshot, '9999'),

@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../auth/data/authentication.dart';
+import '../../cashier/domain/receipt.dart';
+import '../../cashier/presentation/receipt_screen.dart';
 import '../../cashier/presentation/cart_activity.dart';
 import '../../printer/data/printer_repository.dart';
 import '../data/settings_repository.dart';
@@ -74,6 +76,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     var name = shop.name;
     var address = shop.address;
     var footer = shop.footer;
+    var phone = shop.phone;
+    var tin = shop.tin;
     final result = await showPosDialog<ShopInfo>(
       context: context,
       builder: (context) => AlertDialog(
@@ -102,6 +106,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               maxLength: 250,
               maxLines: 2,
             ),
+            TextFormField(
+              initialValue: phone,
+              decoration: const InputDecoration(labelText: 'Phone'),
+              onChanged: (value) => phone = value,
+              maxLength: 40,
+            ),
+            TextFormField(
+              initialValue: tin,
+              decoration: const InputDecoration(
+                labelText: 'TIN / permit text (optional)',
+              ),
+              onChanged: (value) => tin = value,
+              maxLength: 120,
+            ),
           ],
         ),
         actions: [
@@ -114,6 +132,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               name: name,
               address: address,
               footer: footer,
+              phone: phone,
+              tin: tin,
             )),
             child: const Text('Save'),
           ),
@@ -129,10 +149,179 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.invalidate(printerAutoPrintProvider);
   });
 
+  Receipt _sampleReceipt(ShopInfo shop, ReceiptOptions options) => Receipt(
+    id: 12345,
+    createdAt: DateTime.now(),
+    cashier: 'Sample Cashier',
+    shopName: shop.name,
+    address: shop.address,
+    phone: shop.phone,
+    tin: shop.tin,
+    footer: options.footer,
+    returnPolicy: options.returnPolicy,
+    paperWidth: options.paperWidth,
+    copies: options.copies,
+    showCashier: options.showCashier,
+    showCustomer: options.showCustomer,
+    showBarcode: options.showBarcode,
+    showDisclaimer: options.showDisclaimer,
+    customer: 'Sample Customer',
+    vehicle: 'Motorcycle · ABC 1234',
+    items: const [
+      (name: 'Oil Filter', price: 8000, quantity: 2),
+      (name: 'Spark Plug', price: 4500, quantity: 1),
+    ],
+    total: 17500,
+    discount: 500,
+    cash: 20000,
+  );
+
+  Future<void> _previewReceipt(ShopInfo shop, ReceiptOptions options) =>
+      showPosDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Receipt preview'),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: ReceiptPreview(receipt: _sampleReceipt(shop, options)),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+
+  Future<void> _testReceipt(ShopInfo shop, ReceiptOptions options) async {
+    try {
+      await ref
+          .read(printerRepositoryProvider)
+          .printReceipt(_sampleReceipt(shop, options));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Test receipt sent.')));
+      }
+    } on PrinterException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Test receipt failed: $error')));
+      }
+    }
+  }
+
+  Future<void> _editReceiptOptions(ReceiptOptions options) async {
+    var paperWidth = options.paperWidth;
+    var copies = options.copies;
+    var showCashier = options.showCashier;
+    var showCustomer = options.showCustomer;
+    var showBarcode = options.showBarcode;
+    var showDisclaimer = options.showDisclaimer;
+    var footer = options.footer;
+    var returnPolicy = options.returnPolicy;
+    final result = await showPosDialog<ReceiptOptions>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Receipt settings'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<int>(
+                initialValue: paperWidth,
+                decoration: const InputDecoration(labelText: 'Paper width'),
+                items: const [
+                  DropdownMenuItem(value: 58, child: Text('58 mm')),
+                  DropdownMenuItem(value: 80, child: Text('80 mm')),
+                ],
+                onChanged: (value) =>
+                    update(() => paperWidth = value ?? paperWidth),
+              ),
+              DropdownButtonFormField<int>(
+                initialValue: copies,
+                decoration: const InputDecoration(labelText: 'Copies'),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('1')),
+                  DropdownMenuItem(value: 2, child: Text('2')),
+                ],
+                onChanged: (value) => update(() => copies = value ?? copies),
+              ),
+              TextFormField(
+                initialValue: footer,
+                decoration: const InputDecoration(labelText: 'Footer text'),
+                maxLines: 2,
+                onChanged: (value) => footer = value,
+              ),
+              TextFormField(
+                initialValue: returnPolicy,
+                decoration: const InputDecoration(
+                  labelText: 'Return / exchange policy',
+                ),
+                maxLines: 2,
+                onChanged: (value) => returnPolicy = value,
+              ),
+              for (final (label, value, setValue) in [
+                ('Show cashier', showCashier, (bool v) => showCashier = v),
+                ('Show customer', showCustomer, (bool v) => showCustomer = v),
+                ('Show barcode', showBarcode, (bool v) => showBarcode = v),
+                (
+                  'Show disclaimer',
+                  showDisclaimer,
+                  (bool v) => showDisclaimer = v,
+                ),
+              ])
+                SwitchListTile(
+                  title: Text(label),
+                  value: value,
+                  onChanged: (checked) => update(() => setValue(checked)),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, (
+                paperWidth: paperWidth,
+                copies: copies,
+                showCashier: showCashier,
+                showCustomer: showCustomer,
+                showBarcode: showBarcode,
+                showDisclaimer: showDisclaimer,
+                footer: footer,
+                returnPolicy: returnPolicy,
+              )),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    await _save(
+      () => ref.read(settingsRepositoryProvider).saveReceiptOptions(result),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final shop = ref.watch(shopInfoProvider);
+    final receiptOptions = ref.watch(receiptOptionsProvider);
     final activity = ref.watch(cartActivityProvider);
     final admin = session?.isAdmin == true;
     final autoPrint = admin ? ref.watch(printerAutoPrintProvider) : null;
@@ -176,6 +365,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ('Name', info.name),
                     ('Address', info.address),
                     ('Receipt footer', info.footer),
+                    ('Phone', info.phone),
+                    ('TIN / permit text', info.tin),
                   ])
                     Padding(
                       padding: const EdgeInsets.only(top: PosStyle.small),
@@ -190,6 +381,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                         ],
                       ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ]),
+        _group('Receipt', [
+          receiptOptions.when(
+            loading: PosSkeleton.new,
+            error: (_, _) => PosState(
+              'Could not load receipt settings.',
+              Icons.error_outline,
+              onRetry: () => ref.invalidate(receiptOptionsProvider),
+            ),
+            data: (options) => SettingsRow(
+              title: 'Receipt',
+              icon: Icons.receipt_long_outlined,
+              subtitle: '${options.paperWidth} mm · ${options.copies} copies',
+              trailing: admin
+                  ? IconButton(
+                      onPressed: _saving
+                          ? null
+                          : () => _editReceiptOptions(options),
+                      icon: const Icon(Icons.edit_outlined),
+                      tooltip: 'Edit receipt settings',
+                    )
+                  : null,
+              details: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Footer: ${options.footer.isEmpty ? '—' : options.footer}',
+                  ),
+                  Text(
+                    'Return policy: ${options.returnPolicy.isEmpty ? '—' : options.returnPolicy}',
+                  ),
+                  Text(
+                    'Cashier ${options.showCashier ? 'shown' : 'hidden'} · '
+                    'Customer ${options.showCustomer ? 'shown' : 'hidden'} · '
+                    'Barcode ${options.showBarcode ? 'shown' : 'hidden'} · '
+                    'Disclaimer ${options.showDisclaimer ? 'shown' : 'hidden'}',
+                  ),
+                  if (shop.asData case final info?)
+                    Wrap(
+                      spacing: PosStyle.small,
+                      children: [
+                        TextButton(
+                          onPressed: () => _previewReceipt(info.value, options),
+                          child: const Text('Preview'),
+                        ),
+                        TextButton(
+                          onPressed: () => _testReceipt(info.value, options),
+                          child: const Text('Test receipt'),
+                        ),
+                      ],
                     ),
                 ],
               ),

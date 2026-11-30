@@ -250,94 +250,95 @@ class ProductSummary extends StatelessWidget {
   final VoidCallback? onRemove;
 
   @override
-  Widget build(BuildContext context) => PosSurface(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                product.name,
-                style: PosStyle.cardTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (onEdit != null)
-              IconButton(
-                tooltip: 'Edit product',
-                onPressed: onEdit,
-                constraints: const BoxConstraints.tightFor(
-                  width: PosStyle.target,
-                  height: PosStyle.target,
+  Widget build(BuildContext context) => Opacity(
+    opacity: product.stock == 0 ? 0.55 : 1,
+    child: PosSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  product.name,
+                  style: PosStyle.cardTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                icon: const Icon(Icons.edit_outlined),
               ),
-            if (onEdit != null)
-              IconButton(
-                tooltip: 'Delete or archive product',
-                onPressed: onRemove,
-                constraints: const BoxConstraints.tightFor(
-                  width: PosStyle.target,
-                  height: PosStyle.target,
-                ),
-                icon: const Icon(Icons.delete_outline, color: PosStyle.error),
-              ),
-          ],
-        ),
-        Text(
-          '${product.category} · ${product.barcode.isEmpty ? 'No barcode' : product.barcode}',
-          style: PosStyle.subtitle,
-        ),
-        const SizedBox(height: PosStyle.small),
-        Wrap(
-          spacing: PosStyle.small,
-          runSpacing: PosStyle.small,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Stack(
-              children: [
-                Opacity(
-                  opacity: 0,
-                  child: ExcludeSemantics(
-                    child: PosChip(
-                      '${product.stock} in stock · LOW',
-                      icon: Icons.warning_amber_outlined,
-                      uppercase: false,
-                    ),
+              if (onEdit != null)
+                IconButton(
+                  tooltip: 'Edit product',
+                  onPressed: onEdit,
+                  constraints: const BoxConstraints.tightFor(
+                    width: PosStyle.target,
+                    height: PosStyle.target,
                   ),
+                  icon: const Icon(Icons.edit_outlined),
                 ),
-                PosChip(
-                  '${product.stock} in stock${product.isLow ? ' · LOW' : ''}',
-                  icon: product.isLow
-                      ? Icons.warning_amber_outlined
-                      : Icons.check_circle_outline,
-                  tone: product.isLow ? PosTone.low : PosTone.success,
-                  uppercase: false,
+              if (onEdit != null)
+                IconButton(
+                  tooltip: 'Delete or archive product',
+                  onPressed: onRemove,
+                  constraints: const BoxConstraints.tightFor(
+                    width: PosStyle.target,
+                    height: PosStyle.target,
+                  ),
+                  icon: const Icon(Icons.delete_outline, color: PosStyle.error),
                 ),
-              ],
-            ),
-            PosChip('Min ${product.lowStockLevel}', uppercase: false),
-            Text(pesos(product.price), style: PosStyle.money),
-          ],
-        ),
-        if (admin && product.cost != null) ...[
-          const SizedBox(height: PosStyle.small),
-          Text.rich(
-            TextSpan(
-              children: [
-                const TextSpan(text: 'Cost '),
-                TextSpan(
-                  text: pesos(product.cost!),
-                  style: PosStyle.inlineMoney,
-                ),
-              ],
-            ),
+            ],
+          ),
+          Text(
+            '${product.category} · ${product.barcode.isEmpty ? 'No barcode' : product.barcode}',
             style: PosStyle.subtitle,
           ),
+          const SizedBox(height: PosStyle.small),
+          Wrap(
+            spacing: PosStyle.small,
+            runSpacing: PosStyle.small,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (product.stock == 0)
+                const PosChip(
+                  'Out of stock',
+                  tone: PosTone.error,
+                  uppercase: false,
+                )
+              else if (product.isLow)
+                PosChip(
+                  '${product.stock} in stock · LOW',
+                  icon: Icons.warning_amber_outlined,
+                  tone: PosTone.low,
+                  uppercase: false,
+                )
+              else
+                PosChip(
+                  '${product.stock} in stock',
+                  icon: Icons.check_circle_outline,
+                  tone: PosTone.success,
+                  uppercase: false,
+                ),
+              PosChip('Min ${product.lowStockLevel}', uppercase: false),
+              Text(pesos(product.price), style: PosStyle.money),
+            ],
+          ),
+          if (admin && product.cost != null) ...[
+            const SizedBox(height: PosStyle.small),
+            Text.rich(
+              TextSpan(
+                children: [
+                  const TextSpan(text: 'Cost '),
+                  TextSpan(
+                    text: pesos(product.cost!),
+                    style: PosStyle.inlineMoney,
+                  ),
+                ],
+              ),
+              style: PosStyle.subtitle,
+            ),
+          ],
         ],
-      ],
+      ),
     ),
   );
 }
