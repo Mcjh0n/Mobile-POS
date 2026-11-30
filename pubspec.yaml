@@ -42,6 +42,10 @@ dependencies:
   mobile_scanner: ^7.5.0
   excel: ^4.0.6
   file_picker: ^13.4.1
+  pdf: ^3.12.0
+  share_plus: ^13.3.1
+  print_bluetooth_thermal: ^1.2.5
+  esc_pos_utils_plus: ^2.0.4
 
 dev_dependencies:
   flutter_test:

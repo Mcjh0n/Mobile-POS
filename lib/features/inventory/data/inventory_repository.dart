@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/db/stock_repository.dart';
 import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
@@ -80,7 +81,7 @@ class InventoryRepository {
 
   Future<void> delete(int id) => _write((user) async {
     final row = await _existing(id);
-    await _changeStock(
+    await StockRepository(_db).changeStock(
       id,
       row.read<String>('name'),
       row.read<int>('stock'),
@@ -155,30 +156,11 @@ class InventoryRepository {
         [...fields, id],
       );
     }
-    await _changeStock(id, product.name, previous, product.stock, user, reason);
-  }
-
-  Future<void> _changeStock(
-    int id,
-    String name,
-    int previous,
-    int stock,
-    int user,
-    String reason,
-  ) async {
-    if (stock == previous) return;
-    if (reason.trim().isEmpty) {
+    if (previous != product.stock && reason.trim().isEmpty) {
       throw const InventoryException('Enter a reason for the stock change.');
     }
-    await _db.customStatement('UPDATE products SET stock = ? WHERE id = ?', [
-      stock,
-      id,
-    ]);
-    await _db.customStatement(
-      'INSERT INTO stock_logs (product_id, product_name, user_id, previous_stock, new_stock, reason) '
-      'VALUES (?, ?, ?, ?, ?, ?)',
-      [id, name, user, previous, stock, reason.trim()],
-    );
+    await StockRepository(_db)
+        .changeStock(id, product.name, previous, product.stock, user, reason);
   }
 }
 

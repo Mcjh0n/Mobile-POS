@@ -1,0 +1,217 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
+
+import '../../../core/db/app_database.dart';
+import '../../../core/db/database_provider.dart';
+import '../../auth/data/authentication.dart';
+import '../../auth/domain/session.dart';
+import '../../cashier/domain/receipt.dart';
+import 'esc_pos_receipt.dart';
+
+const _platform = MethodChannel('pos_mobile/printer');
+
+final printerRepositoryProvider = Provider<PrinterRepository>((ref) {
+  return PrinterRepository(
+    ref.watch(databaseProvider),
+    () => ref.read(sessionProvider),
+  );
+});
+
+final printerStartupProvider = FutureProvider<void>((ref) {
+  return ref.watch(printerRepositoryProvider).restoreConnection();
+});
+
+final printerConnectedProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final repository = ref.watch(printerRepositoryProvider);
+  await ref.watch(printerStartupProvider.future);
+  return repository.isConnected();
+});
+
+class PrinterRepository {
+  PrinterRepository(this._db, this._session);
+
+  final AppDatabase _db;
+  final Session? Function() _session;
+  bool _busy = false;
+
+  bool get supported => !kIsWeb && Platform.isAndroid;
+
+  Session _authorize({bool admin = false}) {
+    final session = _session();
+    if (session == null ||
+        session.mustChangePin ||
+        (admin && !session.isAdmin)) {
+      throw const PrinterException(
+        'You do not have access to this printer action.',
+      );
+    }
+    return session;
+  }
+
+  Future<T> _exclusive<T>(Future<T> Function() action) async {
+    if (_busy) {
+      throw const PrinterException(
+        'The printer is busy. Try again in a moment.',
+      );
+    }
+    _busy = true;
+    try {
+      return await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<bool> _hasPermission() async =>
+      supported &&
+      (await _platform.invokeMethod<bool>('hasBluetoothPermission') ?? false);
+
+  Future<bool> isConnected() async {
+    if (!supported || _busy) return false;
+    return _exclusive(
+      () async =>
+          await _hasPermission() &&
+          await PrintBluetoothThermal.bluetoothEnabled &&
+          await PrintBluetoothThermal.connectionStatus,
+    );
+  }
+
+  Future<void> restoreConnection() async {
+    if (!supported) return;
+    try {
+      await _exclusive(() async {
+        final row = await _db
+            .customSelect('SELECT printer FROM settings WHERE id = 1')
+            .getSingle();
+        final address = row.readNullable<String>('printer');
+        if (address == null ||
+            !await _hasPermission() ||
+            !await PrintBluetoothThermal.bluetoothEnabled) {
+          return;
+        }
+        final paired = await PrintBluetoothThermal.pairedBluetooths;
+        if (paired.any((device) => device.macAdress == address)) {
+          await PrintBluetoothThermal.connect(macPrinterAddress: address);
+        }
+      });
+    } catch (_) {
+      // Startup stays usable when the last printer is unavailable.
+    }
+  }
+
+  Future<void> _requireBluetooth({required bool requestPermission}) async {
+    if (!supported) {
+      throw const PrinterException(
+        'Bluetooth printing is available on Android.',
+      );
+    }
+    if (!await _hasPermission() &&
+        (!requestPermission ||
+            !await PrintBluetoothThermal.isPermissionBluetoothGranted)) {
+      throw const PrinterException(
+        'Allow Nearby devices access for Motor Parts POS in Android app settings.',
+      );
+    }
+    if (!await PrintBluetoothThermal.bluetoothEnabled) {
+      throw const PrinterException('Turn on Bluetooth and try again.');
+    }
+  }
+
+  Future<List<BluetoothInfo>> paired({required bool requestPermission}) {
+    _authorize();
+    return _exclusive(() async {
+      await _requireBluetooth(requestPermission: requestPermission);
+      _authorize();
+      return PrintBluetoothThermal.pairedBluetooths;
+    });
+  }
+
+  Future<void> openPairing() async {
+    _authorize(admin: true);
+    if (!supported) {
+      throw const PrinterException('Pair printers from an Android device.');
+    }
+    await _platform.invokeMethod<void>('openBluetoothSettings');
+  }
+
+  Future<void> connect(String address) {
+    final session = _authorize();
+    return _exclusive(() async {
+      await _requireBluetooth(requestPermission: true);
+      final paired = await PrintBluetoothThermal.pairedBluetooths;
+      if (!paired.any((device) => device.macAdress == address)) {
+        throw const PrinterException(
+          'Pair the printer in Android Bluetooth settings first.',
+        );
+      }
+      if (!identical(session, _authorize())) {
+        throw const PrinterException('Your session changed.');
+      }
+      if (!await PrintBluetoothThermal.connect(macPrinterAddress: address)) {
+        throw const PrinterException(
+          'Could not connect. Check that the printer is on and try again.',
+        );
+      }
+      if (!identical(session, _session())) {
+        await PrintBluetoothThermal.disconnect;
+        throw const PrinterException('Your session changed.');
+      }
+      await _db.customStatement(
+        'UPDATE settings SET printer = ? WHERE id = 1',
+        [address],
+      );
+    });
+  }
+
+  Future<bool> autoPrintEnabled() async {
+    _authorize();
+    final row = await _db
+        .customSelect('SELECT auto_print FROM settings WHERE id = 1')
+        .getSingle();
+    return row.read<int>('auto_print') == 1;
+  }
+
+  Future<void> setAutoPrint(bool enabled) {
+    _authorize(admin: true);
+    return _db.customStatement(
+      'UPDATE settings SET auto_print = ? WHERE id = 1',
+      [enabled ? 1 : 0],
+    );
+  }
+
+  Future<void> printReceipt(Receipt receipt) =>
+      _print(() => receiptBytes(receipt));
+
+  Future<void> testPrint(String shopName) =>
+      _print(() => testPrintBytes(shopName));
+
+  Future<void> _print(Future<List<int>> Function() buildBytes) {
+    final session = _authorize();
+    return _exclusive(() async {
+      await _requireBluetooth(requestPermission: false);
+      if (!await PrintBluetoothThermal.connectionStatus) {
+        throw const PrinterException('Connect a Bluetooth printer first.');
+      }
+      final bytes = await buildBytes();
+      if (!identical(session, _authorize())) {
+        throw const PrinterException('Your session changed.');
+      }
+      if (!await PrintBluetoothThermal.writeBytes(bytes)) {
+        await PrintBluetoothThermal.disconnect;
+        throw const PrinterException(
+          'Could not send the print job. Reconnect the printer and retry.',
+        );
+      }
+    });
+  }
+}
+
+class PrinterException implements Exception {
+  const PrinterException(this.message);
+
+  final String message;
+}
