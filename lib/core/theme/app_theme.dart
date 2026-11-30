@@ -293,6 +293,15 @@ ThemeData buildAppTheme() {
         disabledBackgroundColor: PosStyle.chip,
       ),
     ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? PosStyle.disabledInk
+              : null,
+        ),
+      ),
+    ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         textStyle: const WidgetStatePropertyAll(PosStyle.button),
@@ -300,11 +309,16 @@ ThemeData buildAppTheme() {
         foregroundColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.disabled)
               ? PosStyle.disabledInk
-              : null,
+              : states.contains(WidgetState.selected)
+              ? PosStyle.blue
+              : PosStyle.ink,
         ),
         backgroundColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.disabled) ? PosStyle.chip : null,
+          (states) => states.contains(WidgetState.disabled)
+              ? PosStyle.chip
+              : states.contains(WidgetState.selected)
+              ? PosStyle.blueTint
+              : PosStyle.white,
         ),
       ),
     ),
@@ -321,12 +335,13 @@ ThemeData buildAppTheme() {
     dialogTheme: const DialogThemeData(
       shape: RoundedRectangleBorder(borderRadius: PosStyle.cardRadius),
     ),
-    chipTheme: const ChipThemeData(
-      backgroundColor: PosStyle.chip,
-      selectedColor: PosStyle.blueTint,
-      labelStyle: PosStyle.chipText,
+    chipTheme: ChipThemeData(
+      backgroundColor: PosStyle.white,
+      selectedColor: PosStyle.blue,
+      labelStyle: PosStyle.chipText.copyWith(color: PosStyle.ink),
       shape: StadiumBorder(),
-      side: BorderSide.none,
+      side: BorderSide(color: Color(0xFF9CA3AF)),
+      checkmarkColor: PosStyle.white,
     ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: PosStyle.background,

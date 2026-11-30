@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/widgets/app_button_column.dart';
 import '../../inventory/domain/product.dart';
 import '../../../core/theme/app_theme.dart';
 import '../domain/receipt.dart';
@@ -186,12 +187,14 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
           ),
         ),
         const SizedBox(height: PosStyle.gap),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: const Text('Receipt preview', style: PosStyle.cardTitle),
-          children: [ReceiptPreview(receipt: receipt)],
+        PosSurface(
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Receipt preview', style: PosStyle.cardTitle),
+            children: [ReceiptPreview(receipt: receipt)],
+          ),
         ),
-        const SizedBox(height: PosStyle.inset),
+        const SizedBox(height: PosStyle.gap),
         if (_printing) ...[
           const LinearProgressIndicator(),
           const SizedBox(height: PosStyle.small),
@@ -204,32 +207,63 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
           ),
           const SizedBox(height: PosStyle.small),
         ],
-        FilledButton.icon(
-          onPressed: _printing || status.isLoading
-              ? null
-              : connected
-              ? () => _print()
-              : _connect,
-          icon: Icon(
-            connected ? Icons.print_outlined : Icons.bluetooth_searching,
-          ),
-          label: Text(
-            _printFailed
-                ? 'Retry print'
-                : connected
-                ? _printSent
-                      ? 'Print receipt again'
-                      : 'Print receipt'
-                : 'Connect printer',
-          ),
+        const SizedBox(height: PosStyle.roomy),
+        AppButtonColumn(
+          children: [
+            SizedBox(
+              height: 56,
+              child: connected
+                  ? FilledButton.icon(
+                      onPressed: _printing || status.isLoading
+                          ? null
+                          : () => _print(),
+                      icon: const Icon(Icons.print_outlined),
+                      label: Text(
+                        _printFailed
+                            ? 'Retry print'
+                            : _printSent
+                            ? 'Print receipt again'
+                            : 'Print receipt',
+                      ),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed: _printing || status.isLoading
+                          ? null
+                          : _connect,
+                      icon: const Icon(Icons.bluetooth_searching),
+                      label: const Text('Connect printer to print'),
+                    ),
+            ),
+            SizedBox(
+              height: 56,
+              child: OutlinedButton.icon(
+                onPressed: _sharing ? null : _share,
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Share receipt'),
+              ),
+            ),
+            SizedBox(
+              height: 56,
+              child: connected
+                  ? FilledButton.tonal(
+                      onPressed: widget.onDone,
+                      child: const Text('New sale'),
+                    )
+                  : FilledButton(
+                      onPressed: widget.onDone,
+                      child: const Text('New sale'),
+                    ),
+            ),
+            SizedBox(
+              height: 56,
+              child: TextButton(
+                onPressed: widget.onDone,
+                style: TextButton.styleFrom(shape: const StadiumBorder()),
+                child: const Text('Skip'),
+              ),
+            ),
+          ],
         ),
-        OutlinedButton.icon(
-          onPressed: _sharing ? null : _share,
-          icon: const Icon(Icons.share_outlined),
-          label: const Text('Share receipt'),
-        ),
-        FilledButton(onPressed: widget.onDone, child: const Text('New sale')),
-        TextButton(onPressed: widget.onDone, child: const Text('Skip')),
       ],
     );
   }

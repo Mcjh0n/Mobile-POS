@@ -143,7 +143,6 @@ void main() {
     await settings.saveShop((
       name: 'Temporary change',
       address: '',
-      footer: '',
       phone: '',
       tin: '',
     ));

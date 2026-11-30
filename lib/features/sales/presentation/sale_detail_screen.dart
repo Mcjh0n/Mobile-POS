@@ -7,6 +7,7 @@ import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
+import '../../../core/widgets/app_button_column.dart';
 import '../../cashier/domain/receipt.dart';
 import '../../cashier/presentation/receipt_screen.dart';
 import '../../printer/data/printer_repository.dart';
@@ -156,35 +157,32 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
               children: [
                 ReceiptPreview(receipt: receipt),
                 const SizedBox(height: PosStyle.gap),
-                OutlinedButton.icon(
-                  onPressed: _sharing ? null : () => _share(receipt),
-                  icon: const Icon(Icons.share_outlined),
-                  label: const Text('Share receipt'),
-                ),
-                const Divider(height: 32),
-                if (admin && active) ...[
-                  const SizedBox(height: 16),
-                  if (supported)
+                AppButtonColumn(
+                  children: [
                     OutlinedButton.icon(
-                      onPressed: _busy || connection!.isLoading
-                          ? null
-                          : connected
-                          ? _reprint
-                          : _connect,
-                      icon: Icon(
-                        connected
-                            ? Icons.print_outlined
-                            : Icons.bluetooth_searching,
-                      ),
-                      label: Text(
-                        connected
-                            ? (_reprintFailed ? 'Retry reprint' : 'Reprint')
-                            : 'Connect printer',
-                      ),
+                      onPressed: _sharing ? null : () => _share(receipt),
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('Share receipt'),
                     ),
-                  Wrap(
-                    spacing: 8,
-                    children: [
+                    if (admin && active && supported)
+                      OutlinedButton.icon(
+                        onPressed: _busy || connection!.isLoading
+                            ? null
+                            : connected
+                            ? _reprint
+                            : _connect,
+                        icon: Icon(
+                          connected
+                              ? Icons.print_outlined
+                              : Icons.bluetooth_searching,
+                        ),
+                        label: Text(
+                          connected
+                              ? (_reprintFailed ? 'Retry reprint' : 'Reprint')
+                              : 'Connect printer',
+                        ),
+                      ),
+                    if (admin && active) ...[
                       OutlinedButton(
                         onPressed: _busy
                             ? null
@@ -198,8 +196,8 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                         child: const Text('Refund sale'),
                       ),
                     ],
-                  ),
-                ],
+                  ],
+                ),
               ],
             );
           },

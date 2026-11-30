@@ -119,13 +119,44 @@ void main() {
         await _guidelines(tester);
       }
       if (name == 'Settings') {
-        await tester.tap(find.byTooltip('Edit shop info').hitTestable());
+        final shopInfoRow = find.byWidgetPredicate(
+          (widget) => widget is SettingsRow && widget.title == 'Shop info',
+        );
+        await tester.tap(shopInfoRow);
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('Address'), findsOneWidget);
+        expect(find.text('Receipt footer'), findsNothing);
         await _guidelines(tester);
+        final nameField = find.byType(TextField).first;
+        var save = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Save'),
+        );
+        expect(save.onPressed, isNull);
+        await tester.enterText(nameField, '');
+        await tester.pumpAndSettle();
+        save = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Save'),
+        );
+        expect(save.onPressed, isNull);
+        await tester.enterText(nameField, 'Changed shop');
+        await tester.pumpAndSettle();
+        save = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Save'),
+        );
+        expect(save.onPressed, isNotNull);
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        expect(find.text('Discard changes?'), findsOneWidget);
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
+        expect(find.text('Discard changes?'), findsOneWidget);
+        await tester.tap(find.text('Discard changes'));
+        await tester.pumpAndSettle();
         for (final row in [
+          'Receipt',
           'Printer',
           'Auto-print receipt',
           'Backup and restore',
@@ -141,24 +172,99 @@ void main() {
   }
 
   for (final (title, path) in [
-    ('Bluetooth printer', '/settings/printer'),
+    ('Printer', '/settings/printer'),
     ('Backup and restore', '/settings/backup'),
+    ('Shop info', '/settings/shop-info'),
+    ('Receipt', '/settings/receipt'),
   ]) {
     testWidgets(
       '$title fits 360px at 1.3x and meets accessibility guidelines',
       (tester) async {
         tester.platformDispatcher.textScaleFactorTestValue = 1.3;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        await _open(tester, path);
-        expect(find.text(title), findsOneWidget);
+        await _open(
+          tester,
+          path,
+          size: path.endsWith('/backup')
+              ? const Size(360, 960)
+              : const Size(360, 740),
+        );
         if (path.endsWith('/printer')) {
-          expect(find.text('No paired printers found.'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text(title),
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('No printer yet'), findsOneWidget);
+          expect(find.text('Not connected'), findsOneWidget);
+          expect(find.text('Connect a printer first'), findsOneWidget);
+        } else if (path.endsWith('/shop-info') || path.endsWith('/receipt')) {
+          expect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text(title),
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('Save'), findsOneWidget);
+          final save = tester.widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save'),
+          );
+          expect(save.onPressed, isNull);
+          if (path.endsWith('/shop-info')) {
+            expect(find.text('Shop name'), findsOneWidget);
+            expect(find.text('Address'), findsOneWidget);
+          } else {
+            expect(find.text('Footer text'), findsOneWidget);
+            expect(find.text('Return / exchange policy'), findsOneWidget);
+            final footer = tester.widgetList<TextField>(find.byType(TextField));
+            expect(footer.first.controller?.text, 'Salamat');
+            await _reveal(tester, find.text('TRY IT'));
+            expect(find.text('Connect a printer first'), findsOneWidget);
+          }
+        } else {
+          expect(find.text(title), findsOneWidget);
         }
         expect(tester.takeException(), isNull);
         await _guidelines(tester);
+        if (path.endsWith('/printer')) {
+          await _reveal(tester, find.text('Options'));
+          await _guidelines(tester);
+        }
       },
     );
   }
+
+  testWidgets('cashiers can view receipt settings but cannot edit or save', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(
+      tester,
+      '/settings/receipt',
+      size: const Size(360, 740),
+      cashier: true,
+    );
+    expect(find.text('Receipt'), findsWidgets);
+    expect(find.text('Save'), findsNothing);
+    expect(find.byType(TextField), findsNWidgets(2));
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.enabled, isFalse);
+    }
+    for (final segmented in tester.widgetList<SegmentedButton<int>>(
+      find.byType(SegmentedButton<int>),
+    )) {
+      expect(segmented.onSelectionChanged, isNull);
+    }
+    for (final toggle in tester.widgetList<Switch>(find.byType(Switch))) {
+      expect(toggle.onChanged, isNull);
+    }
+    expect(tester.takeException(), isNull);
+    await _guidelines(tester);
+  });
 
   testWidgets('all Settings rows share the same icon and title positions', (
     tester,
@@ -169,6 +275,7 @@ void main() {
     double? trailingRight;
     for (final title in [
       'Shop info',
+      'Receipt',
       'Printer',
       'Auto-print receipt',
       'Backup and restore',
@@ -191,16 +298,16 @@ void main() {
       titleX ??= textLeft;
 
       if (title == 'Shop info') {
-        for (final field in ['Name', 'Address', 'Receipt footer']) {
-          expect(
-            tester
-                .getTopLeft(
-                  find.descendant(of: row, matching: find.text(field)),
-                )
-                .dx,
-            textLeft,
-          );
-        }
+        expect(
+          find.descendant(of: row, matching: find.text('Parts Shop')),
+          findsOneWidget,
+        );
+      }
+      if (title == 'Receipt') {
+        expect(
+          find.descendant(of: row, matching: find.text('58 mm · 1 copy')),
+          findsOneWidget,
+        );
       }
       if (title == 'Printer') {
         trailingRight = tester
@@ -248,6 +355,24 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Shop info actions stay above the keyboard at 360px', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(tester, '/settings/shop-info', size: const Size(360, 740));
+    final name = find.byType(TextField).first;
+    await tester.tap(name);
+    await tester.enterText(name, 'Updated Parts Shop');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.text('Save')).bottom,
+      lessThanOrEqualTo(tester.view.physicalSize.height - 240),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _guidelines(WidgetTester tester) async {
@@ -278,15 +403,21 @@ Future<void> _reveal(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _open(WidgetTester tester, String path, {int buckets = 1}) async {
-  tester.view.physicalSize = const Size(360, 960);
+Future<void> _open(
+  WidgetTester tester,
+  String path, {
+  int buckets = 1,
+  Size size = const Size(360, 960),
+  bool cashier = false,
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        sessionProvider.overrideWith(_Admin.new),
+        sessionProvider.overrideWith(cashier ? _Cashier.new : _Admin.new),
         printerRepositoryProvider.overrideWithValue(_DisconnectedPrinter()),
         printerStartupProvider.overrideWith((ref) async {}),
         printerConnectedProvider.overrideWith((ref) async => false),
@@ -296,13 +427,8 @@ Future<void> _open(WidgetTester tester, String path, {int buckets = 1}) async {
           (ref) async => const [LoginUser(1, 'Admin')],
         ),
         shopInfoProvider.overrideWith(
-          (ref) async => (
-            name: 'Parts Shop',
-            address: 'Manila',
-            footer: 'Salamat',
-            phone: '',
-            tin: '',
-          ),
+          (ref) async =>
+              (name: 'Parts Shop', address: 'Manila', phone: '', tin: ''),
         ),
         receiptOptionsProvider.overrideWith(
           (ref) async => (
@@ -373,9 +499,21 @@ class _Admin extends SessionController {
   );
 }
 
+class _Cashier extends SessionController {
+  @override
+  Session build() => const Session(
+    user: LoginUser(2, 'Cashier'),
+    role: UserRole.cashier,
+    mustChangePin: false,
+  );
+}
+
 class _DisconnectedPrinter implements PrinterRepository {
   @override
   bool get supported => true;
+
+  @override
+  Future<String?> configuredPrinterAddress() async => null;
 
   @override
   Future<bool> autoPrintEnabled() async => false;

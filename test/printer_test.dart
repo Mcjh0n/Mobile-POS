@@ -119,6 +119,10 @@ void main() {
       expect(lines.map((line) => line.text), contains('DUPLICATE COPY'));
       expect(lines.map((line) => line.text), contains('VOID'));
       expect(lines.map((line) => line.text).join(' '), contains('TOTAL'));
+      expect(
+        lines.map((line) => line.text).join(' '),
+        contains('Summary: 1 item - 2 units'),
+      );
     }
     expect(receipt.change, 700);
     expect(wrapReceiptText('A' * 80, 32).map((line) => line.length), [

@@ -9,7 +9,7 @@ class SettingsRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.trailing,
-    this.details,
+    this.trailingWidth = PosStyle.target,
     this.onTap,
   });
 
@@ -20,7 +20,7 @@ class SettingsRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget? trailing;
-  final Widget? details;
+  final double trailingWidth;
   final VoidCallback? onTap;
 
   @override
@@ -53,14 +53,24 @@ class SettingsRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: PosStyle.rowTitle),
+                  Text(
+                    title,
+                    style: PosStyle.rowTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   if (subtitle case final text?)
-                    Text(text, style: PosStyle.subtitle),
+                    Text(
+                      text,
+                      style: PosStyle.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                 ],
               ),
             ),
             SizedBox(
-              width: PosStyle.target,
+              width: trailingWidth,
               height: PosStyle.target,
               child: Align(
                 alignment: Alignment.centerRight,
@@ -77,19 +87,7 @@ class SettingsRow extends StatelessWidget {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (onTap == null) row else InkWell(onTap: onTap, child: row),
-        if (details case final widget?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              titleInset,
-              0,
-              PosStyle.inset,
-              PosStyle.inset,
-            ),
-            child: widget,
-          ),
-      ],
+      children: [if (onTap == null) row else InkWell(onTap: onTap, child: row)],
     );
   }
 }

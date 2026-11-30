@@ -7,7 +7,9 @@ String? sessionRedirect(Session? session, String path) {
   }
   if (!session.isAdmin &&
       path.startsWith('/settings/') &&
-      path != '/settings/printer') {
+      path != '/settings/printer' &&
+      path != '/settings/shop-info' &&
+      path != '/settings/receipt') {
     return '/settings';
   }
   if (!session.isAdmin &&

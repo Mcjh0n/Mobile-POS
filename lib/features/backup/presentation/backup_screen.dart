@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
 import '../data/backup_repository.dart';
 
@@ -118,20 +119,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ),
               const SizedBox(height: 16),
               if (_busy) const LinearProgressIndicator(),
-              FilledButton.icon(
-                onPressed: _busy ? null : _save,
-                icon: const Icon(Icons.save_outlined),
-                label: const Text('Save backup'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _share,
-                icon: const Icon(Icons.share_outlined),
-                label: const Text('Share backup'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _restore,
-                icon: const Icon(Icons.restore_outlined),
-                label: const Text('Restore from file'),
+              AppButtonColumn(
+                children: [
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _save,
+                    icon: const Icon(Icons.save_outlined),
+                    label: const Text('Save backup'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _share,
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Share backup'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _restore,
+                    icon: const Icon(Icons.restore_outlined),
+                    label: const Text('Restore from file'),
+                  ),
+                ],
               ),
             ],
           ),

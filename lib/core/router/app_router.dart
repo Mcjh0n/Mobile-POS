@@ -14,6 +14,8 @@ import '../../features/printer/presentation/printer_screen.dart';
 import '../../features/sales/presentation/sale_detail_screen.dart';
 import '../../features/sales/presentation/sales_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/settings/presentation/shop_info_screen.dart';
+import '../../features/settings/presentation/receipt_settings_screen.dart';
 import '../../features/settings/presentation/users_screen.dart';
 import '../auth/route_access.dart';
 import '../db/app_database.dart';
@@ -54,6 +56,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/printer',
         builder: (_, _) => const PrinterScreen(),
+      ),
+      GoRoute(
+        path: '/settings/shop-info',
+        builder: (_, _) => const ShopInfoScreen(),
+      ),
+      GoRoute(
+        path: '/settings/receipt',
+        builder: (_, _) => const ReceiptSettingsScreen(),
       ),
       GoRoute(
         path: '/sales/:id',

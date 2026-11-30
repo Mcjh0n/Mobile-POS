@@ -8,13 +8,7 @@ import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
 
-typedef ShopInfo = ({
-  String name,
-  String address,
-  String footer,
-  String phone,
-  String tin,
-});
+typedef ShopInfo = ({String name, String address, String phone, String tin});
 typedef ReceiptOptions = ({
   int paperWidth,
   int copies,
@@ -90,7 +84,7 @@ class SettingsRepository {
     final session = _authorize(admin: false);
     final row = await _db
         .customSelect(
-          'SELECT shop_name, address, receipt_footer, phone, tin '
+          'SELECT shop_name, address, phone, tin '
           'FROM settings WHERE id = 1',
         )
         .getSingle();
@@ -98,7 +92,6 @@ class SettingsRepository {
     return (
       name: row.read<String>('shop_name'),
       address: row.read<String>('address'),
-      footer: row.read<String>('receipt_footer'),
       phone: row.read<String>('phone'),
       tin: row.read<String>('tin'),
     );
@@ -130,15 +123,9 @@ class SettingsRepository {
     final name = shop.name.trim();
     if (name.isEmpty) throw const SettingsException('Enter a shop name.');
     await _db.customStatement(
-      'UPDATE settings SET shop_name = ?, address = ?, receipt_footer = ?, '
-      'phone = ?, tin = ? WHERE id = 1',
-      [
-        name,
-        shop.address.trim(),
-        shop.footer.trim(),
-        shop.phone.trim(),
-        shop.tin.trim(),
-      ],
+      'UPDATE settings SET shop_name = ?, address = ?, phone = ?, tin = ? '
+      'WHERE id = 1',
+      [name, shop.address.trim(), shop.phone.trim(), shop.tin.trim()],
     );
   });
 

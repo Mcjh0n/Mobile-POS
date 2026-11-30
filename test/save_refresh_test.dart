@@ -54,18 +54,62 @@ void main() {
   test('saving shop info refreshes details and the header', () async {
     container.listen(shopInfoProvider, (_, _) {});
     container.listen(shopNameProvider, (_, _) {});
+    container.listen(receiptOptionsProvider, (_, _) {});
     await container.read(shopInfoProvider.future);
     await container.read(shopNameProvider.future);
-    const updated = (
-      name: 'New Shop',
-      address: 'Manila',
-      footer: 'Salamat',
-      phone: '',
-      tin: '',
+    await db.customStatement(
+      "UPDATE settings SET receipt_footer = 'Parts Shop' WHERE id = 1",
     );
+    const updated = (name: 'New Shop', address: 'Manila', phone: '', tin: '');
     await container.read(settingsRepositoryProvider).saveShop(updated);
     expect(await container.read(shopInfoProvider.future), updated);
     expect(await container.read(shopNameProvider.future), 'New Shop');
+    expect(
+      (await container.read(receiptOptionsProvider.future)).footer,
+      'Parts Shop',
+    );
+  });
+
+  test('saving receipt options refreshes the provider', () async {
+    container.listen(receiptOptionsProvider, (_, _) {});
+    final initial = await container.read(receiptOptionsProvider.future);
+    await container.read(settingsRepositoryProvider).saveReceiptOptions((
+      paperWidth: initial.paperWidth,
+      copies: 2,
+      showCashier: initial.showCashier,
+      showCustomer: initial.showCustomer,
+      showBarcode: initial.showBarcode,
+      showDisclaimer: initial.showDisclaimer,
+      footer: initial.footer,
+      returnPolicy: initial.returnPolicy,
+    ));
+    expect((await container.read(receiptOptionsProvider.future)).copies, 2);
+  });
+
+  test('cashiers cannot save shop or receipt settings', () async {
+    const cashier = Session(
+      user: LoginUser(2, 'Cashier'),
+      role: UserRole.cashier,
+      mustChangePin: false,
+    );
+    final repository = SettingsRepository(db, () => cashier, () {});
+    await expectLater(
+      repository.saveShop((name: 'Blocked', address: '', phone: '', tin: '')),
+      throwsA(isA<SettingsException>()),
+    );
+    await expectLater(
+      repository.saveReceiptOptions((
+        paperWidth: 58,
+        copies: 1,
+        showCashier: true,
+        showCustomer: true,
+        showBarcode: true,
+        showDisclaimer: false,
+        footer: '',
+        returnPolicy: '',
+      )),
+      throwsA(isA<SettingsException>()),
+    );
   });
 
   test('a new cashier is available at the next login', () async {

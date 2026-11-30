@@ -272,7 +272,11 @@ List<ReceiptPrintLine> receiptPrintLines(
   add(pair('Cash', pesos(receipt.cash)));
   add(pair('Change', pesos(receipt.change)));
   add('Payment: ${receipt.paymentMethod}');
-  add('Items: ${receipt.items.length}  Qty: ${receipt.quantity}');
+  add(
+    'Summary: ${receipt.items.length} '
+    '${receipt.items.length == 1 ? 'item' : 'items'} · '
+    '${receipt.quantity} ${receipt.quantity == 1 ? 'unit' : 'units'}',
+  );
   if (receipt.footer.isNotEmpty) {
     rule();
     add(receipt.footer, center: true);

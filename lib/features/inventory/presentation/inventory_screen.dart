@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
@@ -46,14 +47,20 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             'Past sales that include this product are kept in reports.',
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: FilledButton.styleFrom(backgroundColor: PosStyle.error),
-              child: Text(verb),
+            AppButtonColumn(
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: PosStyle.error,
+                  ),
+                  child: Text(verb),
+                ),
+              ],
             ),
           ],
         ),

@@ -47,7 +47,6 @@ void main() {
       await settings.saveShop((
         name: 'Parts Shop',
         address: 'Manila',
-        footer: 'Salamat',
         phone: '',
         tin: '',
       ));
@@ -97,7 +96,6 @@ void main() {
       await settings.saveShop((
         name: 'Changed',
         address: '',
-        footer: '',
         phone: '',
         tin: '',
       ));

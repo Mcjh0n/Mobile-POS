@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/app_button_column.dart';
 
 Future<String?> requestAdminPin(
   BuildContext context, {
@@ -39,15 +40,19 @@ Future<String?> requestAdminPin(
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: pin.length == 4
-                ? () => Navigator.pop(context, pin)
-                : null,
-            child: const Text('Approve'),
+          AppButtonColumn(
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: pin.length == 4
+                    ? () => Navigator.pop(context, pin)
+                    : null,
+                child: const Text('Approve'),
+              ),
+            ],
           ),
         ],
       ),

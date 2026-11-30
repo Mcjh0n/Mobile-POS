@@ -9,6 +9,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/domain/product.dart';
@@ -134,13 +135,17 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
           'All items will be removed. This cannot be undone.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear'),
+          AppButtonColumn(
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Clear'),
+              ),
+            ],
           ),
         ],
       ),
@@ -593,16 +598,20 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
           decoration: InputDecoration(hintText: '1–$maxStock'),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final qty = int.tryParse(controller.text);
-              Navigator.pop(context, qty);
-            },
-            child: const Text('Set'),
+          AppButtonColumn(
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final qty = int.tryParse(controller.text);
+                  Navigator.pop(context, qty);
+                },
+                child: const Text('Set'),
+              ),
+            ],
           ),
         ],
       ),
@@ -1339,7 +1348,7 @@ class _PaySheetState extends State<_PaySheet> {
           children: [
             Text('Total', style: PosStyle.subtitle),
             Text(pesos(total), style: PosStyle.grandTotal),
-            const SizedBox(height: PosStyle.roomy),
+            const SizedBox(height: PosStyle.inset),
             TextField(
               controller: _cashController,
               autofocus: true,
@@ -1347,37 +1356,71 @@ class _PaySheetState extends State<_PaySheet> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: InputDecoration(
-                labelText: 'Cash received',
-                errorText: isShort
-                    ? 'Short by ${pesos(total - cashCents)}'
-                    : null,
-              ),
+              decoration: InputDecoration(labelText: 'Cash received'),
               onChanged: (v) => setState(() => _cash = v),
             ),
-            const SizedBox(height: PosStyle.gap),
+            if (isShort) ...[
+              const SizedBox(height: PosStyle.small),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.warning_amber_outlined,
+                    color: PosStyle.error,
+                    size: PosStyle.smallIcon,
+                  ),
+                  const SizedBox(width: PosStyle.small),
+                  Text(
+                    'Short by ${pesos(total - cashCents)}',
+                    style: PosStyle.errorText,
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: PosStyle.inset),
             Wrap(
               spacing: PosStyle.small,
               runSpacing: PosStyle.small,
               children: [
                 for (final chip in _quickAmounts)
-                  ActionChip(
-                    label: Text(chip.label),
-                    onPressed: () {
+                  Builder(
+                    builder: (context) {
                       final value = chip.value == -1 ? total : chip.value;
-                      final formatted = pesoInput(value);
-                      _cashController.value = TextEditingValue(
-                        text: formatted,
-                        selection: TextSelection.collapsed(
-                          offset: formatted.length,
+                      final selected = cashCents == value;
+                      return SizedBox(
+                        height: 48,
+                        child: ChoiceChip(
+                          label: Text(chip.label),
+                          selected: selected,
+                          showCheckmark: true,
+                          checkmarkColor: PosStyle.white,
+                          selectedColor: PosStyle.blue,
+                          backgroundColor: PosStyle.white,
+                          labelStyle: PosStyle.button.copyWith(
+                            color: selected ? PosStyle.white : PosStyle.ink,
+                          ),
+                          side: BorderSide(
+                            color: selected
+                                ? PosStyle.blue
+                                : const Color(0xFF9CA3AF),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          onSelected: (_) {
+                            final formatted = pesoInput(value);
+                            _cashController.value = TextEditingValue(
+                              text: formatted,
+                              selection: TextSelection.collapsed(
+                                offset: formatted.length,
+                              ),
+                            );
+                            setState(() => _cash = formatted);
+                          },
                         ),
                       );
-                      setState(() => _cash = formatted);
                     },
                   ),
               ],
             ),
-            const SizedBox(height: PosStyle.small),
+            const SizedBox(height: PosStyle.inset),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               title: const Text('Add customer'),
@@ -1397,7 +1440,7 @@ class _PaySheetState extends State<_PaySheet> {
                 ),
               ],
             ),
-            const SizedBox(height: PosStyle.roomy),
+            const SizedBox(height: PosStyle.inset),
             Row(
               children: [
                 Expanded(
@@ -1418,7 +1461,7 @@ class _PaySheetState extends State<_PaySheet> {
                 ),
               ],
             ),
-            const SizedBox(height: PosStyle.gap),
+            const SizedBox(height: PosStyle.inset),
             SizedBox(
               height: 56,
               child: FilledButton(

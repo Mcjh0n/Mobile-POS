@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
 import '../data/settings_repository.dart';
 
@@ -68,17 +69,21 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             ],
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed:
-                  (editName && name.trim().isEmpty) ||
-                      (editPin && pin.length != 4)
-                  ? null
-                  : () => Navigator.pop(context, (name: name, pin: pin)),
-              child: const Text('Save'),
+            AppButtonColumn(
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed:
+                      (editName && name.trim().isEmpty) ||
+                          (editPin && pin.length != 4)
+                      ? null
+                      : () => Navigator.pop(context, (name: name, pin: pin)),
+                  child: const Text('Save'),
+                ),
+              ],
             ),
           ],
         ),
@@ -103,13 +108,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
           'This cashier will no longer be able to sign in. Past sales stay in the records.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Deactivate'),
+          AppButtonColumn(
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Deactivate'),
+              ),
+            ],
           ),
         ],
       ),

@@ -41,13 +41,8 @@ void main() {
           sessionProvider.overrideWith(_SignedInCashier.new),
           shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
           shopInfoProvider.overrideWith(
-            (ref) async => (
-              name: 'Parts Shop',
-              address: '',
-              footer: '',
-              phone: '',
-              tin: '',
-            ),
+            (ref) async =>
+                (name: 'Parts Shop', address: '', phone: '', tin: ''),
           ),
           receiptOptionsProvider.overrideWith(
             (ref) async => (
@@ -179,13 +174,8 @@ void main() {
           sessionProvider.overrideWith(_SignedInCashier.new),
           shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
           shopInfoProvider.overrideWith(
-            (ref) async => (
-              name: 'Parts Shop',
-              address: '',
-              footer: '',
-              phone: '',
-              tin: '',
-            ),
+            (ref) async =>
+                (name: 'Parts Shop', address: '', phone: '', tin: ''),
           ),
           loginUsersProvider.overrideWith(
             (ref) async => const [
@@ -410,13 +400,8 @@ void main() {
             sessionProvider.overrideWith(_SignedInCashier.new),
             shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
             shopInfoProvider.overrideWith(
-              (ref) async => (
-                name: 'Parts Shop',
-                address: '',
-                footer: '',
-                phone: '',
-                tin: '',
-              ),
+              (ref) async =>
+                  (name: 'Parts Shop', address: '', phone: '', tin: ''),
             ),
             receiptOptionsProvider.overrideWith(
               (ref) async => (
@@ -605,6 +590,71 @@ void main() {
       );
       expect(confirmEnabled.onPressed, isNotNull);
     });
+
+    testWidgets(
+      'pay sheet chips are readable at 360px with the keyboard open',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        addTearDown(tester.view.resetViewInsets);
+        await pumpCashier(tester);
+
+        final searchField = find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.decoration?.hintText == 'Search name or barcode',
+        );
+        await tester.enterText(searchField, 'Spark');
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Add Spark Plug'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pay P80.00'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ChoiceChip), findsNWidgets(5));
+        final cashField = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Cash received',
+        );
+        await tester.enterText(cashField, '50');
+        await tester.pumpAndSettle();
+        expect(find.text('Short by P30.00'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Complete sale'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await tester.enterText(cashField, '100');
+        await tester.pumpAndSettle();
+        final p100 = find.ancestor(
+          of: find.text('P100'),
+          matching: find.byType(ChoiceChip),
+        );
+        expect(tester.widget<ChoiceChip>(p100).selected, isTrue);
+        expect(tester.widget<ChoiceChip>(p100).selectedColor, PosStyle.blue);
+        expect(
+          tester.widget<ChoiceChip>(p100).labelStyle?.color,
+          PosStyle.white,
+        );
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+        tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Complete sale'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(find.text('Complete sale')).bottom,
+          lessThanOrEqualTo(tester.view.physicalSize.height - 240),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

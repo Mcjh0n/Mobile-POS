@@ -26,5 +26,7 @@ void main() {
     expect(sessionRedirect(session, '/inventory'), isNull);
     expect(sessionRedirect(session, '/settings/users'), '/settings');
     expect(sessionRedirect(session, '/settings/backup'), '/settings');
+    expect(sessionRedirect(session, '/settings/shop-info'), isNull);
+    expect(sessionRedirect(session, '/settings/receipt'), isNull);
   });
 }

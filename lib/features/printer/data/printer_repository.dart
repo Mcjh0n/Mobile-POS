@@ -136,6 +136,17 @@ class PrinterRepository {
     });
   }
 
+  Future<String?> configuredPrinterAddress() async {
+    final session = _authorize(admin: false);
+    final row = await _db
+        .customSelect('SELECT printer FROM settings WHERE id = 1')
+        .getSingle();
+    if (!identical(session, _authorize(admin: false))) {
+      throw const PrinterException('Your session changed.');
+    }
+    return row.readNullable<String>('printer');
+  }
+
   Future<void> openPairing() async {
     _authorize(admin: true);
     if (!supported) {
