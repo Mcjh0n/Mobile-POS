@@ -1,0 +1,53 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+Future<String?> requestAdminPin(
+  BuildContext context, {
+  required String title,
+  String? description,
+}) {
+  var pin = '';
+  return showDialog<String>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (description != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(description),
+              ),
+            TextField(
+              autofocus: true,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(4),
+              ],
+              decoration: const InputDecoration(labelText: 'Admin PIN'),
+              onChanged: (value) => setState(() => pin = value),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: pin.length == 4
+                ? () => Navigator.pop(context, pin)
+                : null,
+            child: const Text('Approve'),
+          ),
+        ],
+      ),
+    ),
+  );
+}

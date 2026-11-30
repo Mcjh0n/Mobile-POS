@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/data/inventory_repository.dart';
@@ -81,7 +82,9 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _paying = true);
     try {
-      final pin = needsPin ? await _requestPin(context) : null;
+      final pin = needsPin
+          ? await requestAdminPin(context, title: 'Approve discount')
+          : null;
       if (!mounted || (needsPin && pin == null)) return;
       final receipt = await ref
           .read(checkoutRepositoryProvider)
@@ -355,43 +358,6 @@ int? _amount(String input) {
   final parts = value.split('.');
   final cents = parts.length == 1 ? '00' : parts.last.padRight(2, '0');
   return int.tryParse('${parts.first}$cents', radix: 10);
-}
-
-Future<String?> _requestPin(BuildContext context) {
-  var pin = '';
-  return showDialog<String>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: const Text('Approve discount'),
-        content: TextField(
-          autofocus: true,
-          obscureText: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          keyboardType: TextInputType.number,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(4),
-          ],
-          decoration: const InputDecoration(labelText: 'Admin PIN'),
-          onChanged: (value) => setState(() => pin = value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: pin.length == 4
-                ? () => Navigator.pop(context, pin)
-                : null,
-            child: const Text('Approve'),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 class _CashierScanner extends StatefulWidget {

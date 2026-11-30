@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/admin_pin.dart';
 import '../../../core/auth/pin_hash.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/database_provider.dart';
@@ -9,13 +9,17 @@ import '../../../core/db/stock_repository.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
 import '../../inventory/data/inventory_repository.dart';
+import '../../sales/data/sales_repository.dart';
 import '../domain/receipt.dart';
 
 final checkoutRepositoryProvider = Provider<CheckoutRepository>((ref) {
   return CheckoutRepository(
     ref.watch(databaseProvider),
     () => ref.read(sessionProvider),
-    () => ref.invalidate(inventoryProductsProvider),
+    () {
+      ref.invalidate(inventoryProductsProvider);
+      ref.invalidate(salesReportProvider);
+    },
   );
 });
 
@@ -47,7 +51,7 @@ class CheckoutRepository {
 
     final receipt = await _db.transaction(() async {
       _checkSession(session);
-      if (approvalRequired && !await _verifyAdminPin(adminPin!)) {
+      if (approvalRequired && !await verifyAdminPin(_db, adminPin!)) {
         throw const CheckoutException('Incorrect admin PIN.');
       }
 
@@ -152,20 +156,7 @@ class CheckoutRepository {
       throw const CheckoutException('Your session changed.');
     }
   }
-
-  Future<bool> _verifyAdminPin(String pin) async {
-    final admins = await _db
-        .customSelect(
-          "SELECT pin_hash FROM users WHERE role = 'admin' AND active = 1 AND must_change_pin = 0",
-        )
-        .get();
-    final hashes = admins.map((row) => row.read<String>('pin_hash')).toList();
-    return compute(_matchesAdmin, (pin, hashes));
-  }
 }
-
-bool _matchesAdmin((String, List<String>) input) =>
-    input.$2.any((hash) => PinHash.matches(input.$1, hash));
 
 class CheckoutException implements Exception {
   const CheckoutException(this.message);

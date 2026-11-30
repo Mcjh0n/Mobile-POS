@@ -13,7 +13,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -29,6 +29,7 @@ class AppDatabase extends GeneratedDatabase {
         for (final statement in _schema) {
           await customStatement(statement);
         }
+        await _createSalesReportingSchema();
         await customStatement(
           'INSERT INTO users (name, role, pin_hash) VALUES (?, ?, ?)',
           ['Admin', UserRole.admin.name, hash],
@@ -39,8 +40,26 @@ class AppDatabase extends GeneratedDatabase {
         );
       });
     },
+    onUpgrade: (_, from, to) async {
+      if (from < 2) await transaction(_createSalesReportingSchema);
+    },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  Future<void> _createSalesReportingSchema() async {
+    await customStatement('''
+      CREATE TABLE sale_reversals (
+        sale_id INTEGER PRIMARY KEY REFERENCES sales (id),
+        admin_id INTEGER NOT NULL REFERENCES users (id),
+        kind TEXT NOT NULL CHECK (kind IN ('voided', 'refunded')),
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+    await customStatement('CREATE INDEX sales_by_date ON sales (created_at)');
+    await customStatement(
+      'CREATE INDEX sale_items_by_sale ON sale_items (sale_id)',
+    );
+  }
 }
 
 // Money columns use integer centavos. Items retain their sale-time name and

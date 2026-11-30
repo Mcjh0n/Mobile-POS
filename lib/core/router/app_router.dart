@@ -9,6 +9,8 @@ import '../../features/inventory/presentation/inventory_import.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
 import '../../features/inventory/presentation/product_editor.dart';
 import '../../features/printer/presentation/printer_screen.dart';
+import '../../features/sales/presentation/sale_detail_screen.dart';
+import '../../features/sales/presentation/sales_screen.dart';
 import '../auth/route_access.dart';
 import '../db/app_database.dart';
 
@@ -40,6 +42,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings/printer',
         builder: (_, _) => const PrinterScreen(),
       ),
+      GoRoute(
+        path: '/sales/:id',
+        builder: (_, state) => SaleDetailScreen(
+          id: int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
+        ),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => _PosShell(shell: shell),
         branches: [
@@ -52,7 +60,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                     _Tab.cashier => const CashierScreen(),
                     _Tab.inventory => const InventoryScreen(),
                     _Tab.settings => const _SettingsPage(),
-                    _Tab.sales => Center(child: Text(tab.label)),
+                    _Tab.sales => const SalesScreen(),
                   },
                 ),
               ],

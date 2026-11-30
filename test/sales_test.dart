@@ -1,0 +1,179 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:excel/excel.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pos_mobile/core/auth/pin_hash.dart';
+import 'package:pos_mobile/core/db/app_database.dart';
+import 'package:pos_mobile/features/auth/domain/session.dart';
+import 'package:pos_mobile/features/cashier/data/checkout_repository.dart';
+import 'package:pos_mobile/features/sales/data/sales_repository.dart';
+import 'package:pos_mobile/features/sales/domain/sales_report.dart';
+
+void main() {
+  test(
+    'existing sales survive migration and reports match checkout and refunds',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('pos-sales-test');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/pos.sqlite');
+      const admin = Session(
+        user: LoginUser(1, 'Admin'),
+        role: UserRole.admin,
+        mustChangePin: false,
+      );
+      const cashier = Session(
+        user: LoginUser(2, 'Cashier'),
+        role: UserRole.cashier,
+        mustChangePin: false,
+      );
+      var session = cashier;
+      final original = AppDatabase(NativeDatabase(file));
+      final checkout = CheckoutRepository(original, () => session, () {});
+      final day = DateTime(2026, 11, 30, 12);
+      final utc = day.toUtc().toString().substring(0, 19);
+      final earlier = DateTime(
+        2026,
+        11,
+        29,
+        12,
+      ).toUtc().toString().substring(0, 19);
+      try {
+        await original.customStatement(
+          'UPDATE users SET pin_hash = ?, must_change_pin = 0 WHERE id = 1',
+          [PinHash.create('2468')],
+        );
+        await original.customStatement(
+          "INSERT INTO users (name, role, pin_hash, must_change_pin) VALUES ('Cashier', 'cashier', ?, 0)",
+          [PinHash.create('8642')],
+        );
+        await original.customStatement(
+          "INSERT INTO products (name, barcode, category, cost, price, stock) VALUES ('Filter', '001', 'Engine', 800, 2000, 5)",
+        );
+        await checkout.checkout(
+          [(id: 1, barcode: '001', price: 2000, quantity: 2)],
+          discount: 0,
+          cash: 5000,
+        );
+        await checkout.checkout(
+          [(id: 1, barcode: '001', price: 2000, quantity: 1)],
+          discount: 0,
+          cash: 2000,
+        );
+        await original.customStatement(
+          'UPDATE sales SET created_at = ? WHERE id = 1',
+          [utc],
+        );
+        await original.customStatement(
+          'UPDATE sales SET created_at = ? WHERE id = 2',
+          [earlier],
+        );
+        for (final statement in [
+          'DROP TABLE sale_reversals',
+          'DROP INDEX sales_by_date',
+          'DROP INDEX sale_items_by_sale',
+          'PRAGMA user_version = 1',
+        ]) {
+          await original.customStatement(statement);
+        }
+      } finally {
+        await original.close();
+      }
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      var updates = 0;
+      final sales = SalesRepository(db, () => session, () => updates++);
+      final daily = await sales.report(SalesPeriod.daily, now: day);
+      expect(daily.total, 4000);
+      expect(daily.count, 1);
+      expect(daily.transactions.single.id, 1);
+      expect(daily.buckets.map((bucket) => bucket.total), [
+        0,
+        0,
+        0,
+        0,
+        0,
+        2000,
+        4000,
+      ]);
+      expect((await sales.report(SalesPeriod.weekly, now: day)).total, 4000);
+      expect((await sales.report(SalesPeriod.monthly, now: day)).total, 6000);
+      expect((await sales.report(SalesPeriod.total, now: day)).count, 2);
+      expect((await sales.detail(1)).receipt.items.single.name, 'Filter');
+      expect((await sales.detail(1)).receipt.change, 1000);
+
+      await expectLater(
+        sales.exportExcel(SalesPeriod.total),
+        throwsA(isA<SalesException>()),
+      );
+      await expectLater(
+        sales.receiptForReprint(1),
+        throwsA(isA<SalesException>()),
+      );
+      await expectLater(
+        sales.reverse(1, SaleReversal.voided, '2468'),
+        throwsA(isA<SalesException>()),
+      );
+      session = admin;
+      await expectLater(
+        sales.reverse(1, SaleReversal.refunded, '8642'),
+        throwsA(isA<SalesException>()),
+      );
+      expect(updates, 0);
+      expect((await sales.receiptForReprint(1)).id, 1);
+
+      await db.customStatement("""
+        CREATE TRIGGER reject_reversal BEFORE INSERT ON sale_reversals
+        BEGIN
+          SELECT RAISE(ABORT, 'test rollback');
+        END
+      """);
+      await expectLater(
+        sales.reverse(1, SaleReversal.refunded, '2468'),
+        throwsException,
+      );
+      expect(updates, 0);
+      expect(
+        (await db
+                .customSelect('SELECT stock FROM products WHERE id = 1')
+                .getSingle())
+            .read<int>('stock'),
+        2,
+      );
+      expect((await sales.detail(1)).sale.reversal, isNull);
+      await db.customStatement('DROP TRIGGER reject_reversal');
+
+      await sales.reverse(1, SaleReversal.refunded, '2468');
+      expect(updates, 1);
+      await expectLater(
+        sales.reverse(1, SaleReversal.voided, '2468'),
+        throwsA(isA<SalesException>()),
+      );
+      final report = await sales.report(SalesPeriod.total, now: day);
+      expect(report.total, 2000);
+      expect(report.count, 1);
+      expect(report.transactions.first.reversal, SaleReversal.refunded);
+      final stock = await db
+          .customSelect('SELECT stock FROM products WHERE id = 1')
+          .getSingle();
+      expect(stock.read<int>('stock'), 4);
+      final log = await db
+          .customSelect(
+            'SELECT user_id, previous_stock, new_stock, reason FROM stock_logs ORDER BY id DESC LIMIT 1',
+          )
+          .getSingle();
+      expect(log.data.values, [1, 2, 4, 'Refunded sale #1']);
+
+      final excel = Excel.decodeBytes(
+        await sales.exportExcel(SalesPeriod.total),
+      );
+      expect(excel.tables.keys, containsAll(['Summary', 'Transactions']));
+      expect(excel['Summary'].rows[1][1]?.value, IntCellValue(2000));
+      expect(
+        excel['Transactions'].rows[1].last?.value,
+        TextCellValue('Refunded'),
+      );
+    },
+  );
+}
