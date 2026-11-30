@@ -1,0 +1,81 @@
+import 'dart:typed_data';
+
+import 'package:excel/excel.dart';
+
+import '../domain/product.dart';
+
+const inventoryColumns = [
+  'name',
+  'barcode',
+  'category',
+  'cost',
+  'price',
+  'stock',
+  'low_stock_level',
+];
+
+class ImportRow {
+  const ImportRow(this.number, {this.product, this.error});
+  final int number;
+  final Product? product;
+  final String? error;
+}
+
+List<ImportRow> previewWorkbook(Uint8List bytes) {
+  final workbook = Excel.decodeBytes(bytes);
+  final sheet = workbook.tables.values.firstOrNull;
+  final rows = sheet?.rows ?? [];
+  if (rows.isEmpty) throw const FormatException('The workbook is empty.');
+
+  final headers = rows.first
+      .map((cell) => _value(cell?.value)?.trim().toLowerCase())
+      .toList();
+  final positions = inventoryColumns.map(headers.indexOf).toList();
+  if (positions.contains(-1) ||
+      inventoryColumns.any(
+        (column) => headers.where((value) => value == column).length != 1,
+      )) {
+    throw const FormatException(
+      'The first worksheet must contain each required column once in row 1.',
+    );
+  }
+
+  final seenBarcodes = <String>{};
+  final preview = <ImportRow>[];
+  for (var index = 1; index < rows.length; index++) {
+    final row = rows[index];
+    if (row.every((cell) => _value(cell?.value)?.trim().isEmpty == true)) {
+      continue;
+    }
+    final number = index + 1;
+    try {
+      final product = Product.fromFields([
+        for (final position in positions)
+          position < row.length
+              ? _value(row[position]?.value) ??
+                    (throw FormatException(
+                      'Unsupported cell value in ${headers[position]}.',
+                    ))
+              : '',
+      ]);
+      if (!seenBarcodes.add(product.barcode)) {
+        throw const FormatException('Duplicate barcode in this workbook.');
+      }
+      preview.add(ImportRow(number, product: product));
+    } on FormatException catch (error) {
+      preview.add(ImportRow(number, error: error.message));
+    }
+  }
+  return preview;
+}
+
+String? _value(CellValue? value) => switch (value) {
+  null => '',
+  TextCellValue() => value.toString(),
+  IntCellValue(:final value) => value.toString(),
+  DoubleCellValue(:final value) =>
+    value.toString().endsWith('.0')
+        ? value.toString().split('.').first
+        : value.toString(),
+  _ => null,
+};

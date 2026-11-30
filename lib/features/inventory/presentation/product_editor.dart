@@ -1,0 +1,214 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../../../core/db/app_database.dart';
+import '../../auth/data/authentication.dart';
+import '../data/inventory_repository.dart';
+import '../domain/product.dart';
+import 'inventory_screen.dart';
+
+class ProductEditor extends ConsumerWidget {
+  const ProductEditor({super.key, this.id});
+  final int? id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => InventoryActionPage(
+    child: id == null
+        ? const _ProductForm()
+        : ref
+              .watch(inventoryProductsProvider)
+              .when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) =>
+                    const Center(child: Text('Could not load product.')),
+                data: (items) {
+                  final item = items.where((item) => item.id == id).firstOrNull;
+                  return item == null || item.cost == null
+                      ? const Center(child: Text('Product unavailable.'))
+                      : _ProductForm(key: ValueKey(id), product: item);
+                },
+              ),
+  );
+}
+
+const _labels = [
+  'Name',
+  'Barcode',
+  'Category',
+  'Cost (P)',
+  'Selling price (P)',
+  'Stock',
+  'Low stock level',
+];
+
+class _ProductForm extends ConsumerStatefulWidget {
+  const _ProductForm({super.key, this.product});
+  final Product? product;
+
+  @override
+  ConsumerState<_ProductForm> createState() => _ProductFormState();
+}
+
+class _ProductFormState extends ConsumerState<_ProductForm> {
+  late final List<TextEditingController> _fields;
+  final _reason = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.product;
+    final values = item == null
+        ? ['', '', '', '', '', '0', '0']
+        : [
+            item.name,
+            item.barcode,
+            item.category,
+            pesoInput(item.cost!),
+            pesoInput(item.price),
+            item.stock.toString(),
+            item.lowStockLevel.toString(),
+          ];
+    _fields = values
+        .map((value) => TextEditingController(text: value))
+        .toList();
+  }
+
+  @override
+  void dispose() {
+    for (final field in [..._fields, _reason]) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _scan() async {
+    var detected = false;
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          ref.read(shopNameProvider).asData?.value ?? defaultShopName,
+        ),
+        content: SizedBox(
+          width: 360,
+          height: 280,
+          child: MobileScanner(
+            errorBuilder: (_, _) => const Center(
+              child: Text('Camera unavailable. Enter the barcode manually.'),
+            ),
+            onDetect: (capture) {
+              if (detected ||
+                  !context.mounted ||
+                  ModalRoute.of(context)?.isCurrent != true) {
+                return;
+              }
+              for (final barcode in capture.barcodes) {
+                final value = barcode.rawValue;
+                if (value == null || value.trim().isEmpty) continue;
+                detected = true;
+                Navigator.of(context).pop(value);
+                break;
+              }
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && value != null) _fields[1].text = value;
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final product = Product.fromFields(
+        _fields.map((field) => field.text).toList(),
+      );
+      await ref
+          .read(inventoryRepositoryProvider)
+          .save(
+            product,
+            id: widget.product?.id,
+            reason: widget.product == null ? 'Initial stock' : _reason.text,
+          );
+      if (mounted) context.go('/inventory');
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = switch (error) {
+            FormatException() => error.message,
+            InventoryException() => error.message,
+            _ => 'Could not save product. Please try again.',
+          },
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Text(
+        widget.product == null ? 'Add product' : 'Edit product',
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const SizedBox(height: 16),
+      for (var index = 0; index < _fields.length; index++)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: TextField(
+            controller: _fields[index],
+            enabled: !_busy,
+            keyboardType: index >= 3
+                ? TextInputType.numberWithOptions(decimal: index < 5)
+                : TextInputType.text,
+            decoration: InputDecoration(
+              labelText: _labels[index],
+              suffixIcon: index == 1
+                  ? IconButton(
+                      tooltip: 'Scan barcode',
+                      onPressed: _busy ? null : _scan,
+                      icon: const Icon(Icons.qr_code_scanner_outlined),
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      if (widget.product != null)
+        TextField(
+          controller: _reason,
+          enabled: !_busy,
+          decoration: const InputDecoration(
+            labelText: 'Reason for stock change',
+          ),
+        ),
+      if (_error case final error?) ...[
+        const SizedBox(height: 12),
+        Text(
+          error,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      ],
+      const SizedBox(height: 16),
+      FilledButton(
+        onPressed: _busy ? null : _save,
+        child: const Text('Save product'),
+      ),
+    ],
+  );
+}

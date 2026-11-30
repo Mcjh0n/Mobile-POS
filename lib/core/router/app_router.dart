@@ -4,6 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/authentication.dart';
 import '../../features/auth/presentation/pin_screen.dart';
+import '../../features/inventory/presentation/inventory_import.dart';
+import '../../features/inventory/presentation/inventory_screen.dart';
+import '../../features/inventory/presentation/product_editor.dart';
 import '../auth/route_access.dart';
 import '../db/app_database.dart';
 
@@ -21,6 +24,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/change-pin',
         builder: (_, _) => const PinScreen(changePin: true),
       ),
+      GoRoute(path: '/inventory/add', builder: (_, _) => const ProductEditor()),
+      GoRoute(
+        path: '/inventory/edit/:id',
+        builder: (_, state) =>
+            ProductEditor(id: int.tryParse(state.pathParameters['id']!) ?? -1),
+      ),
+      GoRoute(
+        path: '/inventory/import',
+        builder: (_, _) => const InventoryImport(),
+      ),
       ShellRoute(
         builder: (_, state, child) =>
             _PosShell(path: state.uri.path, child: child),
@@ -28,9 +41,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           for (final tab in _Tab.values)
             GoRoute(
               path: tab.path,
-              builder: (_, _) => tab == _Tab.settings
-                  ? const _SettingsPage()
-                  : Center(child: Text(tab.label)),
+              builder: (_, _) => switch (tab) {
+                _Tab.settings => const _SettingsPage(),
+                _Tab.inventory => const InventoryScreen(),
+                _ => Center(child: Text(tab.label)),
+              },
             ),
         ],
       ),

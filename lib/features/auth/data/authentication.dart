@@ -4,16 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/pin_hash.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/db/database_provider.dart';
 import '../domain/session.dart';
 
-final _databaseProvider = Provider<AppDatabase>((ref) {
-  final database = AppDatabase();
-  ref.onDispose(database.close);
-  return database;
-});
-
 final loginUsersProvider = FutureProvider<List<LoginUser>>((ref) async {
-  final database = ref.watch(_databaseProvider);
+  final database = ref.watch(databaseProvider);
   final rows = await database
       .customSelect(
         'SELECT id, name FROM users WHERE active = 1 ORDER BY name, id',
@@ -26,7 +21,7 @@ final loginUsersProvider = FutureProvider<List<LoginUser>>((ref) async {
 });
 
 final shopNameProvider = FutureProvider<String>((ref) async {
-  final database = ref.watch(_databaseProvider);
+  final database = ref.watch(databaseProvider);
   final row = await database
       .customSelect('SELECT shop_name FROM settings WHERE id = 1')
       .getSingle();
@@ -40,7 +35,7 @@ final sessionProvider = NotifierProvider<SessionController, Session?>(
 class SessionController extends Notifier<Session?> {
   bool _busy = false;
 
-  AppDatabase get _database => ref.read(_databaseProvider);
+  AppDatabase get _database => ref.read(databaseProvider);
 
   @override
   Session? build() => null;

@@ -69,8 +69,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
             : 'Incorrect PIN. Try again.';
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Could not access the database. Try again.');
+      }
     } finally {
       if (mounted) {
         setState(() {
