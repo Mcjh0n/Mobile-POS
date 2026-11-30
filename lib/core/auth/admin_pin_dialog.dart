@@ -12,6 +12,7 @@ Future<String?> requestAdminPin(
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
         title: Text(title),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

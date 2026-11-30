@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/authentication.dart';
 import '../../features/auth/presentation/pin_screen.dart';
+import '../../features/backup/presentation/backup_screen.dart';
 import '../../features/cashier/presentation/cashier_screen.dart';
 import '../../features/inventory/presentation/inventory_import.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
@@ -11,6 +12,8 @@ import '../../features/inventory/presentation/product_editor.dart';
 import '../../features/printer/presentation/printer_screen.dart';
 import '../../features/sales/presentation/sale_detail_screen.dart';
 import '../../features/sales/presentation/sales_screen.dart';
+import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/settings/presentation/users_screen.dart';
 import '../auth/route_access.dart';
 import '../db/app_database.dart';
 
@@ -48,6 +51,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           id: int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
         ),
       ),
+      GoRoute(path: '/settings/users', builder: (_, _) => const UsersScreen()),
+      GoRoute(
+        path: '/settings/backup',
+        builder: (_, _) => const BackupScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => _PosShell(shell: shell),
         branches: [
@@ -59,7 +67,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   builder: (_, _) => switch (tab) {
                     _Tab.cashier => const CashierScreen(),
                     _Tab.inventory => const InventoryScreen(),
-                    _Tab.settings => const _SettingsPage(),
+                    _Tab.settings => const SettingsScreen(),
                     _Tab.sales => const SalesScreen(),
                   },
                 ),
@@ -109,42 +117,6 @@ class _PosShell extends ConsumerWidget {
             NavigationDestination(icon: Icon(tab.icon), label: tab.label),
         ],
       ),
-    );
-  }
-}
-
-class _SettingsPage extends ConsumerWidget {
-  const _SettingsPage();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(sessionProvider);
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Text('Settings', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 16),
-        if (session != null)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.account_circle_outlined),
-            title: Text(session.user.name),
-            subtitle: Text(session.isAdmin ? 'Administrator' : 'Cashier'),
-          ),
-        const SizedBox(height: 16),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.print_outlined),
-          title: const Text('Printer'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/settings/printer'),
-        ),
-        FilledButton.icon(
-          onPressed: () => ref.read(sessionProvider.notifier).logout(),
-          icon: const Icon(Icons.logout_outlined),
-          label: const Text('Log out'),
-        ),
-      ],
     );
   }
 }

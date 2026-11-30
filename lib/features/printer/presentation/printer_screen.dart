@@ -193,6 +193,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                     ? null
                     : (value) => _run(() async {
                         await _printer.setAutoPrint(value);
+                        if (mounted) ref.invalidate(printerAutoPrintProvider);
                         if (mounted) _autoPrint = value;
                       }),
               ),

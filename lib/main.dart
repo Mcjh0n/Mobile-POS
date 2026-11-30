@@ -3,9 +3,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'features/backup/data/backup_repository.dart';
 import 'features/printer/data/printer_repository.dart';
 
-void main() => runApp(const ProviderScope(child: PosApp()));
+void main() => runApp(const _PosRoot());
+
+class _PosRoot extends StatefulWidget {
+  const _PosRoot();
+
+  @override
+  State<_PosRoot> createState() => _PosRootState();
+}
+
+class _PosRootState extends State<_PosRoot> {
+  int _generation = 0;
+
+  @override
+  Widget build(BuildContext context) => ProviderScope(
+    key: ValueKey(_generation),
+    overrides: [
+      restartPosProvider.overrideWithValue(() => setState(() => _generation++)),
+    ],
+    child: const PosApp(),
+  );
+}
 
 class PosApp extends ConsumerWidget {
   const PosApp({super.key});

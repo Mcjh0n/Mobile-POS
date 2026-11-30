@@ -31,6 +31,11 @@ final printerConnectedProvider = FutureProvider.autoDispose<bool>((ref) async {
   return repository.isConnected();
 });
 
+final printerAutoPrintProvider = FutureProvider.autoDispose<bool>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(printerRepositoryProvider).autoPrintEnabled();
+});
+
 class PrinterRepository {
   PrinterRepository(this._db, this._session);
 
@@ -88,11 +93,12 @@ class PrinterRepository {
             .customSelect('SELECT printer FROM settings WHERE id = 1')
             .getSingle();
         final address = row.readNullable<String>('printer');
-        if (address == null ||
-            !await _hasPermission() ||
+        if (!await _hasPermission() ||
             !await PrintBluetoothThermal.bluetoothEnabled) {
           return;
         }
+        await PrintBluetoothThermal.disconnect;
+        if (address == null) return;
         final paired = await PrintBluetoothThermal.pairedBluetooths;
         if (paired.any((device) => device.macAdress == address)) {
           await PrintBluetoothThermal.connect(macPrinterAddress: address);

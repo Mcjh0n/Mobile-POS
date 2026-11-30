@@ -10,6 +10,7 @@ import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/domain/product.dart';
 import '../data/checkout_repository.dart';
 import '../domain/receipt.dart';
+import 'cart_activity.dart';
 import 'receipt_screen.dart';
 
 class CashierScreen extends ConsumerStatefulWidget {
@@ -26,6 +27,17 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
   String _cash = '';
   bool _paying = false;
   Receipt? _receipt;
+
+  void _updateCartActivity() {
+    ref
+        .read(cartActivityProvider.notifier)
+        .update(hasItems: _cart.isNotEmpty, paying: _paying);
+  }
+
+  void _remove(int id) {
+    setState(() => _cart.remove(id));
+    _updateCartActivity();
+  }
 
   void _message(String message) {
     ScaffoldMessenger.of(context)
@@ -51,6 +63,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       );
     }
     setState(() => _cart[id] = (product: product, quantity: quantity));
+    _updateCartActivity();
     return (message: 'Added ${product.name} ($quantity in cart)', added: true);
   }
 
@@ -81,6 +94,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     if (_paying) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _paying = true);
+    _updateCartActivity();
     try {
       final pin = needsPin
           ? await requestAdminPin(context, title: 'Approve discount')
@@ -113,7 +127,10 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     } catch (_) {
       if (mounted) _message('Could not save the sale. Please try again.');
     } finally {
-      if (mounted) setState(() => _paying = false);
+      if (mounted) {
+        setState(() => _paying = false);
+        _updateCartActivity();
+      }
     }
   }
 
@@ -271,9 +288,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
                 ),
                 IconButton(
                   tooltip: 'Remove item',
-                  onPressed: _paying
-                      ? null
-                      : () => setState(() => _cart.remove(entry.key)),
+                  onPressed: _paying ? null : () => _remove(entry.key),
                   icon: const Icon(Icons.delete_outline),
                 ),
               ],

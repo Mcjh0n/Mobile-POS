@@ -1,0 +1,176 @@
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/auth/pin_hash.dart';
+import '../../../core/db/app_database.dart';
+import '../../../core/db/database_provider.dart';
+import '../../auth/data/authentication.dart';
+import '../../auth/domain/session.dart';
+
+typedef ShopInfo = ({String name, String address, String footer});
+typedef CashierAccount = ({int id, String name, bool active});
+
+final Provider<SettingsRepository> settingsRepositoryProvider =
+    Provider<SettingsRepository>(
+      (ref) => SettingsRepository(
+        ref.watch(databaseProvider),
+        () => ref.read(sessionProvider),
+        () {
+          ref.invalidate(shopInfoProvider);
+          ref.invalidate(shopNameProvider);
+          ref.invalidate(cashierAccountsProvider);
+          ref.invalidate(loginUsersProvider);
+        },
+      ),
+    );
+
+final shopInfoProvider = FutureProvider.autoDispose<ShopInfo>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(settingsRepositoryProvider).shopInfo();
+});
+
+final cashierAccountsProvider =
+    FutureProvider.autoDispose<List<CashierAccount>>((ref) {
+      ref.watch(sessionProvider);
+      return ref.watch(settingsRepositoryProvider).cashiers();
+    });
+
+class SettingsRepository {
+  const SettingsRepository(this._db, this._session, this._changed);
+
+  final AppDatabase _db;
+  final Session? Function() _session;
+  final VoidCallback _changed;
+
+  Session _authorize({bool admin = true}) {
+    final session = _session();
+    if (session == null ||
+        session.mustChangePin ||
+        (admin && !session.isAdmin)) {
+      throw const SettingsException('You do not have access to this setting.');
+    }
+    return session;
+  }
+
+  void _check(Session session) {
+    if (!identical(_session(), session)) {
+      throw const SettingsException('Your session changed.');
+    }
+  }
+
+  Future<ShopInfo> shopInfo() async {
+    final session = _authorize(admin: false);
+    final row = await _db
+        .customSelect(
+          'SELECT shop_name, address, receipt_footer FROM settings WHERE id = 1',
+        )
+        .getSingle();
+    _check(session);
+    return (
+      name: row.read<String>('shop_name'),
+      address: row.read<String>('address'),
+      footer: row.read<String>('receipt_footer'),
+    );
+  }
+
+  Future<void> saveShop(ShopInfo shop) => _write(() async {
+    final name = shop.name.trim();
+    if (name.isEmpty) throw const SettingsException('Enter a shop name.');
+    await _db.customStatement(
+      'UPDATE settings SET shop_name = ?, address = ?, receipt_footer = ? WHERE id = 1',
+      [name, shop.address.trim(), shop.footer.trim()],
+    );
+  });
+
+  Future<List<CashierAccount>> cashiers() async {
+    final session = _authorize();
+    final rows = await _db
+        .customSelect(
+          "SELECT id, name, active FROM users WHERE role = 'cashier' ORDER BY active DESC, name COLLATE NOCASE",
+        )
+        .get();
+    _check(session);
+    return [
+      for (final row in rows)
+        (
+          id: row.read<int>('id'),
+          name: row.read<String>('name'),
+          active: row.read<int>('active') == 1,
+        ),
+    ];
+  }
+
+  Future<void> addCashier(String name, String pin) => _write(() async {
+    final value = await _validateName(name);
+    final hash = await _hashPin(pin);
+    await _db.customStatement(
+      "INSERT INTO users (name, role, pin_hash) VALUES (?, 'cashier', ?)",
+      [value, hash],
+    );
+  });
+
+  Future<void> renameCashier(int id, String name) => _write(() async {
+    final value = await _validateName(name, except: id);
+    await _updateCashier('name = ?', [Variable(value)], id);
+  });
+
+  Future<void> resetPin(int id, String pin) => _write(() async {
+    final hash = await _hashPin(pin);
+    await _updateCashier('pin_hash = ?, must_change_pin = 1', [
+      Variable(hash),
+    ], id);
+  });
+
+  Future<void> deactivateCashier(int id) =>
+      _write(() => _updateCashier('active = 0', [], id));
+
+  Future<void> _updateCashier(
+    String change,
+    List<Variable<Object>> values,
+    int id,
+  ) async {
+    final count = await _db.customUpdate(
+      "UPDATE users SET $change WHERE id = ? AND role = 'cashier' AND active = 1",
+      variables: [...values, Variable(id)],
+    );
+    if (count != 1) throw const SettingsException('Active cashier not found.');
+  }
+
+  Future<String> _validateName(String name, {int? except}) async {
+    final value = name.trim();
+    if (value.isEmpty) throw const SettingsException('Enter a cashier name.');
+    final duplicate = await _db
+        .customSelect(
+          'SELECT id FROM users WHERE name = ? COLLATE NOCASE AND id != ? LIMIT 1',
+          variables: [Variable(value), Variable(except ?? -1)],
+        )
+        .getSingleOrNull();
+    if (duplicate != null) {
+      throw const SettingsException('That user name is already in use.');
+    }
+    return value;
+  }
+
+  Future<String> _hashPin(String pin) {
+    if (!PinHash.isValid(pin) || pin == '1234') {
+      throw const SettingsException('Enter a four-digit PIN other than 1234.');
+    }
+    return compute(PinHash.create, pin);
+  }
+
+  Future<void> _write(Future<void> Function() action) async {
+    final session = _authorize();
+    await _db.transaction(() async {
+      _check(session);
+      await action();
+      _check(session);
+    });
+    _changed();
+  }
+}
+
+class SettingsException implements Exception {
+  const SettingsException(this.message);
+  final String message;
+}
