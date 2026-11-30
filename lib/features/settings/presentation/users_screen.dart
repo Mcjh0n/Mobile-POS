@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../data/settings_repository.dart';
 
@@ -24,7 +25,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     final editPin = add || reset;
     var name = account?.name ?? '';
     var pin = '';
-    final result = await showDialog<({String name, String pin})>(
+    final result = await showPosDialog<({String name, String pin})>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
@@ -93,9 +94,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _deactivate(CashierAccount account) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showPosDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text('Deactivate ${account.name}?'),
         content: const Text(
           'This cashier will no longer be able to sign in. Past sales stay in the records.',

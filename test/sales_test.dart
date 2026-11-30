@@ -73,6 +73,7 @@ void main() {
           'DROP INDEX sales_by_date',
           'DROP INDEX sale_items_by_sale',
           'PRAGMA user_version = 1',
+          'ALTER TABLE products DROP COLUMN archived',
         ]) {
           await original.customStatement(statement);
         }

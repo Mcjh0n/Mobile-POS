@@ -1,39 +1,167 @@
+import 'dart:math' as math;
+
 import 'package:file_picker/file_picker.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/domain/product.dart';
 import '../data/sales_repository.dart';
+import '../domain/sales_range.dart';
 import '../domain/sales_report.dart';
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+String _monthDay(DateTime date) => '${_months[date.month - 1]} ${date.day}';
+String _date(DateTime date) => '${_monthDay(date)}, ${date.year}';
+
+String saleDateTime(BuildContext context, DateTime date) {
+  final time = MaterialLocalizations.of(context)
+      .formatTimeOfDay(TimeOfDay.fromDateTime(date));
+  return '${_date(date)} · $time';
+}
+
+enum _Quick {
+  today('Today'),
+  yesterday('Yesterday'),
+  week('Last 7 days'),
+  month('This month'),
+  all('All time'),
+  custom('Pick date');
+
+  const _Quick(this.label);
+  final String label;
+}
+
+enum _Sort {
+  quantity('Most sold'),
+  amount('Highest sales'),
+  name('A-Z');
+
+  const _Sort(this.label);
+  final String label;
+}
 
 class SalesScreen extends ConsumerStatefulWidget {
   const SalesScreen({super.key});
-
   @override
   ConsumerState<SalesScreen> createState() => _SalesScreenState();
 }
 
 class _SalesScreenState extends ConsumerState<SalesScreen> {
-  SalesPeriod _period = SalesPeriod.daily;
+  late SalesRange _range;
+  _Quick _quick = _Quick.today;
+  _Sort _sort = _Sort.quantity;
+  bool _items = false;
   bool _exporting = false;
+  String _search = '';
+  DateTime? _highlight;
 
-  Future<void> _export() async {
-    final period = _period;
+  @override
+  void initState() {
+    super.initState();
+    final today = localDay(DateTime.now());
+    _range = SalesRange(today, today);
+  }
+
+  Future<void> _select(_Quick quick) async {
+    final now = localDay(DateTime.now());
+    if (quick == _Quick.custom) {
+      final single = await showPosSheet<bool>(
+        context: context,
+        builder: (context) => ListView(
+          shrinkWrap: true,
+          padding: PosStyle.page,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.event_outlined),
+              minTileHeight: PosStyle.center,
+              title: const Text('One date'),
+              onTap: () => Navigator.pop(context, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.date_range_outlined),
+              minTileHeight: PosStyle.center,
+              title: const Text('Date range'),
+              onTap: () => Navigator.pop(context, false),
+            ),
+          ],
+        ),
+      );
+      if (single == null || !mounted) return;
+      final earliest = DateTime(1970);
+      if (single) {
+        final date = await showDatePicker(
+          context: context,
+          useRootNavigator: true,
+          firstDate: earliest,
+          lastDate: now,
+          initialDate: _range.end,
+        );
+        if (date != null && mounted) _update(quick, SalesRange(date, date));
+      } else {
+        final dates = await showDateRangePicker(
+          context: context,
+          useRootNavigator: true,
+          firstDate: earliest,
+          lastDate: now,
+          initialDateRange: DateTimeRange(
+            start: _range.start ?? _range.end,
+            end: _range.end,
+          ),
+        );
+        if (dates != null && mounted) {
+          _update(quick, SalesRange(dates.start, dates.end));
+        }
+      }
+      return;
+    }
+    final start = switch (quick) {
+      _Quick.today => now,
+      _Quick.yesterday => nextDay(now, -1),
+      _Quick.week => nextDay(now, -6),
+      _Quick.month => DateTime(now.year, now.month),
+      _ => null,
+    };
+    _update(quick, SalesRange(start, quick == _Quick.yesterday ? start! : now));
+  }
+
+  void _update(_Quick quick, SalesRange range) => setState(() {
+    _quick = quick;
+    _range = range;
+    _highlight = null;
+  });
+
+  Future<void> _export(RangeSalesReport report) async {
     setState(() => _exporting = true);
+    final items = _items;
     try {
-      final bytes = await ref.read(salesRepositoryProvider).exportExcel(period);
+      final bytes = await ref
+          .read(salesRepositoryProvider)
+          .exportRange(report.range, items: items);
       if (!mounted) return;
-      final destination = await FilePicker.saveFile(
-        fileName: 'sales-${period.name}.xlsx',
+      final path = await FilePicker.saveFile(
+        fileName: '${items ? 'items-sold' : 'sales'}_${report.filePeriod}.xlsx',
         bytes: bytes,
         mimeType:
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         dialogTitle: 'Save sales report',
       );
-      if (mounted && destination != null) _message('Sales report saved.');
+      if (mounted && path != null) _message('Sales report saved.');
     } on SalesException catch (error) {
       if (mounted) _message(error.message);
     } catch (_) {
@@ -43,204 +171,531 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     }
   }
 
-  void _message(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _message(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) {
-    final report = ref.watch(salesReportProvider(_period));
-    final isAdmin = ref.watch(sessionProvider)?.isAdmin == true;
-    final theme = Theme.of(context);
-    return DefaultTabController(
-      length: SalesPeriod.values.length,
-      child: Column(
+    final provider = rangeSalesProvider(_range);
+    final report = ref.watch(provider);
+    final admin = ref.watch(sessionProvider)?.isAdmin == true;
+    final start = _range.start ?? report.asData?.value.start;
+    final end = _range.end;
+    final period = start == null
+        ? 'All time through ${_date(end)}'
+        : start == end
+        ? _date(end)
+        : '${start.year == end.year ? _monthDay(start) : _date(start)} - ${_date(end)}';
+    return RefreshIndicator(
+      onRefresh: () async => ref.refresh(provider.future),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: posPagePadding(context),
         children: [
-          TabBar(
-            onTap: (index) =>
-                setState(() => _period = SalesPeriod.values[index]),
-            tabs: [
-              for (final period in SalesPeriod.values) Tab(text: period.label),
+          const Text('Sales', style: PosStyle.section),
+          const SizedBox(height: PosStyle.gap),
+          Wrap(
+            spacing: PosStyle.small,
+            runSpacing: PosStyle.small,
+            children: [
+              PosFilter(
+                'Transactions',
+                selected: !_items,
+                onTap: () => setState(() => _items = false),
+              ),
+              PosFilter(
+                'Items Sold',
+                selected: _items,
+                onTap: () => setState(() => _items = true),
+              ),
             ],
           ),
-          Expanded(
-            child: report.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => Center(
-                child: FilledButton.tonal(
-                  onPressed: () => ref.invalidate(salesReportProvider(_period)),
-                  child: const Text('Could not load sales. Retry'),
-                ),
-              ),
-              data: (data) => RefreshIndicator(
-                onRefresh: () async =>
-                    ref.refresh(salesReportProvider(_period).future),
-                child: ListView.builder(
-                  key: ValueKey(_period),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  itemCount: 1 + data.transactions.length,
-                  itemBuilder: (context, index) {
-                    if (index > 0) {
-                      final sale = data.transactions[index - 1];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.receipt_long_outlined),
-                        title: Text('Receipt #${sale.id}'),
-                        subtitle: Text(
-                          '${saleDateTime(context, sale.createdAt)}\n${sale.cashier}',
-                        ),
-                        isThreeLine: true,
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(pesos(sale.total)),
-                            if (sale.reversal case final reversal?)
-                              Text(reversal.label),
-                          ],
-                        ),
-                        onTap: () => context.push('/sales/${sale.id}'),
-                      );
-                    }
-                    final chartLabel = switch (_period) {
-                      SalesPeriod.daily => 'Last 7 days',
-                      SalesPeriod.weekly => 'Last 7 weeks',
-                      SalesPeriod.monthly ||
-                      SalesPeriod.total => 'Last 7 months',
-                    };
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          pesos(data.total),
-                          style: theme.textTheme.headlineMedium,
-                        ),
-                        Text('${data.count} completed transactions'),
-                        if (isAdmin)
-                          OutlinedButton.icon(
-                            onPressed: _exporting ? null : _export,
-                            icon: const Icon(Icons.file_download_outlined),
-                            label: Text(
-                              _exporting ? 'Exporting...' : 'Export Excel',
-                            ),
-                          ),
-                        const SizedBox(height: 16),
-                        Text(chartLabel, style: theme.textTheme.titleMedium),
-                        const SizedBox(height: 12),
-                        _SalesChart(report: data),
-                        const Divider(height: 32),
-                        Text('Transactions', style: theme.textTheme.titleLarge),
-                        if (data.transactions.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Text('No transactions in this period.'),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
+          const SizedBox(height: PosStyle.gap),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final quick in _Quick.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: PosStyle.small),
+                    child: PosFilter(
+                      quick.label,
+                      selected: quick == _quick,
+                      icon: quick == _Quick.custom
+                          ? Icons.calendar_today_outlined
+                          : null,
+                      onTap: () => _select(quick),
+                    ),
+                  ),
+              ],
             ),
+          ),
+          const SizedBox(height: PosStyle.small),
+          Text(period, style: const TextStyle(color: PosStyle.secondary)),
+          const SizedBox(height: PosStyle.roomy),
+          ...report.when(
+            skipLoadingOnRefresh: false,
+            loading: () => [const PosSkeleton()],
+            error: (_, _) => [
+              PosState(
+                'Could not load sales.',
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(provider),
+              ),
+            ],
+            data: (data) => [
+              PosSurface(
+                hero: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_items ? 'Items sold' : 'Net sales'),
+                    Text(
+                      pesos(data.total),
+                      style: PosStyle.greeting.copyWith(color: PosStyle.white),
+                    ),
+                    Text(
+                      _items
+                          ? '${posCount(data.quantity, 'unit')} · ${posCount(data.items.length, 'product')}'
+                          : posCount(data.count, 'completed transaction'),
+                    ),
+                  ],
+                ),
+              ),
+              if (admin) ...[
+                const SizedBox(height: PosStyle.inset),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: _exporting ? null : () => _export(data),
+                    icon: const Icon(Icons.file_download_outlined),
+                    label: Text(_exporting ? 'Exporting…' : 'Export Excel'),
+                  ),
+                ),
+              ],
+              const SizedBox(height: PosStyle.roomy),
+              ...(_items ? _itemsView(data, admin) : _transactions(data)),
+            ],
           ),
         ],
       ),
     );
   }
-}
 
-class _SalesChart extends StatelessWidget {
-  const _SalesChart({required this.report});
+  List<Widget> _transactions(RangeSalesReport data) => [
+    PosSurface(
+      child: _RangeChart(
+        buckets: data.buckets,
+        selected: _highlight ?? data.buckets.last.start,
+        onSelect: (date) => setState(() => _highlight = date),
+      ),
+    ),
+    const SizedBox(height: PosStyle.roomy),
+    const Text('Transactions', style: PosStyle.section),
+    const SizedBox(height: PosStyle.gap),
+    if (data.transactions.isEmpty)
+      const PosState(
+        'No transactions in this period.',
+        Icons.receipt_long_outlined,
+      ),
+    for (final sale in data.transactions)
+      Padding(
+        padding: const EdgeInsets.only(bottom: PosStyle.gap),
+        child: SaleCard(sale: sale),
+      ),
+  ];
 
-  final SalesReport report;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final localizations = MaterialLocalizations.of(context);
-    final peak = report.buckets.fold<int>(
-      0,
-      (max, bucket) => bucket.total > max ? bucket.total : max,
-    );
-    final monthly =
-        report.period == SalesPeriod.monthly ||
-        report.period == SalesPeriod.total;
-    String label(int index) {
-      final start = report.buckets[index].start;
-      if (monthly) return '${start.month}/${start.year % 100}';
-      return localizations.formatShortMonthDay(start);
+  List<Widget> _itemsView(RangeSalesReport data, bool admin) {
+    final best = [...data.items]
+      ..sort((a, b) {
+        final qty = b.quantity.compareTo(a.quantity);
+        return qty == 0 ? a.name.compareTo(b.name) : qty;
+      });
+    if (best.isEmpty) {
+      return [
+        const PosState(
+          'No items sold in this period',
+          Icons.inventory_2_outlined,
+        ),
+      ];
     }
-
-    return SizedBox(
-      height: 160,
-      child: BarChart(
-        BarChartData(
-          maxY: peak == 0 ? 1 : peak * 1.15,
-          minY: 0,
-          gridData: const FlGridData(drawVerticalLine: false),
-          borderData: FlBorderData(show: false),
-          titlesData: FlTitlesData(
-            leftTitles: const AxisTitles(),
-            rightTitles: const AxisTitles(),
-            topTitles: const AxisTitles(),
-            bottomTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 26,
-                getTitlesWidget: (value, meta) {
-                  final index = value.toInt();
-                  if (index < 0 || index >= report.buckets.length) {
-                    return const SizedBox.shrink();
-                  }
-                  return SideTitleWidget(
-                    meta: meta,
-                    child: Text(
-                      label(index),
-                      style: theme.textTheme.labelSmall?.copyWith(fontSize: 9),
+    final visible = best
+        .where(
+          (item) =>
+              item.name.toLowerCase().contains(_search) ||
+              (item.barcode?.toLowerCase().contains(_search) ?? false),
+        )
+        .toList();
+    switch (_sort) {
+      case _Sort.quantity:
+        break;
+      case _Sort.amount:
+        visible.sort((a, b) => b.amount.compareTo(a.amount));
+      case _Sort.name:
+        visible.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
+    }
+    return [
+      PosSurface(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Top 5 best sellers', style: PosStyle.cardTitle),
+            for (final item in best.take(5))
+              Padding(
+                padding: const EdgeInsets.only(top: PosStyle.gap),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${item.name} · ${item.quantity}'),
+                    LinearProgressIndicator(
+                      value: item.quantity / best.first.quantity,
                     ),
-                  );
-                },
+                  ],
+                ),
               ),
-            ),
-          ),
-          barTouchData: BarTouchData(
-            touchTooltipData: BarTouchTooltipData(
-              fitInsideHorizontally: true,
-              fitInsideVertically: true,
-              getTooltipItem: (group, _, rod, _) {
-                final bucket = report.buckets[group.x];
-                return BarTooltipItem(
-                  '${label(group.x)}\n${pesos(bucket.total)}',
-                  const TextStyle(color: Colors.white),
-                );
-              },
-            ),
-          ),
-          barGroups: [
-            for (final (index, bucket) in report.buckets.indexed)
-              BarChartGroupData(
-                x: index,
-                barRods: [
-                  BarChartRodData(
-                    toY: bucket.total.toDouble(),
-                    width: 18,
-                    color: theme.colorScheme.primary,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(4),
-                    ),
+          ],
+        ),
+      ),
+      const SizedBox(height: PosStyle.roomy),
+      TextFormField(
+        initialValue: _search,
+        decoration: const InputDecoration(
+          labelText: 'Search by name or barcode',
+          prefixIcon: Icon(Icons.search_outlined),
+        ),
+        onChanged: (value) =>
+            setState(() => _search = value.trim().toLowerCase()),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: PopupMenuButton<_Sort>(
+          tooltip: 'Sort items',
+          onSelected: (sort) => setState(() => _sort = sort),
+          itemBuilder: (_) => [
+            for (final sort in _Sort.values)
+              PopupMenuItem(value: sort, child: Text(sort.label)),
+          ],
+          child: Padding(padding: PosStyle.page, child: Text(_sort.label)),
+        ),
+      ),
+      if (visible.isEmpty)
+        const PosState('No results', Icons.search_off_outlined),
+      for (final item in visible)
+        Padding(
+          padding: const EdgeInsets.only(bottom: PosStyle.gap),
+          child: Card(
+            child: ListTile(
+              contentPadding: PosStyle.page,
+              title: Text(item.name),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (item.barcode case final code?) Text(code),
+                  Wrap(
+                    spacing: PosStyle.inset,
+                    runSpacing: PosStyle.small,
+                    children: [
+                      Text('Qty ${item.quantity}'),
+                      Text('Sales ${pesos(item.amount)}'),
+                      if (admin) ...[
+                        Text(
+                          item.cost == null
+                              ? 'Cost —'
+                              : 'Est. cost ${pesos(item.cost!)}',
+                        ),
+                        Text(
+                          item.profit == null
+                              ? 'Profit —'
+                              : 'Est. profit ${pesos(item.profit!)}',
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
-          ],
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _details(item),
+            ),
+          ),
+        ),
+    ];
+  }
+
+  void _details(SoldItem item) => showPosSheet<void>(
+    context: context,
+    builder: (context) => ListView(
+      shrinkWrap: true,
+      padding: PosStyle.page,
+      children: [
+        Text(item.name, style: PosStyle.section),
+        for (final sale in item.sales)
+          ListTile(
+            title: Text(saleDateTime(context, sale.date)),
+            subtitle: Text(
+              '${sale.cashier} · ${posCount(sale.quantity, 'unit')} · ${pesos(sale.amount)}',
+            ),
+            onTap: () {
+              Navigator.pop(context);
+              this.context.push('/sales/${sale.receiptId}');
+            },
+          ),
+      ],
+    ),
+  );
+}
+
+int _axisStep(int peakCentavos) {
+  final target = math.max(1, (peakCentavos / 400).ceil());
+  var magnitude = 1;
+  while (magnitude * 10 < target) {
+    magnitude *= 10;
+  }
+  return [
+    1,
+    2,
+    5,
+    10,
+  ].map((step) => step * magnitude).firstWhere((step) => step >= target);
+}
+
+String _wholePesos(int amount) =>
+    'P${amount.toString().replaceAllMapped(RegExp(r'\d(?=(\d{3})+$)'), (digit) => '${digit[0]},')}';
+
+class _RangeChart extends StatelessWidget {
+  const _RangeChart({
+    required this.buckets,
+    required this.selected,
+    required this.onSelect,
+  });
+  final List<SalesBucket> buckets;
+  final DateTime selected;
+  final ValueChanged<DateTime> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final step = _axisStep(
+      buckets.fold<int>(0, (peak, bucket) => math.max(peak, bucket.total)),
+    );
+    const divisions = 4;
+    const plotHeight = 148.0;
+    final ceiling = step * divisions * 100.0;
+    final labelHeight =
+        MediaQuery.textScalerOf(context).scale(16) + PosStyle.ring;
+    final daily =
+        buckets.length == 1 || buckets[1].start == nextDay(buckets.first.start);
+    final weekly =
+        !daily && buckets[1].start == nextDay(buckets.first.start, 7);
+    final labelStride = (buckets.length / 12).ceil();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: math.min(86, MediaQuery.textScalerOf(context).scale(55)),
+          height: plotHeight + 2 * labelHeight,
+          child: Stack(
+            children: [
+              for (var tick = 0; tick <= divisions; tick++)
+                Positioned(
+                  top: labelHeight / 2 + tick * plotHeight / divisions,
+                  left: 0,
+                  right: PosStyle.small,
+                  height: labelHeight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      _wholePesos(step * (divisions - tick)),
+                      style: PosStyle.subtitle,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final scrolls = buckets.length > 7;
+              final cellWidth = scrolls
+                  ? math.max(64.0, MediaQuery.textScalerOf(context).scale(56))
+                  : constraints.maxWidth / buckets.length;
+              final plot = Row(
+                children: [
+                  for (final (index, bucket) in buckets.indexed)
+                    SizedBox(
+                      width: cellWidth,
+                      child: _bar(
+                        bucket: bucket,
+                        plotHeight: plotHeight,
+                        labelHeight: labelHeight,
+                        ceiling: ceiling,
+                        divisions: divisions,
+                        label:
+                            index % labelStride == 0 ||
+                                bucket.start == selected ||
+                                index == buckets.length - 1
+                            ? daily
+                                  ? '${bucket.start.day}'
+                                  : weekly
+                                  ? '${bucket.start.month}/${bucket.start.day}'
+                                  : _months[bucket.start.month - 1]
+                            : '',
+                      ),
+                    ),
+                ],
+              );
+              return scrolls
+                  ? SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: plot,
+                    )
+                  : plot;
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _bar({
+    required SalesBucket bucket,
+    required double plotHeight,
+    required double labelHeight,
+    required double ceiling,
+    required int divisions,
+    required String label,
+  }) {
+    final active = bucket.start == selected;
+    final color = active ? PosStyle.navy : PosStyle.blue;
+    final amount = pesos(bucket.total);
+    final height = bucket.total == 0
+        ? PosStyle.ring
+        : bucket.total / ceiling * plotHeight;
+    void select() => onSelect(bucket.start);
+    return Semantics(
+      label: '${_date(bucket.start)}, $amount',
+      button: true,
+      selected: active,
+      onTap: select,
+      child: ExcludeSemantics(
+        child: InkWell(
+          onTap: select,
+          child: SizedBox(
+            height: plotHeight + labelHeight * 2,
+            child: Stack(
+              children: [
+                for (var tick = 0; tick <= divisions; tick++)
+                  Positioned(
+                    top: labelHeight + tick * plotHeight / divisions,
+                    left: 0,
+                    right: 0,
+                    child: const ColoredBox(
+                      color: PosStyle.border,
+                      child: SizedBox(height: 1),
+                    ),
+                  ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: labelHeight,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (bucket.total > 0)
+                        SizedBox(
+                          height: labelHeight,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 1),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                amount,
+                                style: PosStyle.chipText.copyWith(
+                                  color: PosStyle.ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(PosStyle.ring),
+                        ),
+                        child: SizedBox(
+                          width: bucket.total == 0 ? PosStyle.small : 18,
+                          height: height,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: labelHeight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: PosStyle.chipText.copyWith(
+                        color: active ? PosStyle.blue : PosStyle.secondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-String saleDateTime(BuildContext context, DateTime date) {
-  final localizations = MaterialLocalizations.of(context);
-  return '${localizations.formatCompactDate(date)} '
-      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
+class SaleCard extends StatelessWidget {
+  const SaleCard({super.key, required this.sale});
+  final SaleTransaction sale;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ListTile(
+      shape: const RoundedRectangleBorder(borderRadius: PosStyle.cardRadius),
+      contentPadding: const EdgeInsets.fromLTRB(
+        PosStyle.gap,
+        PosStyle.small,
+        PosStyle.inset,
+        PosStyle.small,
+      ),
+      leading: const Icon(Icons.receipt_long_outlined, color: PosStyle.blue),
+      title: Text('Receipt #${sale.id}', style: PosStyle.cardTitle),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${saleDateTime(context, sale.createdAt)} • ${sale.cashier}'),
+          const SizedBox(height: PosStyle.small),
+          Wrap(
+            spacing: PosStyle.small,
+            runSpacing: PosStyle.small,
+            children: [
+              PosChip(pesos(sale.total)),
+              PosChip(posCount(sale.quantity, 'item')),
+              PosChip(
+                sale.reversal?.label ?? 'Paid',
+                tone: sale.reversal == null ? PosTone.success : PosTone.error,
+                icon: sale.reversal == null
+                    ? Icons.check_circle_outline
+                    : Icons.remove_circle_outline,
+              ),
+            ],
+          ),
+        ],
+      ),
+      onTap: () => context.push('/sales/${sale.id}'),
+    ),
+  );
 }

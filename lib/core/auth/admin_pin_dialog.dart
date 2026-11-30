@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/app_theme.dart';
+
 Future<String?> requestAdminPin(
   BuildContext context, {
   required String title,
   String? description,
 }) {
   var pin = '';
-  return showDialog<String>(
+  return showPosDialog<String>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(

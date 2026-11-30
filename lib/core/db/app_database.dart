@@ -13,7 +13,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -30,6 +30,7 @@ class AppDatabase extends GeneratedDatabase {
           await customStatement(statement);
         }
         await _createSalesReportingSchema();
+        await _addProductArchiveFlag();
         await customStatement(
           'INSERT INTO users (name, role, pin_hash) VALUES (?, ?, ?)',
           ['Admin', UserRole.admin.name, hash],
@@ -41,9 +42,16 @@ class AppDatabase extends GeneratedDatabase {
       });
     },
     onUpgrade: (_, from, to) async {
-      if (from < 2) await transaction(_createSalesReportingSchema);
+      await transaction(() async {
+        if (from < 2) await _createSalesReportingSchema();
+        if (from < 3) await _addProductArchiveFlag();
+      });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
+  );
+
+  Future<void> _addProductArchiveFlag() => customStatement(
+    'ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))',
   );
 
   Future<void> _createSalesReportingSchema() async {

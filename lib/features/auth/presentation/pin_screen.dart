@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../data/authentication.dart';
 import '../domain/session.dart';
 
@@ -93,150 +94,180 @@ class _PinScreenState extends ConsumerState<PinScreen> {
         : accounts.firstOrNull?.id;
     final enabled = !_busy && (widget.changePin || selected != null);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(shopName),
-        actions: [
-          if (widget.changePin)
-            IconButton(
-              tooltip: 'Log out',
-              onPressed: _busy
-                  ? null
-                  : ref.read(sessionProvider.notifier).logout,
-              icon: const Icon(Icons.logout_outlined),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    widget.changePin ? 'Change your PIN' : 'Log in',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.changePin
-                        ? (_firstPin == null
-                              ? 'Choose a new 4-digit PIN.'
-                              : 'Enter your new PIN again.')
-                        : 'Piliin ang user at ilagay ang 4-digit PIN.',
-                  ),
-                  const SizedBox(height: 20),
-                  if (users != null)
-                    users.when(
-                      data: (_) => DropdownButtonFormField<int>(
-                        key: ValueKey(selected),
-                        initialValue: selected,
-                        decoration: const InputDecoration(labelText: 'User'),
-                        items: [
-                          for (final user in accounts)
-                            DropdownMenuItem(
-                              value: user.id,
-                              child: Text(user.name),
-                            ),
-                        ],
-                        onChanged: _busy || accounts.isEmpty
-                            ? null
-                            : (id) {
-                                setState(() {
-                                  _userId = id;
-                                  _pin = '';
-                                  _error = null;
-                                });
-                              },
-                        disabledHint: const Text('No active users'),
-                      ),
-                      loading: () => const LinearProgressIndicator(),
-                      error: (_, _) => const Text('Could not load users.'),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Semantics(
-                      label: '${_pin.length} of 4 PIN digits entered',
-                      excludeSemantics: true,
-                      child: Text(
-                        List.generate(
-                          4,
-                          (i) => i < _pin.length ? '●' : '○',
-                        ).join('  '),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                    ),
-                  ),
-                  if (_error case final error?)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          error,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ),
-                  for (final row in const ['123', '456', '789', ' 0<'])
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
+      body: Column(
+        children: [
+          PosHeader(
+            shop: shopName,
+            action: widget.changePin
+                ? IconButton(
+                    tooltip: 'Log out',
+                    color: PosStyle.white,
+                    onPressed: _busy
+                        ? null
+                        : ref.read(sessionProvider.notifier).logout,
+                    icon: const Icon(Icons.logout_outlined),
+                  )
+                : null,
+          ),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: PosStyle.page,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 380),
+                    child: PosSurface(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          for (final key in row.split(''))
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
+                          Text(
+                            widget.changePin ? 'Change your PIN' : 'Log in',
+                            style: Theme.of(context).textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: PosStyle.gap),
+                          Text(
+                            widget.changePin
+                                ? (_firstPin == null
+                                      ? 'Choose a new 4-digit PIN.'
+                                      : 'Enter your new PIN again.')
+                                : 'Piliin ang user at ilagay ang 4-digit PIN.',
+                          ),
+                          const SizedBox(height: PosStyle.formGap),
+                          if (users != null)
+                            users.when(
+                              skipLoadingOnRefresh: false,
+                              data: (_) => DropdownButtonFormField<int>(
+                                key: ValueKey(selected),
+                                initialValue: selected,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Select user',
                                 ),
-                                child: switch (key) {
-                                  ' ' => const SizedBox.shrink(),
-                                  '<' => IconButton(
-                                    tooltip: 'Delete digit',
-                                    onPressed: enabled
-                                        ? () => _editPin('')
-                                        : null,
-                                    icon: const Icon(Icons.backspace_outlined),
-                                  ),
-                                  _ => OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(48, 48),
+                                items: [
+                                  for (final user in accounts)
+                                    DropdownMenuItem(
+                                      value: user.id,
+                                      child: Text(user.name),
                                     ),
-                                    onPressed: enabled
-                                        ? () => _editPin(key)
-                                        : null,
-                                    child: Text(key),
-                                  ),
-                                },
+                                ],
+                                onChanged: _busy || accounts.isEmpty
+                                    ? null
+                                    : (id) {
+                                        setState(() {
+                                          _userId = id;
+                                          _pin = '';
+                                          _error = null;
+                                        });
+                                      },
+                                disabledHint: const Text('No active users'),
+                              ),
+                              loading: PosSkeleton.new,
+                              error: (_, _) => OutlinedButton.icon(
+                                onPressed: () =>
+                                    ref.invalidate(loginUsersProvider),
+                                icon: const Icon(Icons.refresh_outlined),
+                                label: const Text(
+                                  'Could not load users. Retry',
+                                ),
                               ),
                             ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: PosStyle.inset,
+                            ),
+                            child: Semantics(
+                              label: '${_pin.length} of 4 PIN digits entered',
+                              excludeSemantics: true,
+                              child: Text(
+                                List.generate(
+                                  4,
+                                  (i) => i < _pin.length ? '●' : '○',
+                                ).join('  '),
+                                textAlign: TextAlign.center,
+                                style: PosStyle.greeting,
+                              ),
+                            ),
+                          ),
+                          if (_error case final error?)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: PosStyle.gap,
+                              ),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  error,
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          for (final row in const ['123', '456', '789', ' 0<'])
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: PosStyle.small,
+                              ),
+                              child: Row(
+                                children: [
+                                  for (final key in row.split(''))
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: PosStyle.ring,
+                                        ),
+                                        child: switch (key) {
+                                          ' ' => const SizedBox.shrink(),
+                                          '<' => IconButton(
+                                            tooltip: 'Delete digit',
+                                            onPressed: enabled
+                                                ? () => _editPin('')
+                                                : null,
+                                            icon: const Icon(
+                                              Icons.backspace_outlined,
+                                            ),
+                                          ),
+                                          _ => OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              minimumSize: const Size(48, 48),
+                                            ),
+                                            onPressed: enabled
+                                                ? () => _editPin(key)
+                                                : null,
+                                            child: Text(key),
+                                          ),
+                                        },
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          const SizedBox(height: PosStyle.small),
+                          FilledButton(
+                            onPressed: enabled && _pin.length == 4
+                                ? () => _submit(selected)
+                                : null,
+                            child: Text(
+                              _busy
+                                  ? 'Please wait…'
+                                  : widget.changePin
+                                  ? (_firstPin == null
+                                        ? 'Continue'
+                                        : 'Save PIN')
+                                  : 'Log in',
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: enabled && _pin.length == 4
-                        ? () => _submit(selected)
-                        : null,
-                    child: Text(
-                      _busy
-                          ? 'Please wait…'
-                          : widget.changePin
-                          ? (_firstPin == null ? 'Continue' : 'Save PIN')
-                          : 'Log in',
-                    ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

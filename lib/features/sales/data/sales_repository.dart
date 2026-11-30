@@ -11,6 +11,9 @@ import '../../auth/domain/session.dart';
 import '../../cashier/domain/receipt.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../domain/sales_report.dart';
+import '../domain/sales_range.dart';
+
+part 'range_reports.dart';
 
 final Provider<SalesRepository> salesRepositoryProvider =
     Provider<SalesRepository>(
@@ -18,9 +21,10 @@ final Provider<SalesRepository> salesRepositoryProvider =
         ref.watch(databaseProvider),
         () => ref.read(sessionProvider),
         () {
-          ref.invalidate(inventoryProductsProvider);
+          ref.invalidate(inventoryProductsProvider, asReload: true);
           ref.invalidate(salesReportProvider);
           ref.invalidate(saleDetailProvider);
+          ref.invalidate(rangeSalesProvider);
         },
       ),
     );
@@ -41,7 +45,8 @@ final saleDetailProvider = FutureProvider.autoDispose.family<SaleDetail, int>((
 
 const _salesQuery = '''
   SELECT s.id, s.created_at, s.total, s.discount, s.cash_received,
-         u.name AS cashier, r.kind AS reversal
+         u.name AS cashier, r.kind AS reversal,
+         COALESCE((SELECT SUM(i.quantity) FROM sale_items i WHERE i.sale_id = s.id), 0) AS quantity
   FROM sales s
   JOIN users u ON u.id = s.user_id
   LEFT JOIN sale_reversals r ON r.sale_id = s.id
@@ -215,7 +220,7 @@ class SalesRepository {
       if (rows.isEmpty) {
         throw const SalesException('This sale has no stock to restore.');
       }
-      final stock = StockRepository(_db);
+      final stock = StockRepository(_db, _session);
       for (final item in rows) {
         final productId = item.readNullable<int>('product_id');
         final name = item.read<String>('product_name');
@@ -240,13 +245,12 @@ class SalesRepository {
         if (previous > 0x7fffffffffffffff - quantity) {
           throw SalesException('Stock for $name exceeds the supported limit.');
         }
-        await stock.changeStock(
-          productId,
-          product.read<String>('name'),
-          previous,
-          previous + quantity,
-          session.user.id,
-          '${kind.label} sale #$id',
+        await stock.adjust(
+          productId: productId,
+          name: product.read<String>('name'),
+          previous: previous,
+          stock: previous + quantity,
+          reason: '${kind.label} sale #$id',
         );
       }
       await _db.customStatement(
@@ -330,6 +334,7 @@ SaleTransaction _sale(QueryRow row) {
     total: row.read<int>('total'),
     discount: row.read<int>('discount'),
     cash: row.read<int>('cash_received'),
+    quantity: row.read<int>('quantity'),
     reversal: reversal == null ? null : SaleReversal.values.byName(reversal),
   );
 }

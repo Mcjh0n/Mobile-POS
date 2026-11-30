@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../inventory/domain/product.dart';
+import '../../../core/theme/app_theme.dart';
 import '../domain/receipt.dart';
 import '../../printer/data/printer_repository.dart';
 
@@ -102,31 +103,34 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
     final status = ref.watch(printerConnectedProvider);
     final connected = status.asData?.value == true;
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: posPagePadding(context),
       children: [
-        Icon(
-          Icons.check_circle_outline,
-          size: 56,
-          color: theme.colorScheme.primary,
-        ),
-        const SizedBox(height: 12),
+        Icon(Icons.check_circle_outline, size: 56, color: PosStyle.success),
+        const SizedBox(height: PosStyle.gap),
         Text(
           'Payment complete',
           textAlign: TextAlign.center,
           style: theme.textTheme.headlineSmall,
         ),
+        const Center(
+          child: PosChip(
+            'Paid',
+            icon: Icons.check_circle_outline,
+            tone: PosTone.success,
+          ),
+        ),
         Text('Receipt #${receipt.id}', textAlign: TextAlign.center),
-        const SizedBox(height: 24),
+        const SizedBox(height: PosStyle.roomy),
         for (final (label, amount) in _totals(receipt))
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(label),
             trailing: Text(pesos(amount)),
           ),
-        const SizedBox(height: 16),
+        const SizedBox(height: PosStyle.inset),
         if (_printMessage case final message?) ...[
           Text(message),
-          const SizedBox(height: 8),
+          const SizedBox(height: PosStyle.small),
         ],
         if (supported && !connected)
           FilledButton.icon(
@@ -179,11 +183,11 @@ Future<Uint8List> _receiptPdf(Receipt receipt, PdfPageFormat format) {
             style: pdf.TextStyle(fontSize: 18, fontWeight: pdf.FontWeight.bold),
           ),
           if (receipt.address.isNotEmpty) pdf.Text(receipt.address),
-          pdf.SizedBox(height: 8),
+          pdf.SizedBox(height: PosStyle.small),
           pdf.Text('Receipt #${receipt.id}'),
           pdf.Text(receipt.createdAt.toString().substring(0, 19)),
           pdf.Text('Cashier: ${receipt.cashier}'),
-          pdf.SizedBox(height: 12),
+          pdf.SizedBox(height: PosStyle.gap),
         ],
       ),
       build: (_) => [
@@ -214,7 +218,7 @@ Future<Uint8List> _receiptPdf(Receipt receipt, PdfPageFormat format) {
             children: [pdf.Text(label), pdf.Text(pesos(amount))],
           ),
         if (receipt.footer.isNotEmpty) ...[
-          pdf.SizedBox(height: 12),
+          pdf.SizedBox(height: PosStyle.gap),
           pdf.Text(receipt.footer),
         ],
       ],

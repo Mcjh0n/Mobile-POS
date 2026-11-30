@@ -4,14 +4,16 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
 import 'inventory_screen.dart';
 
 class ProductEditor extends ConsumerWidget {
-  const ProductEditor({super.key, this.id});
+  const ProductEditor({super.key, this.id, this.restock = false});
   final int? id;
+  final bool restock;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => InventoryActionPage(
@@ -21,13 +23,21 @@ class ProductEditor extends ConsumerWidget {
               .watch(inventoryProductsProvider)
               .when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, _) =>
-                    const Center(child: Text('Could not load product.')),
+                error: (_, _) => Center(
+                  child: OutlinedButton(
+                    onPressed: () => ref.invalidate(inventoryProductsProvider),
+                    child: const Text('Could not load product. Retry'),
+                  ),
+                ),
                 data: (items) {
                   final item = items.where((item) => item.id == id).firstOrNull;
                   return item == null || item.cost == null
                       ? const Center(child: Text('Product unavailable.'))
-                      : _ProductForm(key: ValueKey(id), product: item);
+                      : _ProductForm(
+                          key: ValueKey(id),
+                          product: item,
+                          restock: restock,
+                        );
                 },
               ),
   );
@@ -40,12 +50,13 @@ const _labels = [
   'Cost (P)',
   'Selling price (P)',
   'Stock',
-  'Low stock level',
+  'Low stock alert at',
 ];
 
 class _ProductForm extends ConsumerStatefulWidget {
-  const _ProductForm({super.key, this.product});
+  const _ProductForm({super.key, this.product, this.restock = false});
   final Product? product;
+  final bool restock;
 
   @override
   ConsumerState<_ProductForm> createState() => _ProductFormState();
@@ -62,7 +73,7 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
     super.initState();
     final item = widget.product;
     final values = item == null
-        ? ['', '', '', '', '', '0', '0']
+        ? ['', '', '', '', '', '0', '5']
         : [
             item.name,
             item.barcode,
@@ -77,6 +88,12 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
         .toList();
   }
 
+  bool get _belowCost {
+    final cost = double.tryParse(_fields[3].text.trim());
+    final price = double.tryParse(_fields[4].text.trim());
+    return cost != null && price != null && price < cost;
+  }
+
   @override
   void dispose() {
     for (final field in [..._fields, _reason]) {
@@ -87,9 +104,10 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
 
   Future<void> _scan() async {
     var detected = false;
-    final value = await showDialog<String>(
+    final value = await showPosDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(
           ref.read(shopNameProvider).asData?.value ?? defaultShopName,
         ),
@@ -161,7 +179,7 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
+    padding: posPagePadding(context),
     children: [
       Text(
         widget.product == null ? 'Add product' : 'Edit product',
@@ -174,11 +192,17 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
           child: TextField(
             controller: _fields[index],
             enabled: !_busy,
+            autofocus: widget.restock && index == 5,
+            onChanged: index == 3 || index == 4 ? (_) => setState(() {}) : null,
             keyboardType: index >= 3
                 ? TextInputType.numberWithOptions(decimal: index < 5)
                 : TextInputType.text,
             decoration: InputDecoration(
               labelText: _labels[index],
+              helperText: index == 6
+                  ? 'Item is marked LOW when stock is at or below this number'
+                  : null,
+              helperMaxLines: 3,
               suffixIcon: index == 1
                   ? IconButton(
                       tooltip: 'Scan barcode',
@@ -187,6 +211,16 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
                     )
                   : null,
             ),
+          ),
+        ),
+      if (_belowCost)
+        const Padding(
+          padding: EdgeInsets.only(bottom: PosStyle.gap),
+          child: PosChip(
+            'Price is lower than cost, you will lose money on each sale.',
+            tone: PosTone.low,
+            icon: Icons.warning_amber_outlined,
+            uppercase: false,
           ),
         ),
       if (widget.product != null)

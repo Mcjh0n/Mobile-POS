@@ -7,7 +7,10 @@ import '../../../core/db/app_database.dart';
 import '../../../core/db/database_provider.dart';
 import '../domain/session.dart';
 
-final loginUsersProvider = FutureProvider<List<LoginUser>>((ref) async {
+final loginUsersProvider = FutureProvider.autoDispose<List<LoginUser>>((
+  ref,
+) async {
+  ref.watch(sessionProvider);
   final database = ref.watch(databaseProvider);
   final rows = await database
       .customSelect(

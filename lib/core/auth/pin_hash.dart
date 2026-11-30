@@ -6,9 +6,15 @@ import 'package:crypto/crypto.dart';
 class PinHash {
   static final _random = Random.secure();
   static final _format = RegExp(r'^[0-9]{4}$');
+  static final _storedFormat = RegExp(
+    r'^[A-Za-z0-9+/]{21}[AQgw]==:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$',
+  );
   static const _rounds = 100000;
 
   static bool isValid(String pin) => pin.length == 4 && _format.hasMatch(pin);
+
+  static bool hasStoredFormat(String stored) =>
+      stored.length == 69 && _storedFormat.hasMatch(stored);
 
   static String create(String pin) {
     final salt = List<int>.generate(16, (_) => _random.nextInt(256));
@@ -16,7 +22,7 @@ class PinHash {
   }
 
   static bool matches(String pin, String stored) {
-    if (!isValid(pin)) return false;
+    if (!isValid(pin) || !hasStoredFormat(stored)) return false;
     final parts = stored.split(':');
     final actual = _derive(pin, base64.decode(parts[0]));
     final expected = base64.decode(parts[1]);

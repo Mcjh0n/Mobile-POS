@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/settings_row.dart';
 import '../../auth/data/authentication.dart';
 import '../../cashier/presentation/cart_activity.dart';
 import '../../printer/data/printer_repository.dart';
@@ -21,9 +23,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final activity = ref.read(cartActivityProvider);
     if (activity.paying) return;
     if (activity.hasItems) {
-      final discard = await showDialog<bool>(
+      final discard = await showPosDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: const Text('Change user?'),
           content: const Text('The current cart will be cleared.'),
           actions: [
@@ -71,7 +74,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     var name = shop.name;
     var address = shop.address;
     var footer = shop.footer;
-    final result = await showDialog<ShopInfo>(
+    final result = await showPosDialog<ShopInfo>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Edit shop info'),
@@ -121,6 +124,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await _save(() => ref.read(settingsRepositoryProvider).saveShop(result));
   }
 
+  Future<void> _setAutoPrint(bool enabled) => _save(() async {
+    await ref.read(printerRepositoryProvider).setAutoPrint(enabled);
+    ref.invalidate(printerAutoPrintProvider);
+  });
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
@@ -128,95 +136,188 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final activity = ref.watch(cartActivityProvider);
     final admin = session?.isAdmin == true;
     final autoPrint = admin ? ref.watch(printerAutoPrintProvider) : null;
+    final printerStatus = ref.watch(printerConnectedProvider);
+    final printerLabel = printerStatus.isLoading
+        ? 'Checking connection…'
+        : printerStatus.asData?.value == true
+        ? 'Connected'
+        : 'Not connected';
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: posPagePadding(context),
       children: [
-        Text('Settings', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 12),
-        if (session != null)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.account_circle_outlined),
-              title: Text(session.user.name),
-              subtitle: Text(admin ? 'Administrator' : 'Cashier'),
+        _group('Shop', [
+          shop.when(
+            loading: PosSkeleton.new,
+            error: (_, _) => PosState(
+              'Could not load shop info.',
+              Icons.error_outline,
+              onRetry: () => ref.invalidate(shopInfoProvider),
+            ),
+            data: (info) => SettingsRow(
+              title: 'Shop info',
+              icon: Icons.storefront_outlined,
+              trailing: admin
+                  ? IconButton(
+                      onPressed: _saving ? null : () => _editShop(info),
+                      icon: const Icon(
+                        Icons.edit_outlined,
+                        color: PosStyle.blue,
+                      ),
+                      iconSize: PosStyle.roomy,
+                      tooltip: 'Edit shop info',
+                      alignment: Alignment.centerRight,
+                      padding: EdgeInsets.zero,
+                    )
+                  : null,
+              details: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (label, value) in [
+                    ('Name', info.name),
+                    ('Address', info.address),
+                    ('Receipt footer', info.footer),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(top: PosStyle.small),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label, style: PosStyle.rowTitle),
+                          Text(
+                            value.isEmpty ? '—' : value,
+                            style: PosStyle.subtitle,
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-        const SizedBox(height: 8),
-        shop.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, _) => ListTile(
-            title: const Text('Could not load shop info'),
-            trailing: IconButton(
-              onPressed: () => ref.invalidate(shopInfoProvider),
-              icon: const Icon(Icons.refresh_outlined),
-              tooltip: 'Retry',
-            ),
-          ),
-          data: (info) => ListTile(
-            leading: const Icon(Icons.storefront_outlined),
-            title: const Text('Shop info'),
-            subtitle: Text(
-              [
-                info.name,
-                if (info.address.isNotEmpty) info.address,
-                if (info.footer.isNotEmpty) info.footer,
-              ].join('\n'),
-            ),
-            trailing: admin
-                ? IconButton(
-                    onPressed: _saving ? null : () => _editShop(info),
-                    icon: const Icon(Icons.edit_outlined),
-                    tooltip: 'Edit shop info',
-                  )
-                : null,
-          ),
-        ),
-        _link(context, 'Printer', Icons.print_outlined, '/settings/printer'),
-        if (admin) ...[
-          if (autoPrint?.asData case final value?)
-            SwitchListTile(
-              secondary: const Icon(Icons.receipt_long_outlined),
-              title: const Text('Auto-print receipt'),
-              value: value.value,
-              onChanged: _saving
-                  ? null
-                  : (enabled) => _save(() async {
-                      await ref
-                          .read(printerRepositoryProvider)
-                          .setAutoPrint(enabled);
-                      ref.invalidate(printerAutoPrintProvider);
-                    }),
-            ),
+        ]),
+        _group('Devices', [
           _link(
             context,
-            'Backup and restore',
-            Icons.backup_outlined,
-            '/settings/backup',
-            enabled: !activity.paying,
+            'Printer',
+            Icons.print_outlined,
+            '/settings/printer',
+            subtitle: printerLabel,
           ),
-          _link(context, 'Users', Icons.group_outlined, '/settings/users'),
-        ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _saving || activity.paying ? null : _changeUser,
-          icon: const Icon(Icons.switch_account_outlined),
-          label: const Text('Change user'),
+          if (autoPrint?.asData case final value?)
+            SettingsRow(
+              icon: Icons.receipt_long_outlined,
+              title: 'Auto-print receipt',
+              subtitle: value.value ? 'On' : 'Off',
+              onTap: _saving ? null : () => _setAutoPrint(!value.value),
+              trailing: MergeSemantics(
+                child: Semantics(
+                  label: 'Auto-print receipt',
+                  child: Switch(
+                    activeThumbColor: PosStyle.blue,
+                    value: value.value,
+                    onChanged: _saving ? null : _setAutoPrint,
+                  ),
+                ),
+              ),
+            ),
+          if (autoPrint?.isLoading == true) const LinearProgressIndicator(),
+          if (autoPrint?.hasError == true)
+            PosState(
+              'Could not load auto-print settings.',
+              Icons.error_outline,
+              onRetry: () => ref.invalidate(printerAutoPrintProvider),
+            ),
+        ]),
+        if (admin)
+          _group('Data', [
+            _link(
+              context,
+              'Backup and restore',
+              Icons.backup_outlined,
+              '/settings/backup',
+              subtitle: 'Manage saved data',
+              enabled: !activity.paying,
+            ),
+          ]),
+        _group('Account', [
+          if (session != null)
+            SettingsRow(
+              icon: Icons.account_circle_outlined,
+              title: session.user.name,
+              subtitle: admin ? 'Administrator' : 'Cashier',
+            ),
+          if (admin)
+            _link(
+              context,
+              'Users',
+              Icons.group_outlined,
+              '/settings/users',
+              subtitle: 'Manage cashier accounts',
+            ),
+        ], bottomSpacing: 0),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: PosStyle.inset),
+          child: OutlinedButton.icon(
+            onPressed: _saving || activity.paying ? null : _changeUser,
+            icon: const Icon(Icons.switch_account_outlined),
+            label: const Text('Change user'),
+          ),
         ),
       ],
     );
   }
 
+  Widget _group(
+    String name,
+    List<Widget> rows, {
+    double bottomSpacing = PosStyle.roomy,
+  }) => Padding(
+    padding: EdgeInsets.only(bottom: bottomSpacing),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          name.toUpperCase(),
+          style: PosStyle.chipText.copyWith(color: PosStyle.chipInk),
+        ),
+        const SizedBox(height: PosStyle.small),
+        PosSurface(
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, row) in rows.indexed) ...[
+                if (index > 0)
+                  const Divider(
+                    height: 1,
+                    indent: SettingsRow.titleInset,
+                    endIndent: PosStyle.inset,
+                    color: PosStyle.border,
+                  ),
+                row,
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
   Widget _link(
     BuildContext context,
     String label,
     IconData icon,
     String route, {
+    required String subtitle,
     bool enabled = true,
-  }) => ListTile(
-    enabled: enabled,
-    leading: Icon(icon),
-    title: Text(label),
-    trailing: const Icon(Icons.chevron_right),
+  }) => SettingsRow(
+    icon: icon,
+    title: label,
+    subtitle: subtitle,
+    trailing: const Icon(
+      Icons.chevron_right,
+      size: PosStyle.roomy,
+      color: PosStyle.blue,
+    ),
     onTap: enabled ? () => context.push(route) : null,
   );
 }

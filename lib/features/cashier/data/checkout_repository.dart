@@ -17,8 +17,9 @@ final checkoutRepositoryProvider = Provider<CheckoutRepository>((ref) {
     ref.watch(databaseProvider),
     () => ref.read(sessionProvider),
     () {
-      ref.invalidate(inventoryProductsProvider);
+      ref.invalidate(inventoryProductsProvider, asReload: true);
       ref.invalidate(salesReportProvider);
+      ref.invalidate(rangeSalesProvider);
     },
   );
 });
@@ -56,7 +57,7 @@ class CheckoutRepository {
       }
 
       final ids = <int>{};
-      final validated = <({int id, int stock, ReceiptLine item})>[];
+      final validated = <({int id, ReceiptLine item})>[];
       var subtotal = 0;
       for (final line in lines) {
         if (line.quantity < 1 || !ids.add(line.id)) {
@@ -64,7 +65,7 @@ class CheckoutRepository {
         }
         final product = await _db
             .customSelect(
-              'SELECT name, price, stock FROM products WHERE id = ? AND barcode = ?',
+              'SELECT name, price, stock FROM products WHERE id = ? AND barcode = ? AND archived = 0',
               variables: [Variable(line.id), Variable(line.barcode)],
             )
             .getSingleOrNull();
@@ -85,7 +86,6 @@ class CheckoutRepository {
         subtotal += price * line.quantity;
         validated.add((
           id: line.id,
-          stock: stock,
           item: (name: name, price: price, quantity: line.quantity),
         ));
       }
@@ -116,7 +116,7 @@ class CheckoutRepository {
           Variable(cash - total),
         ],
       );
-      final stocks = StockRepository(_db);
+      final stocks = StockRepository(_db, _session);
       for (final line in validated) {
         final item = line.item;
         await _db.customStatement(
@@ -124,14 +124,7 @@ class CheckoutRepository {
           'VALUES (?, ?, ?, ?, ?)',
           [id, line.id, item.name, item.quantity, item.price],
         );
-        await stocks.changeStock(
-          line.id,
-          item.name,
-          line.stock,
-          line.stock - item.quantity,
-          session.user.id,
-          'Sale #$id',
-        );
+        await stocks.deductSaleItem(id, line.id);
       }
       _checkSession(session);
       return Receipt(

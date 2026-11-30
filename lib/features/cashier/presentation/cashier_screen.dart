@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/domain/product.dart';
@@ -24,6 +25,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
   final _cart = <int, ({Product product, int quantity})>{};
   String _search = '';
   String _discount = '';
+  bool _percentageDiscount = false;
   String _cash = '';
   bool _paying = false;
   Receipt? _receipt;
@@ -71,7 +73,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     final shopName =
         ref.read(shopNameProvider).asData?.value ?? defaultShopName;
-    Navigator.of(context).push<void>(
+    Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute(
         builder: (_) => _CashierScanner(
           shopName: shopName,
@@ -120,10 +122,14 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       setState(() {
         _cart.clear();
         _search = _discount = _cash = '';
+        _percentageDiscount = false;
         _receipt = receipt;
       });
     } on CheckoutException catch (error) {
-      if (mounted) _message(error.message);
+      if (mounted) {
+        ref.invalidate(inventoryProductsProvider);
+        _message(error.message);
+      }
     } catch (_) {
       if (mounted) _message('Could not save the sale. Please try again.');
     } finally {
@@ -162,7 +168,16 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
           sum + BigInt.from(line.product.price) * BigInt.from(line.quantity),
     );
     final cents = subtotal.isValidInt ? subtotal.toInt() : null;
-    final discount = _amount(_discount);
+    final enteredDiscount = _amount(_discount);
+    final validPercentage = enteredDiscount != null && enteredDiscount <= 10000;
+    final discount = _percentageDiscount
+        ? validPercentage && cents != null
+              ? ((subtotal * BigInt.from(enteredDiscount) +
+                            BigInt.from(5000)) ~/
+                        BigInt.from(10000))
+                    .toInt()
+              : null
+        : enteredDiscount;
     final cash = _amount(_cash);
     final total = cents != null && discount != null && discount <= cents
         ? cents - discount
@@ -175,174 +190,246 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
         cash >= total;
     final theme = Theme.of(context);
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return Column(
       children: [
-        Text('Cashier', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                initialValue: _search,
-                enabled: !_paying,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search_outlined),
-                  labelText: 'Search name or barcode',
-                ),
-                onChanged: (value) => setState(() => _search = value),
+        Expanded(
+          child: ListView(
+            padding: posPagePadding(context),
+            children: [
+              Text('Cashier', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: PosStyle.gap),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      initialValue: _search,
+                      enabled: !_paying,
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search_outlined),
+                        labelText: 'Search name or barcode',
+                      ),
+                      onChanged: (value) => setState(() => _search = value),
+                    ),
+                  ),
+                  const SizedBox(width: PosStyle.small),
+                  IconButton.filledTonal(
+                    tooltip: 'Scan barcode',
+                    onPressed: _paying || !products.hasValue ? null : _scan,
+                    icon: const Icon(Icons.qr_code_scanner_outlined),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filledTonal(
-              tooltip: 'Scan barcode',
-              onPressed: _paying || !products.hasValue ? null : _scan,
-              icon: const Icon(Icons.qr_code_scanner_outlined),
-            ),
-          ],
-        ),
-        products.when(
-          data: (_) => matches.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    query.isEmpty
-                        ? 'No products available.'
-                        : 'No matching products.',
-                  ),
-                )
-              : ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    primary: false,
-                    itemCount: matches.length,
-                    itemBuilder: (context, index) {
-                      final product = matches[index];
-                      final remaining =
-                          product.stock - (_cart[product.id]?.quantity ?? 0);
-                      return ListTile(
-                        title: Text(product.name),
-                        subtitle: Text(
-                          '${product.barcode} | ${pesos(product.price)} | ${product.stock} in stock',
+              products.when(
+                data: (_) => matches.isEmpty
+                    ? PosState(
+                        query.isEmpty
+                            ? 'No products available.'
+                            : 'No matching products.',
+                        Icons.inventory_2_outlined,
+                      )
+                    : ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          primary: false,
+                          itemCount: matches.length,
+                          itemBuilder: (context, index) {
+                            final product = matches[index];
+                            final remaining =
+                                product.stock -
+                                (_cart[product.id]?.quantity ?? 0);
+                            return ListTile(
+                              title: Text(
+                                product.name,
+                                style: PosStyle.cardTitle,
+                              ),
+                              subtitle: Text(
+                                '${product.barcode.isEmpty ? 'No barcode' : product.barcode} · ${pesos(product.price)} · ${product.stock} in stock',
+                              ),
+                              trailing: IconButton(
+                                constraints: const BoxConstraints.tightFor(
+                                  width: PosStyle.target,
+                                  height: PosStyle.target,
+                                ),
+                                tooltip: 'Add ${product.name}',
+                                icon: const Icon(Icons.add_circle_outline),
+                                onPressed: _paying || remaining <= 0
+                                    ? null
+                                    : () {
+                                        final result = _add(product);
+                                        if (!result.added) {
+                                          _message(result.message);
+                                        }
+                                      },
+                              ),
+                            );
+                          },
                         ),
-                        trailing: IconButton(
-                          tooltip: 'Add ${product.name}',
-                          icon: const Icon(Icons.add_circle_outline),
-                          onPressed: _paying || remaining <= 0
-                              ? null
-                              : () {
-                                  final result = _add(product);
-                                  if (!result.added) _message(result.message);
-                                },
+                      ),
+                loading: PosSkeleton.new,
+                error: (_, _) => PosState(
+                  'Could not load products.',
+                  Icons.error_outline,
+                  onRetry: () => ref.invalidate(inventoryProductsProvider),
+                ),
+              ),
+              const Divider(height: PosStyle.sectionGap),
+              Text('Cart', style: theme.textTheme.titleLarge),
+              if (_cart.isEmpty)
+                const Text('Scan or add a product to start a sale.'),
+              for (final entry in _cart.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: PosStyle.small),
+                  child: PosSurface(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          entry.value.product.name,
+                          style: PosStyle.cardTitle,
                         ),
-                      );
-                    },
+                        Text(
+                          '${entry.value.quantity} x ${pesos(entry.value.product.price)}',
+                        ),
+                        Wrap(
+                          children: [
+                            IconButton(
+                              tooltip: 'Decrease quantity',
+                              onPressed: _paying || entry.value.quantity <= 1
+                                  ? null
+                                  : () {
+                                      setState(
+                                        () => _cart[entry.key] = (
+                                          product: entry.value.product,
+                                          quantity: entry.value.quantity - 1,
+                                        ),
+                                      );
+                                    },
+                              icon: const Icon(Icons.remove_circle_outline),
+                            ),
+                            IconButton(
+                              tooltip: 'Increase quantity',
+                              onPressed:
+                                  _paying ||
+                                      entry.value.quantity >=
+                                          (byId[entry.key]?.stock ?? 0)
+                                  ? null
+                                  : () {
+                                      final result = _add(byId[entry.key]!);
+                                      if (!result.added) {
+                                        _message(result.message);
+                                      }
+                                    },
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove item',
+                              onPressed: _paying
+                                  ? null
+                                  : () => _remove(entry.key),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-          loading: () => const LinearProgressIndicator(),
-          error: (_, _) => TextButton.icon(
-            onPressed: () => ref.invalidate(inventoryProductsProvider),
-            icon: const Icon(Icons.refresh_outlined),
-            label: const Text('Could not load products. Retry'),
+              const Divider(height: PosStyle.sectionGap),
+              Text(
+                cents == null
+                    ? 'Subtotal exceeds the limit.'
+                    : 'Subtotal  ${pesos(cents)}',
+              ),
+              const SizedBox(height: PosStyle.gap),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Fixed peso')),
+                    ButtonSegment(value: true, label: Text('Percentage')),
+                  ],
+                  selected: {_percentageDiscount},
+                  onSelectionChanged: _paying
+                      ? null
+                      : (selection) => setState(() {
+                          _percentageDiscount = selection.single;
+                          _discount = '';
+                        }),
+                ),
+              ),
+              const SizedBox(height: PosStyle.gap),
+              _moneyField(
+                _percentageDiscount ? 'Discount (%)' : 'Discount (P)',
+                _discount,
+                (value) => _discount = value,
+                error: _percentageDiscount
+                    ? validPercentage
+                          ? null
+                          : 'Enter 0 to 100% with up to two decimal places.'
+                    : discount == null
+                    ? 'Enter a valid peso amount.'
+                    : cents != null && discount > cents
+                    ? 'Discount exceeds subtotal.'
+                    : null,
+              ),
+              if (_percentageDiscount && discount != null && discount > 0)
+                Text('Discount amount  ${pesos(discount)}'),
+              const SizedBox(height: PosStyle.gap),
+              _moneyField(
+                'Cash received (P)',
+                _cash,
+                (value) => _cash = value,
+                error: cash == null ? 'Enter a valid peso amount.' : null,
+              ),
+              const SizedBox(height: PosStyle.gap),
+              Text(
+                'Change / Sukli  ${total == null || cash == null || cash < total ? "--" : pesos(cash - total)}',
+              ),
+              if (_cash.isNotEmpty &&
+                  cash != null &&
+                  total != null &&
+                  cash < total)
+                Text(
+                  'Cash received is below the total.',
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+            ],
           ),
         ),
-        const Divider(height: 32),
-        Text('Cart', style: theme.textTheme.titleLarge),
-        if (_cart.isEmpty) const Text('Scan or add a product to start a sale.'),
-        for (final entry in _cart.entries)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(entry.value.product.name),
-            subtitle: Text(
-              '${entry.value.quantity} x ${pesos(entry.value.product.price)}',
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            PosStyle.inset,
+            PosStyle.small,
+            PosStyle.inset,
+            PosStyle.small,
+          ),
+          child: PosSurface(
+            child: Row(
               children: [
-                IconButton(
-                  tooltip: 'Decrease quantity',
-                  onPressed: _paying || entry.value.quantity <= 1
-                      ? null
-                      : () {
-                          setState(
-                            () => _cart[entry.key] = (
-                              product: entry.value.product,
-                              quantity: entry.value.quantity - 1,
-                            ),
-                          );
-                        },
-                  icon: const Icon(Icons.remove_circle_outline),
+                Expanded(
+                  child: Text(
+                    'Total  ${total == null ? "--" : pesos(total)}',
+                    style: theme.textTheme.titleLarge,
+                  ),
                 ),
-                IconButton(
-                  tooltip: 'Increase quantity',
-                  onPressed:
-                      _paying ||
-                          entry.value.quantity >= (byId[entry.key]?.stock ?? 0)
-                      ? null
-                      : () {
-                          final result = _add(byId[entry.key]!);
-                          if (!result.added) _message(result.message);
-                        },
-                  icon: const Icon(Icons.add_circle_outline),
-                ),
-                IconButton(
-                  tooltip: 'Remove item',
-                  onPressed: _paying ? null : () => _remove(entry.key),
-                  icon: const Icon(Icons.delete_outline),
+                const SizedBox(width: PosStyle.gap),
+                Flexible(
+                  child: FilledButton.icon(
+                    onPressed: canPay && discount != null
+                        ? () => _checkout(
+                            discount,
+                            cash,
+                            discount > 0 && session?.isAdmin != true,
+                          )
+                        : null,
+                    icon: const Icon(Icons.payments_outlined),
+                    label: Text(_paying ? 'Processing…' : 'Pay'),
+                  ),
                 ),
               ],
             ),
           ),
-        const Divider(height: 32),
-        Text(
-          cents == null
-              ? 'Subtotal exceeds the limit.'
-              : 'Subtotal  ${pesos(cents)}',
-        ),
-        const SizedBox(height: 12),
-        _moneyField(
-          'Discount (P)',
-          _discount,
-          (value) => _discount = value,
-          error: discount == null
-              ? 'Enter a valid peso amount.'
-              : cents != null && discount > cents
-              ? 'Discount exceeds subtotal.'
-              : null,
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Total  ${total == null ? "--" : pesos(total)}',
-          style: theme.textTheme.titleLarge,
-        ),
-        const SizedBox(height: 12),
-        _moneyField(
-          'Cash received (P)',
-          _cash,
-          (value) => _cash = value,
-          error: cash == null ? 'Enter a valid peso amount.' : null,
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Change / Sukli  ${total == null || cash == null || cash < total ? "--" : pesos(cash - total)}',
-        ),
-        if (_cash.isNotEmpty && cash != null && total != null && cash < total)
-          Text(
-            'Cash received is below the total.',
-            style: TextStyle(color: theme.colorScheme.error),
-          ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: canPay && discount != null
-              ? () => _checkout(
-                  discount,
-                  cash,
-                  discount > 0 && session?.isAdmin != true,
-                )
-              : null,
-          icon: const Icon(Icons.payments_outlined),
-          label: Text(_paying ? 'Processing payment...' : 'Complete payment'),
         ),
       ],
     );
@@ -355,6 +442,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     String? error,
   }) {
     return TextFormField(
+      key: ValueKey(label),
       initialValue: value,
       enabled: !_paying,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -429,7 +517,7 @@ class _CashierScannerState extends State<_CashierScanner> {
                 onDetect: _detect,
                 errorBuilder: (_, _) => const Center(
                   child: Padding(
-                    padding: EdgeInsets.all(16),
+                    padding: EdgeInsets.all(PosStyle.inset),
                     child: Text(
                       'Camera unavailable. Go back to search by barcode.',
                     ),
@@ -438,11 +526,11 @@ class _CashierScannerState extends State<_CashierScanner> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(PosStyle.inset),
               child: Text(_status, textAlign: TextAlign.center),
             ),
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.only(bottom: PosStyle.gap),
               child: FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Done scanning'),

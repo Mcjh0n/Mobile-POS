@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/auth/pin_hash.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
+import 'package:pos_mobile/core/db/stock_repository.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/cashier/data/checkout_repository.dart';
 import 'package:pos_mobile/features/cashier/domain/receipt.dart';
@@ -27,14 +28,30 @@ void main() {
       );
     }
 
+    const cashier = Session(
+      user: LoginUser(2, 'Cashier'),
+      role: UserRole.cashier,
+      mustChangePin: false,
+    );
+    final stock = StockRepository(db, () => cashier);
+    await expectLater(
+      stock.adjust(
+        productId: 1,
+        name: 'Filter',
+        previous: 3,
+        stock: 9,
+        reason: 'Adjustment',
+      ),
+      throwsA(isA<StockException>()),
+    );
+    await expectLater(
+      stock.deductSaleItem(1, 1),
+      throwsA(isA<StockException>()),
+    );
     var notifications = 0;
     final repository = CheckoutRepository(
       db,
-      () => const Session(
-        user: LoginUser(2, 'Cashier'),
-        role: UserRole.cashier,
-        mustChangePin: false,
-      ),
+      () => cashier,
       () => notifications++,
     );
     const cart = <CartLine>[
@@ -85,6 +102,10 @@ void main() {
     expect(notifications, 1);
     expect(receipt.total, 4300);
     expect(receipt.change, 700);
+    await expectLater(
+      stock.deductSaleItem(receipt.id, 1),
+      throwsA(isA<StockException>()),
+    );
     final sale = await db
         .customSelect(
           'SELECT user_id, total, discount, cash_received, change FROM sales',

@@ -39,6 +39,7 @@ typedef SaleTransaction = ({
   int total,
   int discount,
   int cash,
+  int quantity,
   SaleReversal? reversal,
 });
 

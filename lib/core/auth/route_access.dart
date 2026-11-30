@@ -10,7 +10,11 @@ String? sessionRedirect(Session? session, String path) {
       path != '/settings/printer') {
     return '/settings';
   }
-  if (!session.isAdmin && path.startsWith('/inventory/')) return '/inventory';
+  if (!session.isAdmin &&
+      path.startsWith('/inventory/') &&
+      !RegExp(r'^/inventory/product/[0-9]+$').hasMatch(path)) {
+    return '/inventory';
+  }
   if (path == '/login' || path == '/change-pin') return '/cashier';
   return null;
 }

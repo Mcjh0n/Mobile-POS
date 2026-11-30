@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../data/printer_repository.dart';
 
@@ -99,34 +100,43 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
       appBar: AppBar(title: Text(shopName)),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(PosStyle.inset),
           children: [
             Text(
               'Bluetooth printer',
               style: Theme.of(context).textTheme.headlineSmall,
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                connected
-                    ? Icons.bluetooth_connected
-                    : Icons.bluetooth_outlined,
+            PosSurface(
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  connected
+                      ? Icons.bluetooth_connected
+                      : Icons.bluetooth_outlined,
+                ),
+                title: connected
+                    ? const Align(
+                        alignment: Alignment.centerLeft,
+                        child: PosChip(
+                          'Connected',
+                          icon: Icons.check_circle_outline,
+                          tone: PosTone.success,
+                        ),
+                      )
+                    : Text(
+                        !supported
+                            ? 'Available on Android'
+                            : status.isLoading
+                            ? 'Checking connection...'
+                            : 'Not connected',
+                      ),
+                subtitle: const Text('58 mm ESC/POS'),
               ),
-              title: Text(
-                !supported
-                    ? 'Available on Android'
-                    : status.isLoading
-                    ? 'Checking connection...'
-                    : connected
-                    ? 'Connected'
-                    : 'Not connected',
-              ),
-              subtitle: const Text('58 mm ESC/POS'),
             ),
             if (_working) const LinearProgressIndicator(),
             if (_message case final message?)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: PosStyle.gap),
                 child: Text(message),
               ),
             if (supported) ...[
@@ -154,9 +164,9 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                 label: const Text('Find paired printers'),
               ),
               if (_loadedDevices && _devices.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('No paired printers found.'),
+                const PosState(
+                  'No paired printers found.',
+                  Icons.bluetooth_disabled_outlined,
                 ),
               for (final device in _devices)
                 ListTile(

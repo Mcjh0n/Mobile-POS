@@ -3,13 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
 
+enum _InventorySort {
+  name('A-Z'),
+  stock('Lowest stock first'),
+  price('Highest price');
+
+  const _InventorySort(this.label);
+  final String label;
+}
+
 class InventoryScreen extends ConsumerStatefulWidget {
   const InventoryScreen({super.key});
-
   @override
   ConsumerState<InventoryScreen> createState() => _InventoryScreenState();
 }
@@ -18,30 +27,43 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   String _search = '';
   bool _lowOnly = false;
   bool _deleting = false;
+  _InventorySort _sort = _InventorySort.name;
 
-  Future<void> _delete(Product product) async {
+  Future<void> _remove(Product product) async {
     if (_deleting) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete product?'),
-        content: Text('Delete "${product.name}" from inventory?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
     setState(() => _deleting = true);
     try {
-      await ref.read(inventoryRepositoryProvider).delete(product.id!);
+      final repository = ref.read(inventoryRepositoryProvider);
+      final archive = await repository.hasSales(product.id!);
+      if (!mounted) return;
+      final verb = archive ? 'Archive' : 'Delete';
+      final confirmed = await showPosDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text('$verb ${product.name}?'),
+          content: const Text(
+            'Past sales that include this product are kept in reports.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(backgroundColor: PosStyle.error),
+              child: Text(verb),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      if (archive) {
+        await repository.archive(product.id!);
+      } else {
+        await repository.delete(product.id!);
+      }
     } catch (error) {
       if (mounted) showInventoryError(context, error);
     } finally {
@@ -53,19 +75,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   Widget build(BuildContext context) {
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final products = ref.watch(inventoryProductsProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(
+            PosStyle.inset,
+            PosStyle.inset,
+            PosStyle.inset,
+            PosStyle.gap,
+          ),
+          sliver: SliverList.list(
             children: [
-              Text(
-                'Inventory',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 12),
+              const Text('Inventory', style: PosStyle.section),
+              const SizedBox(height: PosStyle.gap),
               TextField(
                 decoration: const InputDecoration(
                   labelText: 'Search name or barcode',
@@ -74,39 +96,60 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 onChanged: (value) =>
                     setState(() => _search = value.trim().toLowerCase()),
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Low stock only'),
-                value: _lowOnly,
-                onChanged: (value) => setState(() => _lowOnly = value),
+              const SizedBox(height: PosStyle.gap),
+              Wrap(
+                spacing: PosStyle.small,
+                runSpacing: PosStyle.small,
+                children: [
+                  PosFilter(
+                    'All',
+                    selected: !_lowOnly,
+                    onTap: () => setState(() => _lowOnly = false),
+                  ),
+                  PosFilter(
+                    'Low stock',
+                    selected: _lowOnly,
+                    onTap: () => setState(() => _lowOnly = true),
+                  ),
+                ],
               ),
-              if (admin)
+              if (admin) ...[
+                const SizedBox(height: PosStyle.gap),
                 Wrap(
-                  spacing: 12,
+                  spacing: PosStyle.small,
+                  runSpacing: PosStyle.small,
                   children: [
                     FilledButton.icon(
+                      onPressed: () => context.push('/inventory/add'),
                       icon: const Icon(Icons.add),
                       label: const Text('Add product'),
-                      onPressed: () => context.push('/inventory/add'),
                     ),
                     OutlinedButton.icon(
+                      onPressed: () => context.push('/inventory/import'),
                       icon: const Icon(Icons.upload_file_outlined),
                       label: const Text('Import Excel'),
-                      onPressed: () => context.push('/inventory/import'),
                     ),
                   ],
                 ),
+              ],
             ],
           ),
         ),
-        Expanded(
-          child: products.when(
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            PosStyle.inset,
+            0,
+            PosStyle.inset,
+            posPagePadding(context).bottom,
+          ),
+          sliver: products.when(
             skipLoadingOnRefresh: false,
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => Center(
-              child: OutlinedButton(
-                onPressed: () => ref.invalidate(inventoryProductsProvider),
-                child: const Text('Could not load inventory. Retry'),
+            loading: () => const SliverToBoxAdapter(child: PosSkeleton()),
+            error: (_, _) => SliverToBoxAdapter(
+              child: PosState(
+                'Could not load inventory.',
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(inventoryProductsProvider),
               ),
             ),
             data: (items) {
@@ -118,46 +161,68 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                             item.barcode.toLowerCase().contains(_search)),
                   )
                   .toList();
-              if (filtered.isEmpty) {
-                return Center(
-                  child: Text(
-                    items.isEmpty ? 'No products yet' : 'No matching products',
-                  ),
-                );
-              }
-              return ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                itemCount: filtered.length,
+              filtered.sort((a, b) {
+                final order = switch (_sort) {
+                  _InventorySort.name => 0,
+                  _InventorySort.stock => a.stock.compareTo(b.stock),
+                  _InventorySort.price => b.price.compareTo(a.price),
+                };
+                return order == 0
+                    ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
+                    : order;
+              });
+              return SliverList.builder(
+                itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
                 itemBuilder: (context, index) {
-                  final item = filtered[index];
-                  return Card(
-                    child: ListTile(
-                      title: Text(item.name),
-                      subtitle: Text(
-                        '${item.category} • ${item.barcode}\n'
-                        '${pesos(item.price)} • Stock: ${item.stock}${item.isLow ? ' • LOW' : ''}'
-                        '${admin && item.cost != null ? '\nCost: ${pesos(item.cost!)}' : ''}',
-                      ),
-                      trailing: admin
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Edit product',
-                                  icon: const Icon(Icons.edit_outlined),
-                                  onPressed: () => context.push(
-                                    '/inventory/edit/${item.id}',
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Delete product',
-                                  icon: const Icon(Icons.delete_outline),
-                                  onPressed: _deleting
-                                      ? null
-                                      : () => _delete(item),
-                                ),
-                              ],
-                            )
+                  if (index == 0) {
+                    return Row(
+                      children: [
+                        Expanded(child: Text('${filtered.length} products')),
+                        PopupMenuButton<_InventorySort>(
+                          tooltip: 'Sort products',
+                          onSelected: (sort) => setState(() => _sort = sort),
+                          itemBuilder: (_) => [
+                            for (final sort in _InventorySort.values)
+                              PopupMenuItem(
+                                value: sort,
+                                child: Text(sort.label),
+                              ),
+                          ],
+                          child: Padding(
+                            padding: PosStyle.page,
+                            child: Text(_sort.label),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  if (filtered.isEmpty) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PosState(
+                          items.isEmpty ? 'No products yet' : 'No results',
+                          Icons.inventory_2_outlined,
+                        ),
+                        if (items.isEmpty && admin)
+                          FilledButton(
+                            onPressed: () => context.push('/inventory/add'),
+                            child: const Text('Add product'),
+                          ),
+                      ],
+                    );
+                  }
+                  final item = filtered[index - 1];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: PosStyle.gap),
+                    child: ProductSummary(
+                      product: item,
+                      admin: admin,
+                      onEdit: admin
+                          ? () => context.push('/inventory/edit/${item.id}')
+                          : null,
+                      onRemove: admin && !_deleting
+                          ? () => _remove(item)
                           : null,
                     ),
                   );
@@ -167,6 +232,146 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class ProductSummary extends StatelessWidget {
+  const ProductSummary({
+    super.key,
+    required this.product,
+    required this.admin,
+    this.onEdit,
+    this.onRemove,
+  });
+  final Product product;
+  final bool admin;
+  final VoidCallback? onEdit;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) => PosSurface(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(product.name, style: PosStyle.cardTitle)),
+            if (onEdit != null)
+              IconButton(
+                tooltip: 'Edit product',
+                onPressed: onEdit,
+                constraints: const BoxConstraints.tightFor(
+                  width: PosStyle.target,
+                  height: PosStyle.target,
+                ),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            if (onEdit != null)
+              IconButton(
+                tooltip: 'Delete or archive product',
+                onPressed: onRemove,
+                constraints: const BoxConstraints.tightFor(
+                  width: PosStyle.target,
+                  height: PosStyle.target,
+                ),
+                icon: const Icon(Icons.delete_outline, color: PosStyle.error),
+              ),
+          ],
+        ),
+        Text(
+          '${product.category} · ${product.barcode.isEmpty ? 'No barcode' : product.barcode}',
+          style: PosStyle.subtitle,
+        ),
+        const SizedBox(height: PosStyle.small),
+        Wrap(
+          spacing: PosStyle.small,
+          runSpacing: PosStyle.small,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Stack(
+              children: [
+                Opacity(
+                  opacity: 0,
+                  child: ExcludeSemantics(
+                    child: PosChip(
+                      '${product.stock} in stock · LOW',
+                      icon: Icons.warning_amber_outlined,
+                      uppercase: false,
+                    ),
+                  ),
+                ),
+                PosChip(
+                  '${product.stock} in stock${product.isLow ? ' · LOW' : ''}',
+                  icon: product.isLow
+                      ? Icons.warning_amber_outlined
+                      : Icons.check_circle_outline,
+                  tone: product.isLow ? PosTone.low : PosTone.success,
+                  uppercase: false,
+                ),
+              ],
+            ),
+            PosChip('Min ${product.lowStockLevel}', uppercase: false),
+            Text(pesos(product.price), style: PosStyle.section),
+          ],
+        ),
+        if (admin && product.cost != null) ...[
+          const SizedBox(height: PosStyle.small),
+          Text('Cost ${pesos(product.cost!)}', style: PosStyle.subtitle),
+        ],
+      ],
+    ),
+  );
+}
+
+class ProductDetails extends ConsumerWidget {
+  const ProductDetails({super.key, required this.id});
+  final int id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final admin = ref.watch(sessionProvider)?.isAdmin == true;
+    final products = ref.watch(inventoryProductsProvider);
+    return InventoryActionPage(
+      child: ListView(
+        padding: posPagePadding(context),
+        children: [
+          ...products.when(
+            loading: () => [const PosSkeleton()],
+            error: (_, _) => [
+              PosState(
+                'Could not load product.',
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(inventoryProductsProvider),
+              ),
+            ],
+            data: (items) {
+              final product = items.where((item) => item.id == id).firstOrNull;
+              if (product == null) {
+                return [
+                  const PosState(
+                    'Product unavailable.',
+                    Icons.inventory_2_outlined,
+                  ),
+                ];
+              }
+              return [
+                ProductSummary(product: product, admin: admin),
+                if (admin)
+                  Padding(
+                    padding: const EdgeInsets.only(top: PosStyle.gap),
+                    child: FilledButton.icon(
+                      onPressed: () =>
+                          context.push('/inventory/edit/$id?restock=true'),
+                      icon: const Icon(Icons.add_box_outlined),
+                      label: const Text('Restock'),
+                    ),
+                  ),
+              ];
+            },
+          ),
+        ],
+      ),
     );
   }
 }

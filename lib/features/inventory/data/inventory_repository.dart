@@ -6,6 +6,7 @@ import '../../../core/db/stock_repository.dart';
 import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
+import '../../sales/data/sales_repository.dart';
 import '../domain/product.dart';
 
 final Provider<InventoryRepository> inventoryRepositoryProvider =
@@ -13,7 +14,12 @@ final Provider<InventoryRepository> inventoryRepositoryProvider =
       return InventoryRepository(
         ref.watch(databaseProvider),
         () => ref.read(sessionProvider),
-        () => ref.invalidate(inventoryProductsProvider),
+        () {
+          // Refresh a dependent provider without creating a reverse dependency.
+          if (!ref.mounted) return;
+          ref.container.invalidate(inventoryProductsProvider, asReload: true);
+          ref.container.invalidate(rangeSalesProvider);
+        },
       );
     });
 
@@ -47,6 +53,7 @@ class InventoryRepository {
         .customSelect(
           'SELECT id, name, barcode, category, price, stock, low_stock_level'
           '${session.isAdmin ? ', cost' : ''} FROM products '
+          'WHERE archived = 0 '
           'ORDER BY name COLLATE NOCASE, id',
         )
         .get();
@@ -70,35 +77,65 @@ class InventoryRepository {
   }
 
   Future<void> save(Product product, {int? id, required String reason}) =>
-      _write((user) => _save(product, id, user, reason));
+      _write(() => _save(product, id, reason));
 
-  Future<void> importProducts(List<Product> products) => _write((user) async {
+  Future<void> importProducts(List<Product> products) => _write(() async {
     for (final product in products) {
       final existing = await _byBarcode(product.barcode);
-      await _save(product, existing?.read<int>('id'), user, 'Excel import');
+      if (existing?.read<int>('archived') == 1) {
+        throw InventoryException(
+          'Barcode ${product.barcode} belongs to archived product ${existing!.read<String>('name')}.',
+        );
+      }
+      await _save(product, existing?.read<int>('id'), 'Excel import');
     }
   });
 
-  Future<void> delete(int id) => _write((user) async {
+  Future<void> delete(int id) => _write(() async {
+    if (await hasSales(id)) {
+      throw const InventoryException(
+        'Archive this product to keep its sales history.',
+      );
+    }
     final row = await _existing(id);
-    await StockRepository(_db).changeStock(
-      id,
-      row.read<String>('name'),
-      row.read<int>('stock'),
-      0,
-      user,
-      'Product deleted',
+    await StockRepository(_db, _session).adjust(
+      productId: id,
+      name: row.read<String>('name'),
+      previous: row.read<int>('stock'),
+      stock: 0,
+      reason: 'Product deleted',
     );
     await _db.customStatement('DELETE FROM products WHERE id = ?', [id]);
   });
 
-  Future<void> _write(Future<void> Function(int user) action) async {
+  Future<bool> hasSales(int id) async {
+    final session = _authorize(admin: true);
+    final row = await _db
+        .customSelect(
+          'SELECT 1 FROM sale_items WHERE product_id = ? LIMIT 1',
+          variables: [Variable(id)],
+        )
+        .getSingleOrNull();
+    if (!identical(session, _authorize(admin: true))) {
+      throw const InventoryException('Your session changed.');
+    }
+    return row != null;
+  }
+
+  Future<void> archive(int id) => _write(() async {
+    await _existing(id);
+    await _db.customStatement('UPDATE products SET archived = 1 WHERE id = ?', [
+      id,
+    ]);
+  });
+
+  Future<void> _write(Future<void> Function() action) async {
     final session = _authorize(admin: true);
     await _db.transaction(() async {
       if (!identical(session, _authorize(admin: true))) {
         throw const InventoryException('Your session changed.');
       }
-      await action(session.user.id);
+      await action();
       if (!identical(session, _authorize(admin: true))) {
         throw const InventoryException('Your session changed.');
       }
@@ -108,7 +145,7 @@ class InventoryRepository {
 
   Future<QueryRow?> _byBarcode(String barcode) => _db
       .customSelect(
-        'SELECT id FROM products WHERE barcode = ?',
+        'SELECT id, name, archived FROM products WHERE barcode = ?',
         variables: [Variable(barcode)],
       )
       .getSingleOrNull();
@@ -116,7 +153,7 @@ class InventoryRepository {
   Future<QueryRow> _existing(int id) async {
     final row = await _db
         .customSelect(
-          'SELECT name, stock FROM products WHERE id = ?',
+          'SELECT name, stock FROM products WHERE id = ? AND archived = 0',
           variables: [Variable(id)],
         )
         .getSingleOrNull();
@@ -126,11 +163,11 @@ class InventoryRepository {
     return row;
   }
 
-  Future<void> _save(Product product, int? id, int user, String reason) async {
+  Future<void> _save(Product product, int? id, String reason) async {
     final duplicate = await _byBarcode(product.barcode);
     if (duplicate != null && duplicate.read<int>('id') != id) {
-      throw const InventoryException(
-        'That barcode already belongs to another product.',
+      throw InventoryException(
+        'That barcode already belongs to ${duplicate.read<String>('name')}.',
       );
     }
     final fields = [
@@ -159,8 +196,13 @@ class InventoryRepository {
     if (previous != product.stock && reason.trim().isEmpty) {
       throw const InventoryException('Enter a reason for the stock change.');
     }
-    await StockRepository(_db)
-        .changeStock(id, product.name, previous, product.stock, user, reason);
+    await StockRepository(_db, _session).adjust(
+      productId: id,
+      name: product.name,
+      previous: previous,
+      stock: product.stock,
+      reason: reason,
+    );
   }
 }
 

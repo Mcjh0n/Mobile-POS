@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import '../../../core/auth/admin_pin.dart';
+import '../../../core/auth/pin_hash.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
@@ -184,15 +185,16 @@ int _validateBackup((String, int) input) {
         )) {
       throw const BackupException('This file is not a Motor Parts POS backup.');
     }
-    final admin = db.select(
-      "SELECT pin_hash FROM users WHERE role = 'admin' AND active = 1",
-    );
-    final pattern = RegExp(r'^[A-Za-z0-9+/]{22}==:[A-Za-z0-9+/]{43}=$');
-    if (!admin.any(
-          (row) =>
-              row['pin_hash'] is String &&
-              pattern.hasMatch(row['pin_hash'] as String),
-        ) ||
+    final accounts = db.select('SELECT role, active, pin_hash FROM users');
+    if (accounts.any((row) {
+      final hash = row['pin_hash'];
+      return hash is! String || !PinHash.hasStoredFormat(hash);
+    })) {
+      throw const BackupException(
+        'The backup contains invalid account PIN data.',
+      );
+    }
+    if (!accounts.any((row) => row['role'] == 'admin' && row['active'] == 1) ||
         db
             .select(
               "SELECT 1 FROM settings WHERE id = 1 AND length(trim(shop_name)) > 0",

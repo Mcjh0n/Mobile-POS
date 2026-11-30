@@ -1,0 +1,252 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../auth/data/authentication.dart';
+import '../../inventory/data/inventory_repository.dart';
+import '../../inventory/domain/product.dart';
+import '../../sales/data/sales_repository.dart';
+import '../../sales/domain/sales_report.dart';
+import '../../sales/presentation/sales_screen.dart';
+
+class HomeScreen extends ConsumerWidget {
+  const HomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final today = ref.watch(salesReportProvider(SalesPeriod.daily));
+    final recent = ref.watch(salesReportProvider(SalesPeriod.total));
+    final products = ref.watch(inventoryProductsProvider);
+    return ListView(
+      padding: posPagePadding(context),
+      children: [
+        today.when(
+          loading: PosSkeleton.new,
+          error: (_, _) => PosState(
+            'Could not load today’s sales.',
+            Icons.error_outline,
+            onRetry: () =>
+                ref.invalidate(salesReportProvider(SalesPeriod.daily)),
+          ),
+          data: (report) => PosSurface(
+            hero: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Sales today'),
+                Text(
+                  pesos(report.total),
+                  style: PosStyle.greeting.copyWith(color: PosStyle.white),
+                ),
+                const SizedBox(height: PosStyle.small),
+                Text(posCount(report.count, 'transaction')),
+                const SizedBox(height: PosStyle.gap),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: PosStyle.white,
+                    foregroundColor: PosStyle.blue,
+                  ),
+                  onPressed: () => context.go('/cashier'),
+                  icon: const Icon(Icons.add_shopping_cart_outlined),
+                  label: const Text('New Sale'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: PosStyle.gap),
+        _Section('Low Stock', onMore: () => showLowStockAlerts(context)),
+        products.when(
+          skipLoadingOnRefresh: false,
+          loading: PosSkeleton.new,
+          error: (_, _) => PosState(
+            'Could not load inventory.',
+            Icons.error_outline,
+            onRetry: () => ref.invalidate(inventoryProductsProvider),
+          ),
+          data: (items) {
+            final low = items.where((item) => item.isLow).take(3).toList();
+            if (low.isEmpty) {
+              return const PosState(
+                'No low-stock items.',
+                Icons.inventory_2_outlined,
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final item in low) _LowStockCard(item)],
+            );
+          },
+        ),
+        const SizedBox(height: PosStyle.gap),
+        _Section('Recent Sales', onMore: () => context.go('/sales')),
+        recent.when(
+          loading: PosSkeleton.new,
+          error: (_, _) => PosState(
+            'Could not load recent sales.',
+            Icons.error_outline,
+            onRetry: () =>
+                ref.invalidate(salesReportProvider(SalesPeriod.total)),
+          ),
+          data: (report) => report.transactions.isEmpty
+              ? const PosState('No sales yet.', Icons.receipt_long_outlined)
+              : Column(
+                  children: [
+                    for (final sale in report.transactions.take(4))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: PosStyle.small),
+                        child: SaleCard(sale: sale),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+void showLowStockAlerts(BuildContext context) {
+  final pageContext = context;
+  showPosSheet<void>(
+    context: context,
+    builder: (context) => Consumer(
+      builder: (context, ref, _) {
+        final products = ref.watch(inventoryProductsProvider);
+        final shop = ref.watch(shopNameProvider).asData?.value;
+        final admin = ref.watch(sessionProvider)?.isAdmin == true;
+        final low =
+            products.asData?.value.where((item) => item.isLow).toList() ??
+            const <Product>[];
+        void open(String path) {
+          Navigator.pop(context);
+          if (pageContext.mounted) pageContext.push(path);
+        }
+
+        return SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: PosStyle.page,
+            children: [
+              if (shop != null) Text(shop),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Low stock alerts (${low.length})',
+                      style: PosStyle.section,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close alerts',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: PosStyle.gap),
+              products.when(
+                skipLoadingOnRefresh: false,
+                loading: PosSkeleton.new,
+                error: (_, _) => PosState(
+                  'Could not load alerts.',
+                  Icons.error_outline,
+                  onRetry: () => ref.invalidate(inventoryProductsProvider),
+                ),
+                data: (_) => low.isNotEmpty
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final item in low)
+                            _LowStockCard(
+                              item,
+                              onOpen: () =>
+                                  open('/inventory/product/${item.id}'),
+                              onRestock: admin
+                                  ? () => open(
+                                      '/inventory/edit/${item.id}?restock=true',
+                                    )
+                                  : null,
+                            ),
+                        ],
+                      )
+                    : const PosState(
+                        'No low-stock items.',
+                        Icons.notifications_none_outlined,
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.title, {required this.onMore});
+  final String title;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: Text(title, style: PosStyle.section)),
+      TextButton(
+        onPressed: onMore,
+        child: const Text('MORE ›', style: PosStyle.chipText),
+      ),
+    ],
+  );
+}
+
+class _LowStockCard extends StatelessWidget {
+  const _LowStockCard(this.item, {this.onOpen, this.onRestock});
+  final Product item;
+  final VoidCallback? onOpen;
+  final VoidCallback? onRestock;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: PosStyle.small),
+    child: PosSurface(
+      child: InkWell(
+        borderRadius: PosStyle.cardRadius,
+        onTap: onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(item.name, style: PosStyle.cardTitle),
+            Text(
+              '${item.category} • ${item.barcode}',
+              style: const TextStyle(color: PosStyle.secondary),
+            ),
+            const SizedBox(height: PosStyle.small),
+            Wrap(
+              spacing: PosStyle.small,
+              runSpacing: PosStyle.small,
+              children: [
+                PosChip(
+                  '${item.stock} left · min ${item.lowStockLevel}',
+                  uppercase: false,
+                ),
+                const PosChip(
+                  'LOW',
+                  icon: Icons.warning_amber_outlined,
+                  tone: PosTone.low,
+                ),
+              ],
+            ),
+            if (onRestock != null)
+              TextButton.icon(
+                onPressed: onRestock,
+                icon: const Icon(Icons.add_box_outlined),
+                label: const Text('Restock'),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

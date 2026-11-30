@@ -11,19 +11,22 @@ import '../../auth/domain/session.dart';
 typedef ShopInfo = ({String name, String address, String footer});
 typedef CashierAccount = ({int id, String name, bool active});
 
-final Provider<SettingsRepository> settingsRepositoryProvider =
-    Provider<SettingsRepository>(
-      (ref) => SettingsRepository(
-        ref.watch(databaseProvider),
-        () => ref.read(sessionProvider),
-        () {
-          ref.invalidate(shopInfoProvider);
-          ref.invalidate(shopNameProvider);
-          ref.invalidate(cashierAccountsProvider);
-          ref.invalidate(loginUsersProvider);
-        },
-      ),
-    );
+final Provider<SettingsRepository>
+settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => SettingsRepository(
+    ref.watch(databaseProvider),
+    () => ref.read(sessionProvider),
+    () {
+      if (!ref.mounted) return;
+      // The details and accounts providers already depend on this repository.
+      final container = ref.container;
+      container.invalidate(shopInfoProvider);
+      container.invalidate(shopNameProvider);
+      container.invalidate(cashierAccountsProvider);
+      container.invalidate(loginUsersProvider);
+    },
+  ),
+);
 
 final shopInfoProvider = FutureProvider.autoDispose<ShopInfo>((ref) {
   ref.watch(sessionProvider);
