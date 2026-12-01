@@ -72,6 +72,8 @@ class LockoutStatus {
 }
 
 class LockoutManager {
+  static const _maximumLockMillis = 300000;
+
   const LockoutManager(this._db, this._clock);
 
   final AppDatabase _db;
@@ -100,7 +102,7 @@ class LockoutManager {
       // Rebooting re-anchors the remaining penalty to monotonic uptime. A wall
       // clock change can never shorten a lockout; the safe choice after reboot
       // is to require the full current delay again.
-      final waitMs = duration.clamp(0, 900000).toInt();
+      final waitMs = duration.clamp(0, _maximumLockMillis).toInt();
       final anchored = _until(now, waitMs);
       await _save(
         scope,
@@ -118,7 +120,21 @@ class LockoutManager {
         lockLevel: level,
       );
     }
-    final remaining = (untilElapsed - now.elapsedMillis).clamp(0, duration);
+    final rawRemaining = (untilElapsed - now.elapsedMillis).clamp(0, duration);
+    final remaining = rawRemaining.clamp(0, _maximumLockMillis);
+    if (duration > _maximumLockMillis) {
+      final nowLimited = now.elapsedMillis + remaining;
+      await _save(
+        scope,
+        subjectId,
+        failed: failed,
+        level: level,
+        untilWall: now.wallMillis + remaining,
+        untilElapsed: nowLimited,
+        duration: _maximumLockMillis,
+        bootId: now.bootId,
+      );
+    }
     return LockoutStatus(
       remaining: Duration(milliseconds: remaining),
       failedAttempts: failed,
@@ -137,8 +153,8 @@ class LockoutManager {
         lockLevel: current.lockLevel,
       );
     }
-    final level = (current.lockLevel + 1).clamp(1, 6);
-    final seconds = (30 * (1 << (level - 1))).clamp(30, 900).toInt();
+    final level = (current.lockLevel + 1).clamp(1, 5);
+    final seconds = (30 * (1 << (level - 1))).clamp(30, 300).toInt();
     final durationMs = seconds * 1000;
     final now = await _clock.read();
     final until = _until(now, durationMs);

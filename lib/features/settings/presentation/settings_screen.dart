@@ -20,7 +20,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _saving = false;
-  bool _dismissSecondAdminBanner = false;
 
   Future<void> _changeUser() async {
     final activity = ref.read(cartActivityProvider);
@@ -114,39 +113,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: const Text('Set up'),
                 ),
               ],
-            ),
-          ),
-        if (admin &&
-            !_dismissSecondAdminBanner &&
-            recovery?.asData?.value.activeAdmins == 1)
-          Padding(
-            padding: const EdgeInsets.only(top: PosStyle.gap),
-            child: PosSurface(
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.admin_panel_settings_outlined,
-                    color: PosStyle.blue,
-                  ),
-                  const SizedBox(width: PosStyle.gap),
-                  const Expanded(
-                    child: Text(
-                      'Add a second admin as a backup.',
-                      style: PosStyle.body,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Dismiss',
-                    onPressed: () =>
-                        setState(() => _dismissSecondAdminBanner = true),
-                    icon: const Icon(Icons.close),
-                  ),
-                  TextButton(
-                    onPressed: () => context.push('/settings/users'),
-                    child: const Text('Add'),
-                  ),
-                ],
-              ),
             ),
           ),
         if (admin)
@@ -260,6 +226,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               icon: Icons.account_circle_outlined,
               title: session.user.name,
               subtitle: admin ? 'Administrator' : 'Cashier',
+            ),
+          if (session != null)
+            _link(
+              context,
+              'Change PIN',
+              Icons.password_outlined,
+              '/settings/change-pin',
+              subtitle: 'Update your sign-in PIN',
             ),
           if (admin)
             _link(

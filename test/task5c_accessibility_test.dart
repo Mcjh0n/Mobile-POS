@@ -612,7 +612,7 @@ Future<void> _open(
         printerConnectedProvider.overrideWith((ref) async => false),
         autoLockMinutesProvider.overrideWith((ref) async => 5),
         recoveryStatusProvider.overrideWith(
-          (ref) async => const RecoveryStatus(saved: true, activeAdmins: 2),
+          (ref) async => const RecoveryStatus(saved: true),
         ),
         printerAutoPrintProvider.overrideWith((ref) async => false),
         shopNameProvider.overrideWith((ref) async => 'Parts Shop'),

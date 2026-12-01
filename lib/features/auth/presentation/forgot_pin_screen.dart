@@ -82,7 +82,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
             const Text('Forgot PIN?', style: PosStyle.greeting),
             const SizedBox(height: PosStyle.small),
             const Text(
-              'Admins can recover access with a saved recovery code. Cashiers must ask an admin to issue a temporary PIN.',
+              'Admins can recover access with a saved recovery code or erase all local data as a last resort. Cashiers must ask the admin to issue a temporary PIN.',
               style: PosStyle.body,
             ),
             const SizedBox(height: PosStyle.gap),
@@ -181,12 +181,12 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                             keyboardType: TextInputType.number,
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(6),
+                              LengthLimitingTextInputFormatter(4),
                             ],
                             onChanged: (_) => setState(() {}),
                             decoration: const InputDecoration(
                               labelText: 'New PIN',
-                              helperText: 'Use 4 to 6 digits. Avoid repeated or sequential digits.',
+                              helperText: 'Use 4 digits. Avoid 1234 and repeated digits.',
                             ),
                           ),
                           const SizedBox(height: PosStyle.gap),
@@ -197,7 +197,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                             keyboardType: TextInputType.number,
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(6),
+                              LengthLimitingTextInputFormatter(4),
                             ],
                             onChanged: (_) => setState(() {}),
                             decoration: const InputDecoration(
@@ -213,8 +213,8 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                             onPressed:
                                 _busy ||
                                     _code.text.isEmpty ||
-                                    _pin.text.length < 4 ||
-                                    _confirm.text.length < 4
+                                    _pin.text.length != 4 ||
+                                    _confirm.text.length != 4
                                 ? null
                                 : () => _recover(user.id, user.name),
                             child: Text(_busy ? 'Please wait…' : 'Reset PIN'),
@@ -233,7 +233,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
                 const Padding(
                   padding: EdgeInsets.all(PosStyle.inset),
                   child: Text(
-                    'Ask another active admin to reset your PIN, or erase all local data and start over. Restoring a backup brings back the PINs stored in that backup.',
+                    'If you have no recovery code, erase all local data and start over. Restoring a backup brings back the PINs stored in that backup.',
                     style: PosStyle.body,
                   ),
                 ),

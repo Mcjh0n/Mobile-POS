@@ -25,6 +25,7 @@ typedef ReceiptOptions = ({
   String returnPolicy,
 });
 typedef CashierAccount = ({int id, String name, bool active});
+typedef AdminAccountCount = ({int total, int active});
 typedef UserAccount = ({
   int id,
   String name,
@@ -75,6 +76,13 @@ final userAccountsProvider = FutureProvider.autoDispose<List<UserAccount>>((
   ref.watch(sessionProvider);
   return ref.watch(settingsRepositoryProvider).users();
 });
+
+final adminAccountCountProvider = FutureProvider.autoDispose<AdminAccountCount>(
+  (ref) {
+    ref.watch(sessionProvider);
+    return ref.watch(settingsRepositoryProvider).adminAccountCount();
+  },
+);
 
 final receiptOptionsProvider = FutureProvider.autoDispose<ReceiptOptions>((
   ref,
@@ -241,7 +249,7 @@ class SettingsRepository {
     final rows = await _db
         .customSelect(
           'SELECT id, name, role, active, must_change_pin FROM users '
-          'ORDER BY role, active DESC, name COLLATE NOCASE',
+          "WHERE role = 'cashier' ORDER BY active DESC, name COLLATE NOCASE",
         )
         .get();
     _check(session);
@@ -255,6 +263,18 @@ class SettingsRepository {
           mustChangePin: row.read<int>('must_change_pin') == 1,
         ),
     ];
+  }
+
+  Future<AdminAccountCount> adminAccountCount() async {
+    final session = _authorize();
+    final row = await _db
+        .customSelect(
+          "SELECT COUNT(*) AS total, COALESCE(SUM(active), 0) AS active "
+          "FROM users WHERE role = 'admin'",
+        )
+        .getSingle();
+    _check(session);
+    return (total: row.read<int>('total'), active: row.read<int>('active'));
   }
 
   Future<void> addCashier(String name, String pin) => _write(() async {
@@ -284,34 +304,6 @@ class SettingsRepository {
     return;
   });
 
-  Future<String> addAdmin(String name) => _write(() async {
-    final value = await _validateName(name);
-    final pin = _temporaryPin();
-    final hash = await compute(PinHash.create, pin);
-    await _db.customInsert(
-      "INSERT INTO users (name, role, pin_hash, must_change_pin, pin_expires_at) "
-      "VALUES (?, 'admin', ?, 1, ?)",
-      variables: [
-        Variable(value),
-        Variable(hash),
-        Variable(
-          DateTime.now()
-              .toUtc()
-              .add(const Duration(hours: 24))
-              .toIso8601String(),
-        ),
-      ],
-    );
-    await writeSessionAudit(
-      _db,
-      _session(),
-      action: 'user_created',
-      target: value,
-      details: 'Administrator',
-    );
-    return pin;
-  });
-
   Future<void> renameCashier(int id, String name) => _write(() async {
     final value = await _validateName(name, except: id);
     await _updateCashier('name = ?', [Variable(value)], id);
@@ -331,12 +323,12 @@ class SettingsRepository {
     }
     final target = await _db
         .customSelect(
-          'SELECT name, role, active FROM users WHERE id = ?',
+          "SELECT name, active FROM users WHERE id = ? AND role = 'cashier'",
           variables: [Variable(id)],
         )
         .getSingleOrNull();
     if (target == null || target.read<int>('active') != 1) {
-      throw const SettingsException('Active user not found.');
+      throw const SettingsException('Active cashier not found.');
     }
     final approved = await verifyAdminAccountPin(
       _db,
@@ -366,14 +358,15 @@ class SettingsRepository {
           Variable(id),
         ],
       );
-      if (count != 1) throw const SettingsException('Active user not found.');
+      if (count != 1) {
+        throw const SettingsException('Active cashier not found.');
+      }
       await writeSessionAudit(
         _db,
         session,
         action: 'pin_reset',
         target: target.read<String>('name'),
-        details:
-            'Reset ${target.read<String>('role')} PIN; temporary PIN expires in 24 hours',
+        details: 'Reset cashier PIN; temporary PIN expires in 24 hours',
       );
     });
     return pin;
@@ -389,24 +382,12 @@ class SettingsRepository {
     await _write(() async {
       final user = await _db
           .customSelect(
-            'SELECT name, role, active FROM users WHERE id = ?',
+            "SELECT name, role, active FROM users WHERE id = ? AND role = 'cashier'",
             variables: [Variable(id)],
           )
           .getSingleOrNull();
       if (user == null || user.read<int>('active') != 1) {
         throw const SettingsException('Active user not found.');
-      }
-      if (user.read<String>('role') == 'admin') {
-        final count = await _db
-            .customSelect(
-              "SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND active = 1",
-            )
-            .getSingle();
-        if (count.read<int>('count') <= 1) {
-          throw const SettingsException(
-            'The last active admin cannot be deactivated.',
-          );
-        }
       }
       await _db.customStatement('UPDATE users SET active = 0 WHERE id = ?', [
         id,
@@ -449,10 +430,55 @@ class SettingsRepository {
   }
 
   Future<String> _hashPin(String pin) {
-    if (!PinHash.isValid(pin) || PinHash.isWeak(pin)) {
-      throw const SettingsException('Enter a strong 4 to 6 digit PIN.');
+    if (!PinHash.isFourDigitPin(pin) || PinHash.isWeak(pin)) {
+      throw const SettingsException(
+        'Enter a 4-digit PIN other than 1234 or repeated digits.',
+      );
     }
     return compute(PinHash.create, pin);
+  }
+
+  Future<void> changeOwnPin({
+    required String currentPin,
+    required String newPin,
+  }) async {
+    final session = _authorize(admin: false);
+    final approved = await verifyAccountPin(_db, session.user.id, currentPin);
+    if (!approved.accepted) {
+      throw SettingsException(approved.message ?? 'Incorrect current PIN.');
+    }
+    if (!PinHash.isFourDigitPin(newPin) || PinHash.isWeak(newPin)) {
+      throw const SettingsException(
+        'Enter a 4-digit PIN other than 1234 or repeated digits.',
+      );
+    }
+    if (currentPin == newPin) {
+      throw const SettingsException(
+        'Choose a PIN different from your current PIN.',
+      );
+    }
+    final hash = await _hashPin(newPin);
+    await _db.transaction(() async {
+      if (!identical(_session(), session) || session.mustChangePin) {
+        throw const SettingsException('Your session changed. Try again.');
+      }
+      final changed = await _db.customUpdate(
+        'UPDATE users SET pin_hash = ?, must_change_pin = 0, '
+        'pin_expires_at = NULL, pin_reset_by = NULL, pin_reset_at = NULL '
+        'WHERE id = ? AND active = 1',
+        variables: [Variable(hash), Variable(session.user.id)],
+      );
+      if (changed != 1) {
+        throw const SettingsException('The active account was not found.');
+      }
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'pin_changed',
+        target: session.user.name,
+      );
+    });
+    _changed();
   }
 
   Future<T> _write<T>(Future<T> Function() action) async {
@@ -478,7 +504,7 @@ class SettingsRepository {
   String _temporaryPin() {
     final random = Random.secure();
     while (true) {
-      final value = (100000 + random.nextInt(900000)).toString();
+      final value = (1000 + random.nextInt(9000)).toString();
       if (!PinHash.isWeak(value)) return value;
     }
   }

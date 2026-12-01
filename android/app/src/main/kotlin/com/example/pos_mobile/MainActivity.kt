@@ -13,11 +13,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var secretScreenCount = 0
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
         super.onCreate(savedInstanceState)
     }
 
@@ -47,6 +45,26 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         } catch (error: android.content.ActivityNotFoundException) {
                             result.error("UNAVAILABLE", "Bluetooth settings are unavailable.", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pos_mobile/security")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setSecretScreen" -> {
+                        val enabled = call.arguments as? Boolean
+                        if (enabled == null) {
+                            result.error("INVALID_ARGUMENT", "Expected a boolean.", null)
+                        } else {
+                            secretScreenCount = (secretScreenCount + if (enabled) 1 else -1).coerceAtLeast(0)
+                            if (secretScreenCount > 0) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            }
+                            result.success(null)
                         }
                     }
                     else -> result.notImplemented()

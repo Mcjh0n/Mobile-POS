@@ -105,6 +105,7 @@ void main() {
           'ALTER TABLE users DROP COLUMN pin_reset_at',
           'ALTER TABLE users DROP COLUMN recovery_hash',
           'ALTER TABLE users DROP COLUMN recovery_saved',
+          'ALTER TABLE users DROP COLUMN recovery_reminder_used',
           'DROP TABLE auth_lockouts',
           'DROP TABLE audit_logs',
         ]) {

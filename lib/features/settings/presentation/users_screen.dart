@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
+import '../../../core/auth/secure_screen.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
@@ -21,14 +22,14 @@ class UsersScreen extends ConsumerStatefulWidget {
 class _UsersScreenState extends ConsumerState<UsersScreen> {
   bool _busy = false;
 
-  Future<void> _addUser({required bool admin}) async {
+  Future<void> _addCashier() async {
     var name = '';
     var pin = '';
     final result = await showPosDialog<({String name, String pin})>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: Text(admin ? 'Add admin' : 'Add cashier'),
+          title: const Text('Add cashier'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -39,25 +40,19 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 onChanged: (value) => update(() => name = value),
                 decoration: const InputDecoration(labelText: 'Name'),
               ),
-              if (!admin)
-                TextField(
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ],
-                  onChanged: (value) => update(() => pin = value),
-                  decoration: const InputDecoration(
-                    labelText: 'Temporary PIN',
-                    helperText: 'Enter a strong 4 to 6 digit PIN. It expires in 24 hours.',
-                  ),
+              TextField(
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ],
+                onChanged: (value) => update(() => pin = value),
+                decoration: const InputDecoration(
+                  labelText: 'Temporary PIN',
+                  helperText: 'Enter a 4-digit PIN. It expires in 24 hours.',
                 ),
-              if (admin)
-                const Text(
-                  'A one-time 6-digit PIN will be generated. The new admin must change it within 24 hours.',
-                  style: PosStyle.subtitle,
-                ),
+              ),
             ],
           ),
           actions: [
@@ -68,7 +63,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
-                  onPressed: name.trim().isEmpty || (!admin && pin.length < 4)
+                  onPressed: name.trim().isEmpty || pin.length != 4
                       ? null
                       : () => Navigator.pop(context, (name: name, pin: pin)),
                   child: const Text('Create account'),
@@ -83,12 +78,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     String? temporaryPin;
     await _run(() async {
       final repository = ref.read(settingsRepositoryProvider);
-      if (admin) {
-        temporaryPin = await repository.addAdmin(result.name);
-      } else {
-        await repository.addCashier(result.name, result.pin);
-        temporaryPin = result.pin;
-      }
+      await repository.addCashier(result.name, result.pin);
+      temporaryPin = result.pin;
     });
     if (mounted && temporaryPin != null) {
       await _showTemporaryPin(result.name.trim(), temporaryPin!);
@@ -116,58 +107,60 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   Future<void> _showTemporaryPin(String name, String pin) async {
     await showPosDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Temporary PIN'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '$name must change this PIN after signing in. It expires in 24 hours.',
-            ),
-            const SizedBox(height: PosStyle.gap),
-            SelectableText(
-              pin,
-              textAlign: TextAlign.center,
-              style: PosStyle.greeting.copyWith(fontSize: 28),
-            ),
-            const SizedBox(height: PosStyle.gap),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: PosStyle.small,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: pin));
-                    if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  },
-                  icon: const Icon(Icons.copy_outlined),
-                  label: const Text('Copy'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await SharePlus.instance.share(
-                      ShareParams(
-                        subject: 'Temporary PIN for $name',
-                        text:
-                            'Temporary POS PIN: $pin. Change it after signing in.',
-                      ),
-                    );
-                    if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  },
-                  icon: const Icon(Icons.share_outlined),
-                  label: const Text('Share'),
-                ),
-              ],
+      builder: (dialogContext) => SecretScreen(
+        child: AlertDialog(
+          title: const Text('Temporary PIN'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '$name must change this PIN after signing in. It expires in 24 hours.',
+              ),
+              const SizedBox(height: PosStyle.gap),
+              SelectableText(
+                pin,
+                textAlign: TextAlign.center,
+                style: PosStyle.greeting.copyWith(fontSize: 28),
+              ),
+              const SizedBox(height: PosStyle.gap),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: PosStyle.small,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: pin));
+                      if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    },
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Copy'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await SharePlus.instance.share(
+                        ShareParams(
+                          subject: 'Temporary PIN for $name',
+                          text:
+                              'Temporary POS PIN: $pin. Change it after signing in.',
+                        ),
+                      );
+                      if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    },
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Share'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Done'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Done'),
-          ),
-        ],
       ),
     );
   }
@@ -179,10 +172,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Deactivate ${account.name}?'),
-        content: Text(
-          account.role == UserRole.admin
-              ? 'This admin will no longer be able to sign in. There must always be one active admin.'
-              : 'This cashier will no longer be able to sign in. Past sales stay in the records.',
+        content: const Text(
+          'This cashier will no longer be able to sign in. Past sales stay in the records.',
         ),
         actions: [
           AppButtonColumn(
@@ -260,6 +251,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
         ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final session = ref.watch(sessionProvider);
     final accounts = ref.watch(userAccountsProvider);
+    final adminCount = ref.watch(adminAccountCountProvider);
     return Scaffold(
       appBar: AppBar(title: Text(shopName)),
       body: SafeArea(
@@ -269,23 +261,29 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             Text('Users', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: PosStyle.small),
             const Text(
-              'Admin and cashier accounts on this device.',
+              'Cashier accounts on this device.',
               style: PosStyle.subtitle,
             ),
+            if (adminCount.asData?.value case final count?
+                when count.total > 1) ...[
+              const SizedBox(height: PosStyle.gap),
+              PosSurface(
+                child: Text(
+                  '${count.total} admin accounts exist (${count.active} active). '
+                  'Existing accounts were kept; adding admins is disabled.',
+                  style: PosStyle.body,
+                ),
+              ),
+            ],
             const SizedBox(height: PosStyle.gap),
             Wrap(
               spacing: PosStyle.small,
               runSpacing: PosStyle.small,
               children: [
                 OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _addUser(admin: false),
+                  onPressed: _busy ? null : _addCashier,
                   icon: const Icon(Icons.person_add_alt_1_outlined),
                   label: const Text('Add cashier'),
-                ),
-                FilledButton.icon(
-                  onPressed: _busy ? null : () => _addUser(admin: true),
-                  icon: const Icon(Icons.admin_panel_settings_outlined),
-                  label: const Text('Add admin'),
                 ),
               ],
             ),
@@ -324,7 +322,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                                 style: PosStyle.rowTitle,
                               ),
                               subtitle: Text(
-                                '${account.role == UserRole.admin ? 'Admin' : 'Cashier'} · ${account.active ? (account.mustChangePin ? 'Must change PIN' : 'Active') : 'Deactivated'}',
+                                'Cashier · ${account.active ? (account.mustChangePin ? 'Must change PIN' : 'Active') : 'Deactivated'}',
                               ),
                               trailing:
                                   !account.active ||
@@ -349,11 +347,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                                           value: 'reset',
                                           child: Text('Reset PIN'),
                                         ),
-                                        if (account.role == UserRole.cashier)
-                                          const PopupMenuItem(
-                                            value: 'rename',
-                                            child: Text('Edit name'),
-                                          ),
+                                        const PopupMenuItem(
+                                          value: 'rename',
+                                          child: Text('Edit name'),
+                                        ),
                                         const PopupMenuItem(
                                           value: 'deactivate',
                                           child: Text('Deactivate'),

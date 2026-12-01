@@ -19,12 +19,13 @@ String? sessionRedirect(Session? session, String path) {
     return session.isAdmin ? '/settings' : '/cashier';
   }
   if (path == '/recovery-code') {
-    return session.isAdmin ? '/settings/security' : '/cashier';
+    return session.isAdmin ? '/home' : '/cashier';
   }
   if (!session.isAdmin &&
       path.startsWith('/settings/') &&
       path != '/settings/printer' &&
-      path != '/settings/categories') {
+      path != '/settings/categories' &&
+      path != '/settings/change-pin') {
     return '/settings';
   }
   if (!session.isAdmin &&

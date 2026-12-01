@@ -1,14 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/auth/lockout.dart';
 import 'package:pos_mobile/core/auth/pin_hash.dart';
 import 'package:pos_mobile/core/auth/recovery_code.dart';
+import 'package:pos_mobile/core/auth/secure_screen.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/core/db/database_provider.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
@@ -17,6 +19,7 @@ import 'package:pos_mobile/features/auth/data/recovery_repository.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/backup/data/backup_repository.dart';
 import 'package:pos_mobile/features/settings/data/settings_repository.dart';
+import 'package:pos_mobile/features/settings/presentation/users_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -28,11 +31,17 @@ void main() {
     expect(PinHash.matches('5392', first), isTrue);
     expect(PinHash.matches('5393', first), isFalse);
     expect(PinHash.needsUpgrade(first), isFalse);
-    for (final weak in ['0000', '1234', '111111', '9876', '1212']) {
+    for (final weak in ['0000', '1234', '1111', '9999']) {
       expect(PinHash.isWeak(weak), isTrue, reason: weak);
+    }
+    for (final allowed in ['9876', '1212', '4321']) {
+      expect(PinHash.isWeak(allowed), isFalse, reason: allowed);
     }
     expect(PinHash.isValid('2468'), isTrue);
     expect(PinHash.isValid('1234567'), isFalse);
+    expect(PinHash.isValid('123456'), isTrue);
+    expect(PinHash.isFourDigitPin('5392'), isTrue);
+    expect(PinHash.isFourDigitPin('123456'), isFalse);
   });
 
   test('legacy PIN is rehashed after a successful login', () async {
@@ -93,20 +102,19 @@ void main() {
     },
   );
 
-  test('lockout delay doubles after each completed lock', () async {
+  test('lockout schedule doubles and caps at five minutes', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final clock = _FakeClock();
     final manager = LockoutManager(db, clock);
-    for (var attempt = 0; attempt < 5; attempt++) {
-      await manager.failed('login', 1);
+    const expectedSeconds = [30, 60, 120, 240, 300, 300];
+    for (final seconds in expectedSeconds) {
+      for (var attempt = 0; attempt < 5; attempt++) {
+        await manager.failed('login', 1);
+      }
+      expect((await manager.status('login', 1)).secondsRemaining, seconds);
+      clock.elapsedMillis += Duration(seconds: seconds).inMilliseconds;
     }
-    expect((await manager.status('login', 1)).secondsRemaining, 30);
-    clock.elapsedMillis += const Duration(seconds: 30).inMilliseconds;
-    for (var attempt = 0; attempt < 5; attempt++) {
-      await manager.failed('login', 1);
-    }
-    expect((await manager.status('login', 1)).secondsRemaining, 60);
   });
 
   test(
@@ -134,7 +142,7 @@ void main() {
             'SELECT pin_hash, must_change_pin, pin_expires_at FROM users WHERE id = 2',
           )
           .getSingle();
-      expect(temporary.length, 6);
+      expect(temporary.length, 4);
       expect(PinHash.matches(temporary, row.read<String>('pin_hash')), isTrue);
       expect(row.read<int>('must_change_pin'), 1);
       expect(row.readNullable<String>('pin_expires_at'), isNotNull);
@@ -179,7 +187,7 @@ void main() {
   );
 
   test(
-    'second admin can reset first admin and cannot remove own account',
+    'legacy second admins remain active but users actions manage cashiers only',
     () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -198,24 +206,14 @@ void main() {
         mustChangePin: false,
       );
       final repository = SettingsRepository(db, () => secondAdmin, () {});
-      final temporary = await repository.resetPin(1, '5392');
-      final firstAdmin = await db
-          .customSelect(
-            'SELECT pin_hash, must_change_pin, pin_reset_by FROM users WHERE id = 1',
-          )
-          .getSingle();
-      expect(
-        PinHash.matches(temporary, firstAdmin.read<String>('pin_hash')),
-        isTrue,
-      );
-      expect(firstAdmin.read<int>('must_change_pin'), 1);
-      expect(firstAdmin.read<String>('pin_reset_by'), 'Backup Admin');
+      final users = await repository.users();
+      expect(users, isEmpty);
       await expectLater(
-        repository.resetPin(2, '5392'),
+        repository.resetPin(1, '5392'),
         throwsA(isA<SettingsException>()),
       );
       await expectLater(
-        repository.deactivateUser(2),
+        repository.deactivateUser(1),
         throwsA(isA<SettingsException>()),
       );
       final activeAdmins = await db
@@ -224,11 +222,236 @@ void main() {
           )
           .getSingle();
       expect(activeAdmins.read<int>('count'), 2);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          trustedClockProvider.overrideWithValue(_FakeClock()),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(
+        (await container.read(sessionProvider.notifier).login(2, '5392'))
+            .accepted,
+        isTrue,
+      );
     },
   );
 
   test(
-    'recovery code is stored only as a hash and rotates after use',
+    'Change PIN supports cashier accounts and audits only the change',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.customStatement(
+        "INSERT INTO users (name, role, pin_hash, must_change_pin) "
+        "VALUES ('Cashier', 'cashier', ?, 0)",
+        [PinHash.create('2468')],
+      );
+      const cashier = Session(
+        user: LoginUser(2, 'Cashier'),
+        role: UserRole.cashier,
+        mustChangePin: false,
+      );
+      final repository = SettingsRepository(db, () => cashier, () {});
+      await repository.changeOwnPin(currentPin: '2468', newPin: '5392');
+      final user = await db
+          .customSelect('SELECT pin_hash FROM users WHERE id = 2')
+          .getSingle();
+      expect(PinHash.matches('5392', user.read<String>('pin_hash')), isTrue);
+      final audit = await db
+          .customSelect(
+            "SELECT COUNT(*) AS count FROM audit_logs WHERE action = 'pin_changed'",
+          )
+          .getSingle();
+      expect(audit.read<int>('count'), 1);
+      await expectLater(
+        repository.changeOwnPin(currentPin: '5392', newPin: '1234'),
+        throwsA(isA<SettingsException>()),
+      );
+      await expectLater(
+        repository.changeOwnPin(currentPin: '5392', newPin: '5392'),
+        throwsA(isA<SettingsException>()),
+      );
+    },
+  );
+
+  test(
+    'wrong current PINs during Change PIN trigger the same lockout',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.customStatement(
+        "INSERT INTO users (name, role, pin_hash, must_change_pin) "
+        "VALUES ('Cashier', 'cashier', ?, 0)",
+        [PinHash.create('2468')],
+      );
+      const cashier = Session(
+        user: LoginUser(2, 'Cashier'),
+        role: UserRole.cashier,
+        mustChangePin: false,
+      );
+      final repository = SettingsRepository(db, () => cashier, () {});
+      for (var attempt = 0; attempt < 5; attempt++) {
+        await expectLater(
+          repository.changeOwnPin(currentPin: '9999', newPin: '5392'),
+          throwsA(isA<SettingsException>()),
+        );
+      }
+      final lock = await db
+          .customSelect(
+            "SELECT lock_duration_ms FROM auth_lockouts "
+            "WHERE scope = 'account_confirm' AND subject_id = 2",
+          )
+          .getSingle();
+      expect(lock.read<int>('lock_duration_ms'), 30000);
+    },
+  );
+
+  testWidgets('Users screen does not offer Add admin', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(_TestAdminSession.new),
+          userAccountsProvider.overrideWith((ref) async => []),
+          adminAccountCountProvider.overrideWith(
+            (ref) async => (total: 2, active: 2),
+          ),
+          shopNameProvider.overrideWith((ref) async => 'JRT Sales'),
+        ],
+        child: const MaterialApp(home: UsersScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Add cashier'), findsOneWidget);
+    expect(find.text('Add admin'), findsNothing);
+    expect(
+      find.text(
+        '2 admin accounts exist (2 active). Existing accounts were kept; adding admins is disabled.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('secret screens do not enable screenshot blocking in debug', (
+    tester,
+  ) async {
+    const channel = MethodChannel('pos_mobile/security');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(home: SecretScreen(child: Text('Temporary PIN'))),
+    );
+    expect(calls, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(calls, isEmpty);
+  });
+
+  test('recovery code saves atomically, survives session restart, and recovers once', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final clock = _FakeClock();
+    final firstContainer = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        trustedClockProvider.overrideWithValue(clock),
+      ],
+    );
+    addTearDown(firstContainer.dispose);
+    final firstSession = firstContainer.read(sessionProvider.notifier);
+    expect((await firstSession.login(1, '1234')).accepted, isTrue);
+    final pinChange = await firstSession.changeInitialPin('5392');
+    final firstCode = pinChange.recoveryCode!;
+    final unconfirmed = await db
+        .customSelect(
+          'SELECT recovery_hash, recovery_saved FROM users WHERE id = 1',
+        )
+        .getSingle();
+    expect(unconfirmed.readNullable<String>('recovery_hash'), isNull);
+    expect(unconfirmed.read<int>('recovery_saved'), 0);
+
+    await firstSession.confirmRecoverySaved();
+    final saved = await db
+        .customSelect(
+          'SELECT recovery_hash, recovery_saved FROM users WHERE id = 1',
+        )
+        .getSingle();
+    final firstHash = saved.read<String>('recovery_hash');
+    expect(firstHash, isNot(firstCode));
+    expect(saved.read<int>('recovery_saved'), 1);
+    expect(
+      PinHash.matchesSecret(RecoveryCode.normalize(firstCode), firstHash),
+      isTrue,
+    );
+    firstContainer.dispose();
+
+    // A fresh repository with no signed-in session models a process restart.
+    final repository = RecoveryRepository(db, () => null, clock);
+    final recovered = await repository.recoverAdmin(
+      userId: 1,
+      code: firstCode,
+      newPin: '8462',
+    );
+    expect(recovered.success, isTrue);
+    final rotatedCode = recovered.recoveryCode!;
+    final afterRecovery = await db
+        .customSelect(
+          'SELECT recovery_hash, recovery_saved, pin_hash FROM users WHERE id = 1',
+        )
+        .getSingle();
+    expect(afterRecovery.readNullable<String>('recovery_hash'), isNull);
+    expect(afterRecovery.read<int>('recovery_saved'), 0);
+    expect(
+      PinHash.matches('8462', afterRecovery.read<String>('pin_hash')),
+      isTrue,
+    );
+
+    final secondContainer = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        trustedClockProvider.overrideWithValue(clock),
+      ],
+    );
+    addTearDown(secondContainer.dispose);
+    secondContainer
+        .read(sessionProvider.notifier)
+        .completeRecovery(userId: 1, name: 'Admin', recoveryCode: rotatedCode);
+    await secondContainer.read(sessionProvider.notifier).confirmRecoverySaved();
+    final reSaved = await db
+        .customSelect(
+          'SELECT recovery_hash, recovery_saved FROM users WHERE id = 1',
+        )
+        .getSingle();
+    final rotatedHash = reSaved.read<String>('recovery_hash');
+    expect(reSaved.read<int>('recovery_saved'), 1);
+    expect(
+      PinHash.matchesSecret(RecoveryCode.normalize(firstCode), rotatedHash),
+      isFalse,
+    );
+    expect(
+      PinHash.matchesSecret(RecoveryCode.normalize(rotatedCode), rotatedHash),
+      isTrue,
+    );
+    expect(
+      (await repository.recoverAdmin(
+        userId: 1,
+        code: firstCode,
+        newPin: '5392',
+      )).success,
+      isFalse,
+    );
+  });
+
+  test(
+    'recovery setup retries the same code after a failed database write',
     () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -236,60 +459,49 @@ void main() {
         'UPDATE users SET pin_hash = ?, must_change_pin = 0 WHERE id = 1',
         [PinHash.create('2468')],
       );
-      const admin = Session(
-        user: LoginUser(1, 'Admin'),
-        role: UserRole.admin,
-        mustChangePin: false,
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          trustedClockProvider.overrideWithValue(_FakeClock()),
+        ],
       );
-      final clock = _FakeClock();
-      final repository = RecoveryRepository(db, () => admin, clock);
-      final code = await repository.issueForCurrentAdmin('2468');
-      final saved = await db
+      addTearDown(container.dispose);
+      final controller = container.read(sessionProvider.notifier);
+      expect((await controller.login(1, '2468')).accepted, isTrue);
+      final code = await container
+          .read(recoveryRepositoryProvider)
+          .issueForCurrentAdmin('2468');
+      controller.setRecoveryCode(code);
+
+      await db.customStatement('''
+      CREATE TRIGGER reject_recovery_save BEFORE UPDATE OF recovery_hash ON users
+      BEGIN SELECT RAISE(FAIL, 'forced recovery save failure'); END
+    ''');
+      await expectLater(controller.confirmRecoverySaved(), throwsA(anything));
+      final afterFailure = await db
           .customSelect(
             'SELECT recovery_hash, recovery_saved FROM users WHERE id = 1',
           )
           .getSingle();
-      final storedHash = saved.read<String>('recovery_hash');
-      expect(storedHash, isNot(code));
-      expect(
-        PinHash.matchesSecret(RecoveryCode.normalize(code), storedHash),
-        isTrue,
-      );
-      expect(saved.read<int>('recovery_saved'), 0);
+      expect(afterFailure.readNullable<String>('recovery_hash'), isNull);
+      expect(afterFailure.read<int>('recovery_saved'), 0);
+      expect(controller.pendingRecoveryCode, code);
 
-      final recovered = await repository.recoverAdmin(
-        userId: 1,
-        code: code,
-        newPin: '5392',
-      );
-      expect(recovered.success, isTrue);
-      final newCode = recovered.recoveryCode!;
-      final rotated = await db
+      await db.customStatement('DROP TRIGGER reject_recovery_save');
+      await controller.confirmRecoverySaved();
+      final afterRetry = await db
           .customSelect(
-            'SELECT recovery_hash, pin_hash FROM users WHERE id = 1',
+            'SELECT recovery_hash, recovery_saved FROM users WHERE id = 1',
           )
           .getSingle();
+      expect(afterRetry.read<int>('recovery_saved'), 1);
       expect(
         PinHash.matchesSecret(
           RecoveryCode.normalize(code),
-          rotated.read<String>('recovery_hash'),
-        ),
-        isFalse,
-      );
-      expect(
-        PinHash.matchesSecret(
-          RecoveryCode.normalize(newCode),
-          rotated.read<String>('recovery_hash'),
+          afterRetry.read<String>('recovery_hash'),
         ),
         isTrue,
       );
-      expect(PinHash.matches('5392', rotated.read<String>('pin_hash')), isTrue);
-      final oldCodeResult = await repository.recoverAdmin(
-        userId: 1,
-        code: code,
-        newPin: '8462',
-      );
-      expect(oldCodeResult.success, isFalse);
     },
   );
 
@@ -433,6 +645,15 @@ class _FakeClock implements TrustedClock {
     wallMillis: wallMillis,
     elapsedMillis: elapsedMillis,
     bootId: bootId,
+  );
+}
+
+class _TestAdminSession extends SessionController {
+  @override
+  Session? build() => const Session(
+    user: LoginUser(1, 'Admin'),
+    role: UserRole.admin,
+    mustChangePin: false,
   );
 }
 

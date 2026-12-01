@@ -25,6 +25,7 @@ import '../../features/settings/presentation/audit_log_screen.dart';
 import '../../features/settings/presentation/shop_info_screen.dart';
 import '../../features/settings/presentation/receipt_settings_screen.dart';
 import '../../features/settings/presentation/users_screen.dart';
+import '../../features/settings/presentation/change_pin_screen.dart';
 import '../auth/route_access.dart';
 import '../db/app_database.dart';
 import '../theme/app_theme.dart';
@@ -106,6 +107,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/security',
         builder: (_, _) => const SecurityScreen(),
+      ),
+      GoRoute(
+        path: '/settings/change-pin',
+        builder: (_, _) => const ChangePinScreen(),
       ),
       GoRoute(
         path: '/settings/categories',

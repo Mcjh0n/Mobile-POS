@@ -15,6 +15,7 @@ class Session {
     this.pinResetBy,
     this.pinResetAt,
     this.mustSaveRecovery = false,
+    this.canRemindRecovery = false,
   });
 
   final LoginUser user;
@@ -23,6 +24,7 @@ class Session {
   final String? pinResetBy;
   final DateTime? pinResetAt;
   final bool mustSaveRecovery;
+  final bool canRemindRecovery;
 
   bool get isAdmin =>
       role == UserRole.admin && !mustChangePin && !mustSaveRecovery;

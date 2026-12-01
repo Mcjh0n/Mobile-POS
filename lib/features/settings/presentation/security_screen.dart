@@ -32,7 +32,16 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
           .read(recoveryRepositoryProvider)
           .issueForCurrentAdmin(pin);
       if (!mounted) return;
-      ref.read(sessionProvider.notifier).setRecoveryCode(code);
+      final recoveryStatus = ref.read(recoveryStatusProvider).asData?.value;
+      ref
+          .read(sessionProvider.notifier)
+          .setRecoveryCode(
+            code,
+            canRemind:
+                recoveryStatus != null &&
+                !recoveryStatus.saved &&
+                !recoveryStatus.reminderUsed,
+          );
       context.go('/recovery-code');
     } catch (error) {
       if (mounted) {
@@ -134,21 +143,11 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
                       status.saved ? 'Recovery code saved' : 'Save a recovery code so you can regain admin access.',
                       style: PosStyle.cardTitle,
                     ),
-                    if (status.activeAdmins > 1) ...[
-                      const SizedBox(height: PosStyle.small),
-                      const Text(
-                        'Another active admin can also reset your PIN.',
-                      ),
-                    ],
                     const SizedBox(height: PosStyle.gap),
                     OutlinedButton.icon(
                       onPressed: _busy ? null : _generateRecoveryCode,
                       icon: const Icon(Icons.key_outlined),
-                      label: Text(
-                        status.saved
-                            ? 'Generate a new code'
-                            : 'Show recovery code',
-                      ),
+                      label: Text('Generate new code'),
                     ),
                   ],
                 ),

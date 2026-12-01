@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -34,6 +34,7 @@ class AppDatabase extends GeneratedDatabase {
         await _createSalesReportingSchema();
         await _addProductArchiveFlag();
         await _addSecuritySchema();
+        await _addRecoveryReminderSchema();
         await customStatement(
           'INSERT INTO users (name, role, pin_hash) VALUES (?, ?, ?)',
           ['Admin', UserRole.admin.name, hash],
@@ -54,6 +55,13 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 6) await _addSaleItemCostSnapshots();
         if (from < 7) await _addCategorySchema();
         if (from < 8) await _addSecuritySchema();
+        if (from < 9) {
+          await _addRecoveryReminderSchema();
+          await customStatement(
+            'UPDATE settings SET auto_lock_minutes = 15 '
+            'WHERE auto_lock_minutes = 5',
+          );
+        }
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -172,7 +180,7 @@ class AppDatabase extends GeneratedDatabase {
       await customStatement('ALTER TABLE users ADD COLUMN $name $definition');
     }
     await customStatement(
-      'ALTER TABLE settings ADD COLUMN auto_lock_minutes INTEGER NOT NULL DEFAULT 5 '
+      'ALTER TABLE settings ADD COLUMN auto_lock_minutes INTEGER NOT NULL DEFAULT 15 '
       'CHECK (auto_lock_minutes IN (0, 1, 5, 15))',
     );
     await customStatement('''
@@ -206,6 +214,11 @@ class AppDatabase extends GeneratedDatabase {
       'CREATE INDEX audit_logs_by_actor_action ON audit_logs (actor_user_id, action)',
     );
   }
+
+  Future<void> _addRecoveryReminderSchema() => customStatement(
+    'ALTER TABLE users ADD COLUMN recovery_reminder_used INTEGER NOT NULL DEFAULT 0 '
+    'CHECK (recovery_reminder_used IN (0, 1))',
+  );
 
   Future<void> _seedDefaultCategories() async {
     for (final (index, name) in defaultProductCategories.indexed) {

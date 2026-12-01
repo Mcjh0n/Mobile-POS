@@ -29,9 +29,9 @@ final recoveryStatusProvider = FutureProvider.autoDispose<RecoveryStatus>((
 });
 
 class RecoveryStatus {
-  const RecoveryStatus({required this.saved, required this.activeAdmins});
+  const RecoveryStatus({required this.saved, this.reminderUsed = false});
   final bool saved;
-  final int activeAdmins;
+  final bool reminderUsed;
 }
 
 class RecoveryResult {
@@ -63,17 +63,20 @@ class RecoveryRepository {
     }
     final row = await _db
         .customSelect(
-          "SELECT COALESCE((SELECT recovery_saved FROM users WHERE id = ?), 0) AS saved, "
-          "(SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1) AS total",
+          'SELECT recovery_saved AS saved, recovery_reminder_used FROM users '
+          'WHERE id = ? AND role = \'admin\' AND active = 1',
           variables: [Variable(session.user.id)],
         )
-        .getSingle();
+        .getSingleOrNull();
     if (!identical(_session(), session)) {
       throw const SettingsException('Your session changed.');
     }
+    if (row == null) {
+      throw const SettingsException('The active admin account was not found.');
+    }
     return RecoveryStatus(
       saved: row.read<int>('saved') == 1,
-      activeAdmins: row.read<int>('total'),
+      reminderUsed: row.read<int>('recovery_reminder_used') == 1,
     );
   }
 
@@ -103,31 +106,7 @@ class RecoveryRepository {
     if (!checked.accepted) {
       throw SettingsException(checked.message ?? 'Incorrect admin PIN.');
     }
-    final code = RecoveryCode.generate();
-    final hash = await compute(
-      PinHash.createSecret,
-      RecoveryCode.normalize(code),
-    );
-    await _db.transaction(() async {
-      if (!identical(_session(), session) || !session.isAdmin) {
-        throw const SettingsException('Your session changed. Try again.');
-      }
-      final changed = await _db.customUpdate(
-        'UPDATE users SET recovery_hash = ?, recovery_saved = 0 '
-        'WHERE id = ? AND active = 1 AND role = \'admin\'',
-        variables: [Variable(hash), Variable(session.user.id)],
-      );
-      if (changed != 1 || !identical(_session(), session)) {
-        throw const SettingsException('Your session changed. Try again.');
-      }
-      await writeSessionAudit(
-        _db,
-        session,
-        action: 'recovery_code_generated',
-        target: session.user.name,
-      );
-    });
-    return code;
+    return RecoveryCode.generate();
   }
 
   Future<RecoveryResult> recoverAdmin({
@@ -135,9 +114,9 @@ class RecoveryRepository {
     required String code,
     required String newPin,
   }) async {
-    if (!PinHash.isValid(newPin) || PinHash.isWeak(newPin)) {
+    if (!PinHash.isFourDigitPin(newPin) || PinHash.isWeak(newPin)) {
       return const RecoveryResult(
-        message: 'Choose a strong 4 to 6 digit PIN first.',
+        message: 'Choose a 4-digit PIN that is not 1234 or all the same digit.',
       );
     }
     final lockouts = LockoutManager(_db, _clock);
@@ -187,22 +166,13 @@ class RecoveryRepository {
     }
     final name = user.read<String>('name');
     final newRecoveryCode = RecoveryCode.generate();
-    final recoveryHash = await compute(
-      PinHash.createSecret,
-      RecoveryCode.normalize(newRecoveryCode),
-    );
     final pinHash = await compute(PinHash.create, newPin);
     await _db.transaction(() async {
       final changed = await _db.customUpdate(
         'UPDATE users SET pin_hash = ?, must_change_pin = 0, pin_expires_at = NULL, '
-        'recovery_hash = ?, recovery_saved = 0, pin_reset_by = NULL, pin_reset_at = NULL '
+        'recovery_hash = NULL, recovery_saved = 0, pin_reset_by = NULL, pin_reset_at = NULL '
         'WHERE id = ? AND recovery_hash = ? AND active = 1 AND role = \'admin\'',
-        variables: [
-          Variable(pinHash),
-          Variable(recoveryHash),
-          Variable(userId),
-          Variable(stored),
-        ],
+        variables: [Variable(pinHash), Variable(userId), Variable(stored)],
       );
       if (changed != 1) {
         throw const SettingsException(
@@ -217,13 +187,6 @@ class RecoveryRepository {
         action: 'recovery_code_used',
         target: name,
         details: 'Admin PIN reset; a new code was issued',
-      );
-      await writeAuditLog(
-        _db,
-        actorId: userId,
-        actorName: name,
-        action: 'recovery_code_generated',
-        target: name,
       );
     });
     return RecoveryResult(

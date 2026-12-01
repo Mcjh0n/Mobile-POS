@@ -15,23 +15,10 @@ class PinHash {
 
   static bool isValid(String pin) => _digits.hasMatch(pin);
 
+  static bool isFourDigitPin(String pin) => RegExp(r'^[0-9]{4}$').hasMatch(pin);
+
   static bool isWeak(String pin) {
-    if (!isValid(pin)) return true;
-    if (pin.split('').toSet().length == 1) return true;
-    final ascending = List.generate(pin.length, (index) => index).every(
-      (index) =>
-          index == 0 || int.parse(pin[index]) == int.parse(pin[index - 1]) + 1,
-    );
-    final descending = List.generate(pin.length, (index) => index).every(
-      (index) =>
-          index == 0 || int.parse(pin[index]) == int.parse(pin[index - 1]) - 1,
-    );
-    if (ascending || descending) return true;
-    if (pin.length.isEven &&
-        pin.substring(0, pin.length ~/ 2) == pin.substring(pin.length ~/ 2)) {
-      return true;
-    }
-    return false;
+    return pin == '1234' || RegExp(r'^(\d)\1{3}$').hasMatch(pin);
   }
 
   static bool isLegacyFormat(String stored) =>

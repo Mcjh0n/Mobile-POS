@@ -34,7 +34,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       _error = null;
       if (digit.isEmpty) {
         if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
-      } else if (_pin.length < 6) {
+      } else if (_pin.length < (widget.changePin ? 4 : 6)) {
         _pin += digit;
       }
     });
@@ -57,9 +57,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   Future<void> _submit(int? userId) async {
     final controller = ref.read(sessionProvider.notifier);
     if (widget.changePin) {
-      if (PinHash.isWeak(_pin)) {
+      if (!PinHash.isFourDigitPin(_pin) || PinHash.isWeak(_pin)) {
         setState(() {
-          _error = 'Choose 4 to 6 digits that are not repeated or sequential.';
+          _error = 'Choose 4 digits other than 1234 or repeated digits.';
           _firstPin = null;
           _pin = '';
         });
@@ -120,7 +120,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     _lockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return timer.cancel();
       setState(() {
-        _lockSeconds = (_lockSeconds - 1).clamp(0, 900);
+        _lockSeconds = (_lockSeconds - 1).clamp(0, 300);
         if (_lockSeconds == 0) {
           timer.cancel();
           _error = null;
@@ -190,18 +190,10 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           Text(
                             widget.changePin
                                 ? (_firstPin == null
-                                      ? 'Choose a 4 to 6 digit PIN. Avoid repeated or sequential digits.'
+                                      ? 'Choose a 4-digit PIN. Avoid 1234 and repeated digits.'
                                       : 'Enter your new PIN again.')
-                                : 'Piliin ang user at ilagay ang 4–6 digit PIN.',
+                                : 'Piliin ang user at ilagay ang 4-digit PIN. Existing 6-digit PINs still work.',
                           ),
-                          if (widget.changePin && session?.isAdmin == true)
-                            const Padding(
-                              padding: EdgeInsets.only(top: PosStyle.small),
-                              child: Text(
-                                'For admin security, a 6-digit PIN is recommended.',
-                                style: PosStyle.subtitle,
-                              ),
-                            ),
                           if (widget.changePin && session?.pinResetBy != null)
                             Padding(
                               padding: const EdgeInsets.only(
@@ -234,7 +226,10 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                       ),
                                     ),
                                 ],
-                                onChanged: _busy || accounts.isEmpty
+                                onChanged:
+                                    _busy ||
+                                        accounts.isEmpty ||
+                                        pendingUserId != null
                                     ? null
                                     : (id) {
                                         setState(() {
@@ -260,11 +255,12 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                               vertical: PosStyle.inset,
                             ),
                             child: Semantics(
-                              label: '${_pin.length} of 6 PIN digits entered',
+                              label:
+                                  '${_pin.length} of ${widget.changePin ? 4 : 6} PIN digits entered',
                               excludeSemantics: true,
                               child: Text(
                                 List.generate(
-                                  6,
+                                  widget.changePin ? 4 : 6,
                                   (i) => i < _pin.length ? '●' : '○',
                                 ).join('  '),
                                 textAlign: TextAlign.center,
@@ -286,7 +282,10 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           const SizedBox(height: PosStyle.small),
                           FilledButton(
                             onPressed:
-                                enabled && _pin.length >= 4 && _pin.length <= 6
+                                enabled &&
+                                    (widget.changePin
+                                        ? _pin.length == 4
+                                        : _pin.length >= 4 && _pin.length <= 6)
                                 ? () => _submit(selected)
                                 : null,
                             child: Text(

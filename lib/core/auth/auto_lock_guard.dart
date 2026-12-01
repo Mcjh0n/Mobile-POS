@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/data/authentication.dart';
 import '../../features/settings/data/settings_repository.dart';
 import '../theme/app_theme.dart';
+import 'secure_screen.dart';
 import 'lockout.dart';
 
 class AutoLockGuard extends ConsumerStatefulWidget {
@@ -21,7 +23,7 @@ class _AutoLockGuardState extends ConsumerState<AutoLockGuard>
     with WidgetsBindingObserver {
   Timer? _idleTimer;
   int? _activeUserId;
-  int _minutes = 5;
+  int _minutes = 15;
   TrustedInstant? _backgroundInstant;
   bool _obscured = false;
 
@@ -50,7 +52,7 @@ class _AutoLockGuardState extends ConsumerState<AutoLockGuard>
         _schedule();
       }
       ref.listen(autoLockMinutesProvider, (_, next) {
-        _minutes = next.asData?.value ?? 5;
+        _minutes = next.asData?.value ?? 15;
         _schedule();
       });
     }
@@ -96,7 +98,9 @@ class _AutoLockGuardState extends ConsumerState<AutoLockGuard>
         ref.read(trustedClockProvider).read().then((instant) {
           _backgroundInstant = instant;
         });
-        if (mounted) setState(() => _obscured = true);
+        if (kReleaseMode && hideRecentAppsPreviewInRelease && mounted) {
+          setState(() => _obscured = true);
+        }
       }
       return;
     }
@@ -111,7 +115,7 @@ class _AutoLockGuardState extends ConsumerState<AutoLockGuard>
     ref.read(trustedClockProvider).read().then((after) {
       if (!mounted) return;
       final elapsed = after.elapsedMillis - before.elapsedMillis;
-      if (after.bootId != before.bootId || elapsed > 30000) {
+      if (after.bootId != before.bootId || elapsed > 60000) {
         ref.read(sessionProvider.notifier).autoLock();
       }
       setState(() => _obscured = false);

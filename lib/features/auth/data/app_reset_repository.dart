@@ -79,7 +79,7 @@ class AppResetRepository {
         ['Admin', UserRole.admin.name, defaultPinHash],
       );
       await _db.customStatement(
-        'INSERT INTO settings (id, shop_name, auto_lock_minutes) VALUES (1, ?, 5)',
+        'INSERT INTO settings (id, shop_name, auto_lock_minutes) VALUES (1, ?, 15)',
         [defaultShopName],
       );
     });

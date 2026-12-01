@@ -63,7 +63,6 @@ class SessionController extends Notifier<Session?> {
   bool _busy = false;
   int? _pendingUserId;
   String? _pendingRecoveryCode;
-  bool _logoutAfterRecovery = false;
 
   AppDatabase get _database => ref.read(databaseProvider);
   LockoutManager get _lockouts =>
@@ -78,6 +77,11 @@ class SessionController extends Notifier<Session?> {
   Future<LoginAttemptResult> login(int userId, String pin) async {
     if (_busy || state != null || !PinHash.isValid(pin)) {
       return const LoginAttemptResult(message: 'Enter a 4 to 6 digit PIN.');
+    }
+    if (_pendingUserId case final pending? when pending != userId) {
+      return const LoginAttemptResult(
+        message: 'Enter the current user’s PIN to unlock this register.',
+      );
     }
     _busy = true;
     try {
@@ -194,7 +198,7 @@ class SessionController extends Notifier<Session?> {
     if (_busy ||
         session == null ||
         !session.mustChangePin ||
-        !PinHash.isValid(pin) ||
+        !PinHash.isFourDigitPin(pin) ||
         PinHash.isWeak(pin)) {
       return const PinChangeResult();
     }
@@ -207,44 +211,31 @@ class SessionController extends Notifier<Session?> {
           )
           .getSingle();
       String? recoveryCode;
-      String? recoveryHash;
       if (session.role == UserRole.admin &&
           row.readNullable<String>('recovery_hash') == null) {
         recoveryCode = RecoveryCode.generate();
-        recoveryHash = await compute(
-          PinHash.createSecret,
-          RecoveryCode.normalize(recoveryCode),
-        );
       }
       final hash = await compute(PinHash.create, pin);
-      final updated = await _database.customUpdate(
-        'UPDATE users SET pin_hash = ?, must_change_pin = 0, pin_expires_at = NULL, '
-        'recovery_hash = COALESCE(recovery_hash, ?), recovery_saved = CASE '
-        'WHEN recovery_hash IS NULL AND ? IS NOT NULL THEN 0 ELSE recovery_saved END, '
-        'pin_reset_by = NULL, pin_reset_at = NULL WHERE id = ? AND active = 1 AND must_change_pin = 1',
-        variables: [
-          Variable(hash),
-          Variable(recoveryHash),
-          Variable(recoveryHash),
-          Variable(session.user.id),
-        ],
-      );
-      if (updated != 1) return const PinChangeResult();
-      await writeSessionAudit(
-        _database,
-        session,
-        action: 'pin_changed',
-        target: session.user.name,
-      );
-      if (recoveryCode != null) {
+      final updated = await _database.transaction(() async {
+        if (!identical(state, session)) {
+          throw StateError('The active session changed. Please try again.');
+        }
+        final count = await _database.customUpdate(
+          'UPDATE users SET pin_hash = ?, must_change_pin = 0, '
+          'pin_expires_at = NULL, pin_reset_by = NULL, pin_reset_at = NULL '
+          'WHERE id = ? AND active = 1 AND must_change_pin = 1',
+          variables: [Variable(hash), Variable(session.user.id)],
+        );
+        if (count != 1) return 0;
         await writeSessionAudit(
           _database,
           session,
-          action: 'recovery_code_generated',
+          action: 'pin_changed',
           target: session.user.name,
-          details: 'First code issued; awaiting save confirmation',
         );
-      }
+        return count;
+      });
+      if (updated != 1) return const PinChangeResult();
       _pendingRecoveryCode = recoveryCode;
       state = Session(
         user: session.user,
@@ -258,49 +249,54 @@ class SessionController extends Notifier<Session?> {
     }
   }
 
-  Future<bool> confirmRecoverySaved() async {
+  Future<void> confirmRecoverySaved() async {
     final session = state;
+    final code = _pendingRecoveryCode;
     if (session == null ||
-        !session.isAdmin ||
+        session.role != UserRole.admin ||
         !session.mustSaveRecovery ||
-        !identical(state, session)) {
-      return false;
+        code == null) {
+      throw StateError('The recovery code is no longer available.');
     }
-    final changed = await _database.transaction(() async {
-      if (!identical(state, session) || !session.isAdmin) return 0;
+    final hash = await compute(
+      PinHash.createSecret,
+      RecoveryCode.normalize(code),
+    );
+    await _database.transaction(() async {
+      if (!identical(state, session)) {
+        throw StateError('The active session changed. Please retry.');
+      }
       final count = await _database.customUpdate(
-        'UPDATE users SET recovery_saved = 1 '
-        'WHERE id = ? AND role = \'admin\' AND active = 1 '
-        'AND recovery_hash IS NOT NULL',
-        variables: [Variable(session.user.id)],
+        'UPDATE users SET recovery_hash = ?, recovery_saved = 1 '
+        'WHERE id = ? AND role = \'admin\' AND active = 1',
+        variables: [Variable(hash), Variable(session.user.id)],
       );
-      if (count != 1 || !identical(state, session)) return 0;
+      if (count != 1 || !identical(state, session)) {
+        throw StateError('Could not save the recovery code. Please retry.');
+      }
       await writeSessionAudit(
         _database,
         session,
         action: 'recovery_code_saved',
         target: session.user.name,
       );
-      return count;
-    });
-    if (changed != 1) return false;
-    _pendingRecoveryCode = null;
-    if (_logoutAfterRecovery) {
-      _logoutAfterRecovery = false;
-      logout();
-    } else {
-      state = Session(
-        user: session.user,
-        role: session.role,
-        mustChangePin: false,
+      await writeSessionAudit(
+        _database,
+        session,
+        action: 'recovery_code_generated',
+        target: session.user.name,
       );
-    }
-    return true;
+    });
+    _pendingRecoveryCode = null;
+    state = Session(
+      user: session.user,
+      role: session.role,
+      mustChangePin: false,
+    );
   }
 
-  void setRecoveryCode(String code, {bool logoutAfter = false}) {
+  void setRecoveryCode(String code, {bool canRemind = false}) {
     _pendingRecoveryCode = code;
-    _logoutAfterRecovery = logoutAfter;
     final session = state;
     if (session != null) {
       state = Session(
@@ -308,8 +304,45 @@ class SessionController extends Notifier<Session?> {
         role: session.role,
         mustChangePin: false,
         mustSaveRecovery: true,
+        canRemindRecovery: canRemind,
       );
     }
+  }
+
+  Future<void> remindRecoveryLater() async {
+    final session = state;
+    if (session == null ||
+        session.role != UserRole.admin ||
+        !session.mustSaveRecovery ||
+        !session.canRemindRecovery) {
+      throw StateError('A recovery reminder is not available.');
+    }
+    await _database.transaction(() async {
+      if (!identical(state, session)) {
+        throw StateError('The active session changed. Please retry.');
+      }
+      final count = await _database.customUpdate(
+        'UPDATE users SET recovery_saved = 0, recovery_reminder_used = 1 '
+        'WHERE id = ? AND role = \'admin\' AND active = 1 '
+        'AND recovery_reminder_used = 0',
+        variables: [Variable(session.user.id)],
+      );
+      if (count != 1) {
+        throw StateError('The recovery reminder has already been used.');
+      }
+      await writeSessionAudit(
+        _database,
+        session,
+        action: 'recovery_reminded_later',
+        target: session.user.name,
+      );
+    });
+    _pendingRecoveryCode = null;
+    state = Session(
+      user: session.user,
+      role: session.role,
+      mustChangePin: false,
+    );
   }
 
   void completeRecovery({
@@ -318,7 +351,6 @@ class SessionController extends Notifier<Session?> {
     required String recoveryCode,
   }) {
     _pendingRecoveryCode = recoveryCode;
-    _logoutAfterRecovery = true;
     state = Session(
       user: LoginUser(userId, name),
       role: UserRole.admin,
@@ -336,7 +368,6 @@ class SessionController extends Notifier<Session?> {
 
   void logout() {
     _pendingRecoveryCode = null;
-    _logoutAfterRecovery = false;
     state = null;
   }
 }
