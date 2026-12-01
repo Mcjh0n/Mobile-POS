@@ -184,7 +184,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
             PosStyle.inset,
             PosStyle.inset,
             PosStyle.inset,
-            PosStyle.center + PosStyle.roomy,
+            PosStyle.inset,
           ),
           children: [
             PosSurface(

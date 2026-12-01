@@ -40,6 +40,7 @@ abstract final class PosStyle {
   static const target = 48.0;
   static const rowHeight = 56.0;
   static const center = 64.0;
+  static const navHeight = 64.0;
   static const smallIcon = 16.0;
   static const cardRadius = BorderRadius.all(Radius.circular(28));
   static const pill = BorderRadius.all(Radius.circular(32));
@@ -157,6 +158,10 @@ abstract final class PosStyle {
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
     statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: white,
+    systemNavigationBarDividerColor: white,
+    systemNavigationBarIconBrightness: Brightness.dark,
+    systemNavigationBarContrastEnforced: false,
   );
   static const chipText = TextStyle(
     fontFamily: family,
@@ -578,11 +583,15 @@ class PosHeader extends StatelessWidget {
   );
 }
 
-EdgeInsets posPagePadding(BuildContext context) => EdgeInsets.fromLTRB(
+EdgeInsets posPagePadding(
+  BuildContext context, {
+  bool includeBottomNav = true,
+}) => EdgeInsets.fromLTRB(
   PosStyle.inset,
   PosStyle.inset,
   PosStyle.inset,
-  PosStyle.center + PosStyle.roomy + MediaQuery.viewPaddingOf(context).bottom,
+  (includeBottomNav ? PosStyle.navHeight + PosStyle.inset : PosStyle.inset) +
+      MediaQuery.viewPaddingOf(context).bottom,
 );
 
 class PosFilter extends StatelessWidget {

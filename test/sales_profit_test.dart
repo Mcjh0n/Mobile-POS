@@ -32,9 +32,9 @@ void main() {
     final range = SalesRange(day, day);
 
     await db.customStatement(
-      "INSERT INTO products (name, barcode, category, cost, price, stock) VALUES "
-      "('Tire', '001', 'Tires', 10000, 20000, 10), "
-      "('Loss item', '002', 'Parts', 30000, 20000, 10)",
+      "INSERT INTO products (name, barcode, category, category_id, cost, price, stock) VALUES "
+      "('Tire', '001', 'Tires and Wheels', (SELECT id FROM categories WHERE name = 'Tires and Wheels'), 10000, 20000, 10), "
+      "('Loss item', '002', 'Others', (SELECT id FROM categories WHERE name = 'Others'), 30000, 20000, 10)",
     );
     await db.customStatement(
       'UPDATE users SET pin_hash = ?, must_change_pin = 0 WHERE id = 1',
@@ -169,7 +169,8 @@ void main() {
     final now = DateTime.now();
     final day = localDay(now);
     await db.customStatement(
-      "INSERT INTO products (name, barcode, category, cost, price, stock) VALUES ('No cost', '003', 'Parts', 0, 12350, 2)",
+      "INSERT INTO products (name, barcode, category, category_id, cost, price, stock) "
+      "VALUES ('No cost', '003', 'Others', (SELECT id FROM categories WHERE name = 'Others'), 0, 12350, 2)",
     );
     await checkout.checkout(
       [(id: 1, barcode: '003', price: 12350, quantity: 1)],

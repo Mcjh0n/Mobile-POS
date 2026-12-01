@@ -63,7 +63,8 @@ void main() {
       expect(PinHash.matches('7890', row.read<String>('pin_hash')), isTrue);
       expect(row.read<int>('must_change_pin'), 1);
       await db.customStatement(
-        "INSERT INTO products (name, barcode, category, cost, price, stock) VALUES ('Filter', '001', 'Engine', 700, 1000, 2)",
+        "INSERT INTO products (name, barcode, category, category_id, cost, price, stock) "
+        "VALUES ('Filter', '001', 'Engine', (SELECT id FROM categories WHERE name = 'Engine'), 700, 1000, 2)",
       );
       await db.customStatement(
         'INSERT INTO sales (user_id, total, cash_received, change) VALUES (2, 1000, 1000, 0)',

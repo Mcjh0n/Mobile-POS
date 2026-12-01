@@ -7,8 +7,10 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 
 import '../data/excel_inventory.dart';
+import '../data/category_repository.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
+import '../domain/product_category.dart';
 import 'inventory_error.dart';
 import 'inventory_screen.dart';
 
@@ -24,6 +26,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
   String? _fileName;
   String? _error;
   bool _busy = false;
+  UnknownCategoryPolicy? _unknownCategoryPolicy;
 
   Future<void> _pick() async {
     setState(() {
@@ -39,6 +42,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
       setState(() {
         _rows = null;
         _fileName = null;
+        _unknownCategoryPolicy = null;
       });
       final file = files.single;
       final rows = await compute(previewWorkbook, await file.readAsBytes());
@@ -46,6 +50,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
         setState(() {
           _fileName = file.name;
           _rows = rows;
+          _unknownCategoryPolicy = null;
         });
       }
     } on FormatException catch (error) {
@@ -59,10 +64,20 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
     }
   }
 
-  Future<void> _save(List<Product> products) async {
+  Future<void> _save(
+    List<Product> products, {
+    required UnknownCategoryPolicy? unknownCategoryPolicy,
+  }) async {
     setState(() => _busy = true);
     try {
-      await ref.read(inventoryRepositoryProvider).importProducts(products);
+      await ref
+          .read(inventoryRepositoryProvider)
+          .importProducts(
+            products,
+            unknownCategoryPolicy: unknownCategoryPolicy,
+          );
+      ref.invalidate(productCategoriesProvider);
+      ref.invalidate(allProductCategoriesProvider);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Imported ${products.length} product rows.')),
@@ -79,6 +94,19 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
   Widget build(BuildContext context) {
     final rows = _rows ?? [];
     final valid = rows.map((row) => row.product).whereType<Product>().toList();
+    final categoriesState = ref.watch(allProductCategoriesProvider);
+    final categoryData = categoriesState.asData?.value;
+    final knownCategories = {
+      for (final category in categoryData ?? const <ProductCategory>[])
+        category.name.trim().toLowerCase(),
+    };
+    final unknownCategories = categoryData == null
+        ? const <String>[]
+        : valid
+              .map((product) => product.category.trim())
+              .where((name) => !knownCategories.contains(name.toLowerCase()))
+              .toSet()
+              .toList();
     final existing = {
       for (final product
           in ref.watch(inventoryProductsProvider).asData?.value ?? <Product>[])
@@ -106,6 +134,18 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
             label: const Text('Choose Excel file'),
           ),
           if (_busy) const LinearProgressIndicator(),
+          if (_fileName != null && categoryData == null) ...[
+            if (categoriesState.asError != null)
+              TextButton.icon(
+                onPressed: () => ref.invalidate(allProductCategoriesProvider),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Could not load categories. Retry'),
+              )
+            else ...[
+              const LinearProgressIndicator(),
+              const Text('Loading categories before import…'),
+            ],
+          ],
           if (_error case final error?) Text(error, style: PosStyle.errorText),
           if (_fileName case final fileName?) ...[
             const SizedBox(height: 12),
@@ -114,9 +154,67 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
               '${valid.length} valid rows • ${rows.length - valid.length} error rows',
             ),
             if (rows.isEmpty) const Text('This worksheet has no product rows.'),
+            if (unknownCategories.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              PosSurface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Unknown categories', style: PosStyle.cardTitle),
+                    const SizedBox(height: PosStyle.small),
+                    Text(unknownCategories.join(', ')),
+                    const SizedBox(height: PosStyle.small),
+                    const Text('Choose how to import these category names.'),
+                    const SizedBox(height: PosStyle.small),
+                    Wrap(
+                      spacing: PosStyle.small,
+                      runSpacing: PosStyle.small,
+                      children: [
+                        OutlinedButton(
+                          key: const ValueKey('import-create-categories'),
+                          onPressed: _busy
+                              ? null
+                              : () => setState(
+                                  () => _unknownCategoryPolicy =
+                                      UnknownCategoryPolicy.create,
+                                ),
+                          child: const Text('Create new categories'),
+                        ),
+                        OutlinedButton(
+                          key: const ValueKey('import-categories-to-others'),
+                          onPressed: _busy
+                              ? null
+                              : () => setState(
+                                  () => _unknownCategoryPolicy =
+                                      UnknownCategoryPolicy.others,
+                                ),
+                          child: const Text('Put in Others'),
+                        ),
+                      ],
+                    ),
+                    if (_unknownCategoryPolicy case final policy?)
+                      Text(
+                        policy == UnknownCategoryPolicy.create
+                            ? 'New categories will be created.'
+                            : 'Products will use Others.',
+                        style: PosStyle.subtitle,
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (valid.isNotEmpty)
               FilledButton(
-                onPressed: _busy ? null : () => _save(valid),
+                onPressed:
+                    _busy ||
+                        categoryData == null ||
+                        (unknownCategories.isNotEmpty &&
+                            _unknownCategoryPolicy == null)
+                    ? null
+                    : () => _save(
+                        valid,
+                        unknownCategoryPolicy: _unknownCategoryPolicy,
+                      ),
                 child: const Text('Save valid rows'),
               ),
             for (final row in rows)

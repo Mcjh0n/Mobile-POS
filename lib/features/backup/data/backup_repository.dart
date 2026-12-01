@@ -28,6 +28,8 @@ final backupRepositoryProvider = Provider<BackupRepository>(
 
 const _tables = [
   'users',
+  'categories',
+  'category_migration_log',
   'products',
   'settings',
   'sales',
@@ -178,7 +180,20 @@ int _validateBackup((String, int) input) {
       "SELECT name, type FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' "
       "AND type IN ('table', 'view', 'trigger')",
     );
-    final required = version == 1 ? _tables.take(6) : _tables;
+    const legacyTables = [
+      'users',
+      'products',
+      'settings',
+      'sales',
+      'sale_items',
+      'stock_logs',
+      'sale_reversals',
+    ];
+    final required = version == 1
+        ? legacyTables.take(6)
+        : version < 7
+        ? legacyTables
+        : _tables;
     if (tables.length != required.length ||
         tables.any(
           (row) => row['type'] != 'table' || !required.contains(row['name']),

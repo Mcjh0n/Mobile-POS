@@ -4,6 +4,7 @@ class Product {
     required this.name,
     required this.barcode,
     required this.category,
+    this.categoryId,
     this.cost,
     required this.price,
     required this.stock,
@@ -14,6 +15,7 @@ class Product {
   final String name;
   final String barcode;
   final String category;
+  final int? categoryId;
   final int? cost;
   final int price;
   final int stock;

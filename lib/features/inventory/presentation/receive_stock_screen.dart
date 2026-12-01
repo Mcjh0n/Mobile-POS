@@ -88,7 +88,7 @@ class _ReceiveStockScreenState extends ConsumerState<ReceiveStockScreen> {
           Positioned(
             left: PosStyle.inset,
             right: PosStyle.inset,
-            bottom: PosStyle.inset,
+            bottom: PosStyle.inset + MediaQuery.viewPaddingOf(context).bottom,
             child: PosSurface(
               child: Column(
                 children: [

@@ -54,8 +54,9 @@ void main() {
     expect(sessionRedirect(cashier, '/inventory/edit/1'), '/inventory');
 
     await db.customStatement(
-      "INSERT INTO products (name, barcode, category, cost, price, stock) VALUES "
-      "('Tire', '001', 'Tires', 140, 900, 45), ('Pad', '002', 'Brakes', 100, 700, 8)",
+      "INSERT INTO products (name, barcode, category, category_id, cost, price, stock) VALUES "
+      "('Tire', '001', 'Tires and Wheels', (SELECT id FROM categories WHERE name = 'Tires and Wheels'), 140, 900, 45), "
+      "('Pad', '002', 'Brakes', (SELECT id FROM categories WHERE name = 'Brakes'), 100, 700, 8)",
     );
     Future<void> sale(int id, DateTime created, {bool reversed = false}) async {
       await db.customStatement(

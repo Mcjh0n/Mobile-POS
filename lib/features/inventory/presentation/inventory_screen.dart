@@ -7,8 +7,11 @@ import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
+import '../data/category_repository.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
+import '../domain/product_category.dart';
+import 'category_picker_sheet.dart';
 import 'inventory_error.dart';
 import 'quick_add_stock_sheet.dart';
 
@@ -30,11 +33,36 @@ class InventoryScreen extends ConsumerStatefulWidget {
 }
 
 class _InventoryScreenState extends ConsumerState<InventoryScreen> {
+  final _searchController = TextEditingController();
   String _search = '';
+  int? _categoryFilterId;
   bool _lowOnly = false;
   bool _deleting = false;
   bool _exporting = false;
   _InventorySort _sort = _InventorySort.name;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chooseCategory(
+    List<ProductCategory> categories, {
+    required bool admin,
+  }) async {
+    final selected = await showProductCategoryPicker(
+      context: context,
+      categories: categories,
+      selectedId: _categoryFilterId,
+      onCreate: admin
+          ? (name) => ref.read(categoryRepositoryProvider).create(name)
+          : null,
+    );
+    if (mounted && selected != null) {
+      setState(() => _categoryFilterId = selected.id);
+    }
+  }
 
   Future<void> _remove(Product product) async {
     if (_deleting) return;
@@ -114,6 +142,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   Widget build(BuildContext context) {
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final products = ref.watch(inventoryProductsProvider);
+    final categoriesState = ref.watch(allProductCategoriesProvider);
+    final categories =
+        categoriesState.asData?.value ?? const <ProductCategory>[];
+    final selectedCategory = categories
+        .where((category) => category.id == _categoryFilterId)
+        .firstOrNull;
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -128,12 +162,49 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               const Text('Inventory', style: PosStyle.greeting),
               const SizedBox(height: PosStyle.gap),
               TextField(
+                controller: _searchController,
                 decoration: const InputDecoration(
                   labelText: 'Search name or barcode',
                   prefixIcon: Icon(Icons.search_outlined),
                 ),
                 onChanged: (value) =>
                     setState(() => _search = value.trim().toLowerCase()),
+              ),
+              const SizedBox(height: PosStyle.gap),
+              Wrap(
+                spacing: PosStyle.small,
+                runSpacing: PosStyle.small,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('inventory-category-filter'),
+                    onPressed: categoriesState.isLoading
+                        ? null
+                        : () => _chooseCategory(categories, admin: admin),
+                    icon: const Icon(Icons.filter_list_outlined),
+                    label: const Text('Category'),
+                  ),
+                  if (selectedCategory != null)
+                    InputChip(
+                      key: const ValueKey('inventory-active-category'),
+                      label: Text(selectedCategory.name),
+                      onDeleted: () => setState(() => _categoryFilterId = null),
+                    ),
+                  if (_categoryFilterId != null ||
+                      _lowOnly ||
+                      _search.isNotEmpty)
+                    TextButton.icon(
+                      key: const ValueKey('inventory-clear-filters'),
+                      onPressed: () => setState(() {
+                        _categoryFilterId = null;
+                        _lowOnly = false;
+                        _search = '';
+                        _searchController.clear();
+                      }),
+                      icon: const Icon(Icons.clear_all),
+                      label: const Text('Clear all'),
+                    ),
+                ],
               ),
               const SizedBox(height: PosStyle.gap),
               LayoutBuilder(
@@ -228,6 +299,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   .where(
                     (item) =>
                         (!_lowOnly || item.isLow) &&
+                        (_categoryFilterId == null ||
+                            item.categoryId == _categoryFilterId) &&
                         (item.name.toLowerCase().contains(_search) ||
                             item.barcode.toLowerCase().contains(_search)),
                   )
@@ -493,7 +566,7 @@ class ProductDetails extends ConsumerWidget {
     final products = ref.watch(inventoryProductsProvider);
     return InventoryActionPage(
       child: ListView(
-        padding: posPagePadding(context),
+        padding: posPagePadding(context, includeBottomNav: false),
         children: [
           ...products.when(
             loading: () => [const PosSkeleton()],

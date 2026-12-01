@@ -8,8 +8,10 @@ import 'package:pos_mobile/core/theme/app_theme.dart';
 import 'package:pos_mobile/core/widgets/settings_row.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
+import 'package:pos_mobile/features/inventory/data/category_repository.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
+import 'package:pos_mobile/features/inventory/domain/product_category.dart';
 import 'package:pos_mobile/features/printer/data/printer_repository.dart';
 import 'package:pos_mobile/features/sales/data/sales_repository.dart';
 import 'package:pos_mobile/features/sales/domain/sales_range.dart';
@@ -523,6 +525,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('docked navigation reaches the bottom with both system insets', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetViewPadding);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final bottomInset in [24.0, 48.0]) {
+      tester.view.viewPadding = FakeViewPadding(bottom: bottomInset);
+      await _open(tester, '/home', size: const Size(360, 800));
+      final nav = find.byKey(const ValueKey('pos-docked-bottom-nav'));
+      final rect = tester.getRect(nav);
+      expect(rect.left, 0);
+      expect(rect.right, 360);
+      expect(rect.bottom, 800);
+      expect(rect.height, 64 + bottomInset);
+      final cashier = tester.getRect(find.byTooltip('Cashier'));
+      final cashierLabel = tester.getRect(
+        find.byKey(const ValueKey('pos-nav-cashier-label')),
+      );
+      expect(cashier.center.dx, 180);
+      expect(cashier.top, lessThan(rect.top));
+      expect(cashierLabel.bottom, lessThanOrEqualTo(rect.bottom));
+      await _reveal(tester, find.text('Receipt #14'));
+      expect(
+        tester.getRect(find.text('Receipt #14')).bottom,
+        lessThanOrEqualTo(rect.top),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('Shop info actions stay above the keyboard at 360px', (
     tester,
   ) async {
@@ -610,6 +644,29 @@ Future<void> _open(
           ),
         ),
         inventoryProductsProvider.overrideWith((ref) async => const [_product]),
+        productCategoriesProvider.overrideWith(
+          (ref) async => const [
+            ProductCategory(
+              id: 1,
+              name: 'Engine',
+              sortOrder: 0,
+              isActive: true,
+              isDefault: true,
+            ),
+          ],
+        ),
+        allProductCategoriesProvider.overrideWith(
+          (ref) async => const [
+            ProductCategory(
+              id: 1,
+              name: 'Engine',
+              sortOrder: 0,
+              isActive: true,
+              isDefault: true,
+            ),
+          ],
+        ),
+        categoryMigrationReportProvider.overrideWith((ref) async => const []),
         cashierSearchProvider.overrideWith(
           (ref, query) async => query.isEmpty
               ? const []

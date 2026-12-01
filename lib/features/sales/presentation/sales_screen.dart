@@ -308,9 +308,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               PosStyle.inset,
               PosStyle.inset,
               PosStyle.inset,
-              PosStyle.center +
-                  PosStyle.roomy +
-                  MediaQuery.viewPaddingOf(context).bottom,
+              posPagePadding(context).bottom,
             ),
             sliver: SliverList(
               delegate: SliverChildListDelegate(

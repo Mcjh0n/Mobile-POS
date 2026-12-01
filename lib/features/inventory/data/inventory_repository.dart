@@ -9,6 +9,7 @@ import '../../auth/domain/session.dart';
 import '../../sales/data/sales_repository.dart';
 import 'excel_inventory.dart';
 import '../domain/product.dart';
+import '../domain/product_category.dart';
 
 final Provider<InventoryRepository> inventoryRepositoryProvider =
     Provider<InventoryRepository>((ref) {
@@ -65,10 +66,12 @@ class InventoryRepository {
     final session = _authorize();
     final rows = await _db
         .customSelect(
-          'SELECT id, name, barcode, category, price, stock, low_stock_level'
-          '${session.isAdmin ? ', cost' : ''} FROM products '
+          'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
+          'p.category_id, p.price, p.stock, p.low_stock_level'
+          '${session.isAdmin ? ', p.cost' : ''} FROM products p '
+          'LEFT JOIN categories c ON c.id = p.category_id '
           'WHERE archived = 0 '
-          'ORDER BY name COLLATE NOCASE, id',
+          'ORDER BY p.name COLLATE NOCASE, p.id',
         )
         .get();
     if (!identical(session, _authorize())) {
@@ -81,6 +84,7 @@ class InventoryRepository {
             name: row.read<String>('name'),
             barcode: row.read<String>('barcode'),
             category: row.read<String>('category'),
+            categoryId: row.read<int?>('category_id'),
             cost: session.isAdmin ? row.read<int>('cost') : null,
             price: row.read<int>('price'),
             stock: row.read<int>('stock'),
@@ -96,7 +100,21 @@ class InventoryRepository {
     if (!identical(session, _authorize(admin: true))) {
       throw const InventoryException('Your session changed.');
     }
-    return exportInventoryWorkbook(products);
+    final categories = await _db
+        .customSelect(
+          'SELECT name, is_active FROM categories ORDER BY sort_order, name COLLATE NOCASE',
+        )
+        .get();
+    return exportInventoryWorkbook(
+      products,
+      categories: [
+        for (final row in categories)
+          (
+            name: row.read<String>('name'),
+            active: row.read<int>('is_active') == 1,
+          ),
+      ],
+    );
   }
 
   Future<List<Product>> searchForCashier(String query) async {
@@ -105,11 +123,13 @@ class InventoryRepository {
     if (value.isEmpty) return const [];
     final rows = await _db
         .customSelect(
-          'SELECT id, name, barcode, category, price, stock, low_stock_level '
-          'FROM products WHERE archived = 0 AND '
-          '(instr(lower(name), lower(?)) > 0 OR '
-          'instr(lower(barcode), lower(?)) > 0) '
-          'ORDER BY name COLLATE NOCASE, id LIMIT 10',
+          'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
+          'p.category_id, p.price, p.stock, p.low_stock_level '
+          'FROM products p LEFT JOIN categories c ON c.id = p.category_id '
+          'WHERE p.archived = 0 AND '
+          '(instr(lower(p.name), lower(?)) > 0 OR '
+          'instr(lower(p.barcode), lower(?)) > 0) '
+          'ORDER BY p.name COLLATE NOCASE, p.id LIMIT 10',
           variables: [Variable(value), Variable(value)],
         )
         .get();
@@ -123,8 +143,10 @@ class InventoryRepository {
     final session = _authorize(admin: true);
     final row = await _db
         .customSelect(
-          'SELECT id, name, barcode, category, cost, price, stock, low_stock_level '
-          'FROM products WHERE barcode = ? AND archived = 0 LIMIT 1',
+          'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
+          'p.category_id, p.cost, p.price, p.stock, p.low_stock_level '
+          'FROM products p LEFT JOIN categories c ON c.id = p.category_id '
+          'WHERE p.barcode = ? AND p.archived = 0 LIMIT 1',
           variables: [Variable(barcode)],
         )
         .getSingleOrNull();
@@ -138,6 +160,7 @@ class InventoryRepository {
             name: row.read<String>('name'),
             barcode: row.read<String>('barcode'),
             category: row.read<String>('category'),
+            categoryId: row.read<int?>('category_id'),
             cost: row.read<int>('cost'),
             price: row.read<int>('price'),
             stock: row.read<int>('stock'),
@@ -176,8 +199,10 @@ class InventoryRepository {
     final session = _authorize();
     final row = await _db
         .customSelect(
-          'SELECT id, name, barcode, category, price, stock, low_stock_level '
-          'FROM products WHERE barcode = ? AND archived = 0 LIMIT 1',
+          'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
+          'p.category_id, p.price, p.stock, p.low_stock_level '
+          'FROM products p LEFT JOIN categories c ON c.id = p.category_id '
+          'WHERE p.barcode = ? AND p.archived = 0 LIMIT 1',
           variables: [Variable(barcode)],
         )
         .getSingleOrNull();
@@ -192,6 +217,7 @@ class InventoryRepository {
     name: row.read<String>('name'),
     barcode: row.read<String>('barcode'),
     category: row.read<String>('category'),
+    categoryId: row.read<int?>('category_id'),
     price: row.read<int>('price'),
     stock: row.read<int>('stock'),
     lowStockLevel: row.read<int>('low_stock_level'),
@@ -200,7 +226,10 @@ class InventoryRepository {
   Future<void> save(Product product, {int? id, required String reason}) =>
       _write(() => _save(product, id, reason));
 
-  Future<void> importProducts(List<Product> products) => _write(() async {
+  Future<void> importProducts(
+    List<Product> products, {
+    UnknownCategoryPolicy? unknownCategoryPolicy,
+  }) => _write(() async {
     for (final product in products) {
       final existing = await _byBarcode(product.barcode);
       if (existing?.read<int>('archived') == 1) {
@@ -208,7 +237,43 @@ class InventoryRepository {
           'Barcode ${product.barcode} belongs to archived product ${existing!.read<String>('name')}.',
         );
       }
-      await _save(product, existing?.read<int>('id'), 'Excel import');
+      final categoryName = product.category.trim();
+      var category = await _categoryByName(categoryName);
+      if (category == null) {
+        if (unknownCategoryPolicy == null) {
+          throw InventoryException(
+            'Unknown category “$categoryName”. Choose how to import it.',
+          );
+        }
+        if (unknownCategoryPolicy == UnknownCategoryPolicy.others) {
+          category = await _categoryByName('Others');
+        } else {
+          await _db.customStatement(
+            'INSERT INTO categories (name, sort_order, is_active, is_default) '
+            'VALUES (?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories), 1, 0)',
+            [categoryName],
+          );
+          category = await _categoryByName(categoryName);
+        }
+      }
+      if (category == null) {
+        throw const InventoryException('The Others category is unavailable.');
+      }
+      await _save(
+        Product(
+          id: product.id,
+          name: product.name,
+          barcode: product.barcode,
+          category: category.read<String>('name'),
+          categoryId: category.read<int>('id'),
+          cost: product.cost,
+          price: product.price,
+          stock: product.stock,
+          lowStockLevel: product.lowStockLevel,
+        ),
+        existing?.read<int>('id'),
+        'Excel import',
+      );
     }
   });
 
@@ -291,10 +356,24 @@ class InventoryRepository {
         'That barcode already belongs to ${duplicate.read<String>('name')}.',
       );
     }
+    final category = product.categoryId == null
+        ? await _categoryByName(canonicalCategoryName(product.category))
+        : await _db
+              .customSelect(
+                'SELECT id, name FROM categories WHERE id = ?',
+                variables: [Variable(product.categoryId!)],
+              )
+              .getSingleOrNull();
+    if (category == null) {
+      throw InventoryException('Unknown category “${product.category}”.');
+    }
+    final categoryId = category.read<int>('id');
+    final categoryName = category.read<String>('name');
     final fields = [
       product.name,
       product.barcode,
-      product.category,
+      categoryName,
+      categoryId,
       product.cost!,
       product.price,
       product.lowStockLevel,
@@ -302,14 +381,14 @@ class InventoryRepository {
     var previous = 0;
     if (id == null) {
       id = await _db.customInsert(
-        'INSERT INTO products (name, barcode, category, cost, price, low_stock_level) '
-        'VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO products (name, barcode, category, category_id, cost, price, low_stock_level) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?)',
         variables: fields.map((value) => Variable(value)).toList(),
       );
     } else {
       previous = (await _existing(id)).read<int>('stock');
       await _db.customStatement(
-        'UPDATE products SET name = ?, barcode = ?, category = ?, cost = ?, '
+        'UPDATE products SET name = ?, barcode = ?, category = ?, category_id = ?, cost = ?, '
         'price = ?, low_stock_level = ? WHERE id = ?',
         [...fields, id],
       );
@@ -325,6 +404,14 @@ class InventoryRepository {
       reason: reason,
     );
   }
+
+  Future<QueryRow?> _categoryByName(String name) => _db
+      .customSelect(
+        'SELECT id, name FROM categories '
+        'WHERE lower(trim(name)) = lower(trim(?))',
+        variables: [Variable(name)],
+      )
+      .getSingleOrNull();
 }
 
 class InventoryException implements Exception {

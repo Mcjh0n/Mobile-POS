@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
@@ -6,7 +7,12 @@ import 'core/theme/app_theme.dart';
 import 'features/backup/data/backup_repository.dart';
 import 'features/printer/data/printer_repository.dart';
 
-void main() => runApp(const _PosRoot());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(PosStyle.overlay);
+  runApp(const _PosRoot());
+}
 
 class _PosRoot extends StatefulWidget {
   const _PosRoot();

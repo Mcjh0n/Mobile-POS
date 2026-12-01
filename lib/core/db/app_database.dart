@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -30,6 +30,7 @@ class AppDatabase extends GeneratedDatabase {
         for (final statement in _schema) {
           await customStatement(statement);
         }
+        await _seedDefaultCategories();
         await _createSalesReportingSchema();
         await _addProductArchiveFlag();
         await customStatement(
@@ -50,6 +51,7 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 4) await _addReceiptSnapshotSchema();
         if (from < 5) await _addStockLogMetadata();
         if (from < 6) await _addSaleItemCostSnapshots();
+        if (from < 7) await _addCategorySchema();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -93,6 +95,81 @@ class AppDatabase extends GeneratedDatabase {
       'CREATE INDEX IF NOT EXISTS sale_items_by_product_sale ON sale_items (product_id, sale_id)',
     );
   }
+
+  Future<void> _addCategorySchema() async {
+    await customStatement('''
+      CREATE TABLE categories (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+        is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+      )
+    ''');
+    await customStatement(
+      'CREATE UNIQUE INDEX categories_name_unique ON categories (lower(trim(name)))',
+    );
+    await customStatement('''
+      CREATE TABLE category_migration_log (
+        id INTEGER PRIMARY KEY,
+        from_category TEXT NOT NULL,
+        to_category TEXT NOT NULL,
+        product_count INTEGER NOT NULL CHECK (product_count >= 0),
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    ''');
+    await _seedDefaultCategories();
+    await customStatement(
+      'ALTER TABLE products ADD COLUMN category_id INTEGER REFERENCES categories(id)',
+    );
+    await customStatement(
+      'CREATE INDEX products_by_category ON products (category_id)',
+    );
+
+    final oldCategories = await customSelect(
+      'SELECT category, COUNT(*) AS product_count FROM products '
+      'GROUP BY category COLLATE BINARY ORDER BY category COLLATE NOCASE',
+    ).get();
+    for (final row in oldCategories) {
+      final original = row.read<String>('category');
+      final target = canonicalCategoryName(original);
+      var category = await _categoryByName(target);
+      if (category == null) {
+        await customStatement(
+          'INSERT INTO categories (name, sort_order, is_active, is_default) '
+          'VALUES (?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories), 1, 0)',
+          [target],
+        );
+        category = await _categoryByName(target);
+      }
+      final id = category!.read<int>('id');
+      final categoryName = category.read<String>('name');
+      await customStatement(
+        'UPDATE products SET category_id = ?, category = ? WHERE category = ?',
+        [id, categoryName, original],
+      );
+      await customStatement(
+        'INSERT INTO category_migration_log '
+        '(from_category, to_category, product_count) VALUES (?, ?, ?)',
+        [original, categoryName, row.read<int>('product_count')],
+      );
+    }
+  }
+
+  Future<void> _seedDefaultCategories() async {
+    for (final (index, name) in defaultProductCategories.indexed) {
+      await customStatement(
+        'INSERT OR IGNORE INTO categories '
+        '(name, sort_order, is_active, is_default) VALUES (?, ?, 1, 1)',
+        [name, index],
+      );
+    }
+  }
+
+  Future<QueryRow?> _categoryByName(String name) => customSelect(
+    'SELECT id, name FROM categories WHERE lower(trim(name)) = lower(trim(?))',
+    variables: [Variable(name)],
+  ).getSingleOrNull();
 
   Future<void> _addReceiptSnapshotSchema() async {
     await customStatement('ALTER TABLE sales ADD COLUMN receipt_snapshot TEXT');
@@ -205,17 +282,38 @@ const _schema = [
   )
   ''',
   '''
+  CREATE TABLE categories (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+  )
+  ''',
+  'CREATE UNIQUE INDEX categories_name_unique ON categories (lower(trim(name)))',
+  '''
+  CREATE TABLE category_migration_log (
+    id INTEGER PRIMARY KEY,
+    from_category TEXT NOT NULL,
+    to_category TEXT NOT NULL,
+    product_count INTEGER NOT NULL CHECK (product_count >= 0),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )
+  ''',
+  '''
   CREATE TABLE products (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     barcode TEXT NOT NULL UNIQUE,
     category TEXT NOT NULL,
+    category_id INTEGER NOT NULL REFERENCES categories(id),
     cost INTEGER NOT NULL CHECK (cost >= 0),
     price INTEGER NOT NULL CHECK (price >= 0),
     stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
     low_stock_level INTEGER NOT NULL DEFAULT 0 CHECK (low_stock_level >= 0)
   )
   ''',
+  'CREATE INDEX products_by_category ON products (category_id)',
   '''
   CREATE TABLE sales (
     id INTEGER PRIMARY KEY,
@@ -267,3 +365,56 @@ const _schema = [
   )
   ''',
 ];
+
+const defaultProductCategories = [
+  'Engine',
+  'Transmission and Drive',
+  'Brakes',
+  'Tires and Wheels',
+  'Electrical and Battery',
+  'Lights and Bulbs',
+  'Suspension',
+  'Filters',
+  'Oils and Lubricants',
+  'Body and Frame',
+  'Cables and Controls',
+  'Accessories',
+  'Tools',
+  'Others',
+];
+
+String canonicalCategoryName(String original) {
+  final normalized = original.trim().toLowerCase();
+  const aliases = {
+    'transmission': 'Transmission and Drive',
+    'drive': 'Transmission and Drive',
+    'brake': 'Brakes',
+    'tire': 'Tires and Wheels',
+    'tires': 'Tires and Wheels',
+    'wheel': 'Tires and Wheels',
+    'wheels': 'Tires and Wheels',
+    'electrical': 'Electrical and Battery',
+    'battery': 'Electrical and Battery',
+    'light': 'Lights and Bulbs',
+    'lights': 'Lights and Bulbs',
+    'bulb': 'Lights and Bulbs',
+    'bulbs': 'Lights and Bulbs',
+    'filter': 'Filters',
+    'oil': 'Oils and Lubricants',
+    'lubricant': 'Oils and Lubricants',
+    'lubricants': 'Oils and Lubricants',
+    'body': 'Body and Frame',
+    'frame': 'Body and Frame',
+    'cable': 'Cables and Controls',
+    'control': 'Cables and Controls',
+    'controls': 'Cables and Controls',
+    'accessory': 'Accessories',
+    'tool': 'Tools',
+    'other': 'Others',
+  };
+  if (aliases[normalized] case final canonical?) return canonical;
+  for (final category in defaultProductCategories) {
+    if (category.toLowerCase() == normalized) return category;
+  }
+  return normalized.isEmpty ? 'Others' : original.trim();
+}

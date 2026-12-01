@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,6 +9,7 @@ import '../../features/backup/presentation/backup_screen.dart';
 import '../../features/cashier/presentation/cashier_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/inventory/presentation/inventory_import.dart';
+import '../../features/inventory/presentation/categories_screen.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
 import '../../features/inventory/presentation/product_editor.dart';
 import '../../features/inventory/presentation/receive_stock_screen.dart';
@@ -75,6 +77,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/settings/users', builder: (_, _) => const UsersScreen()),
+      GoRoute(
+        path: '/settings/categories',
+        builder: (_, _) => const CategoriesScreen(),
+      ),
       GoRoute(
         path: '/settings/backup',
         builder: (_, _) => const BackupScreen(),
@@ -162,60 +168,138 @@ class _PosShell extends ConsumerWidget {
     return Scaffold(
       body: Column(
         children: [
-          RepaintBoundary(
-            child: PosHeader(
-              shop: shopName,
-              user: user,
-              full: shell.currentIndex == _Tab.home.index,
-              onAlerts: () => showLowStockAlerts(context),
-            ),
+          PosHeader(
+            shop: shopName,
+            user: user,
+            full: shell.currentIndex == _Tab.home.index,
+            onAlerts: () => showLowStockAlerts(context),
           ),
           Expanded(child: SafeArea(top: false, bottom: false, child: shell)),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            PosStyle.inset,
-            0,
-            PosStyle.inset,
-            PosStyle.small,
-          ),
-          child: Stack(
-            alignment: Alignment.bottomCenter,
-            children: [
-              const Positioned.fill(
-                top: PosStyle.gap,
-                child: RepaintBoundary(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: PosStyle.white,
-                      borderRadius: PosStyle.pill,
-                      boxShadow: PosStyle.shadow,
-                    ),
-                  ),
-                ),
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+      bottomNavigationBar: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: PosStyle.overlay,
+        child: _DockedNavigationBar(shell: shell),
+      ),
+    );
+  }
+}
+
+class _DockedNavigationBar extends StatelessWidget {
+  const _DockedNavigationBar({required this.shell});
+
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    return Container(
+      key: const ValueKey('pos-docked-bottom-nav'),
+      height: PosStyle.navHeight + safeBottom,
+      padding: EdgeInsets.only(bottom: safeBottom),
+      decoration: const BoxDecoration(
+        color: PosStyle.white,
+        border: Border(top: BorderSide(color: PosStyle.border, width: 1)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      child: SizedBox(
+        height: PosStyle.navHeight,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: Row(
                 children: [
                   for (final (index, tab) in _Tab.values.indexed)
                     Expanded(
-                      child: _Destination(
-                        tab: tab,
-                        selected: shell.currentIndex == index,
-                        onTap: () => shell.goBranch(index),
-                      ),
+                      child: tab == _Tab.cashier
+                          ? const SizedBox.expand()
+                          : _Destination(
+                              tab: tab,
+                              selected: shell.currentIndex == index,
+                              onTap: () => shell.goBranch(index),
+                            ),
                     ),
                 ],
               ),
-            ],
-          ),
+            ),
+            Positioned(
+              top: -22,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _CashierDestination(
+                      selected: shell.currentIndex == _Tab.cashier.index,
+                      onTap: () => shell.goBranch(_Tab.cashier.index),
+                    ),
+                    ExcludeSemantics(
+                      child: Text(
+                        'Cashier',
+                        key: const ValueKey('pos-nav-cashier-label'),
+                        textScaler: TextScaler.noScaling,
+                        style: PosStyle.navLabel.copyWith(
+                          height: 1,
+                          color: shell.currentIndex == _Tab.cashier.index
+                              ? PosStyle.blue
+                              : PosStyle.chipInk,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+class _CashierDestination extends StatelessWidget {
+  const _CashierDestination({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: 'Cashier',
+    child: Tooltip(
+      message: 'Cashier',
+      child: Material(
+        color: PosStyle.white,
+        shape: const CircleBorder(),
+        elevation: 3,
+        shadowColor: const Color(0x24020B24),
+        child: Padding(
+          padding: const EdgeInsets.all(PosStyle.ring),
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Ink(
+              width: 64,
+              height: 64,
+              decoration: const BoxDecoration(
+                color: PosStyle.blue,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.point_of_sale_outlined,
+                size: 24,
+                color: PosStyle.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Destination extends StatelessWidget {
@@ -230,35 +314,6 @@ class _Destination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (tab == _Tab.cashier) {
-      return Semantics(
-        selected: selected,
-        child: Center(
-          heightFactor: 1,
-          child: RepaintBoundary(
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: PosStyle.white,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(PosStyle.ring),
-                child: IconButton.filled(
-                  tooltip: 'Cashier',
-                  onPressed: onTap,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size.square(
-                      PosStyle.center - 2 * PosStyle.ring,
-                    ),
-                  ),
-                  icon: Icon(tab.icon),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
     final color = selected ? PosStyle.blue : PosStyle.chipInk;
     return Semantics(
       selected: selected,
@@ -268,23 +323,23 @@ class _Destination extends StatelessWidget {
         child: InkWell(
           borderRadius: PosStyle.pill,
           onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: PosStyle.target),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: PosStyle.small),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(tab.icon, color: color),
-                  Text(
-                    tab.label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: PosStyle.navLabel.copyWith(color: color),
-                  ),
-                ],
-              ),
+          child: SizedBox(
+            width: double.infinity,
+            height: PosStyle.navHeight,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.max,
+              children: [
+                Icon(tab.icon, size: 24, color: color),
+                Text(
+                  tab.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  textScaler: TextScaler.noScaling,
+                  style: PosStyle.navLabel.copyWith(color: color),
+                ),
+              ],
             ),
           ),
         ),

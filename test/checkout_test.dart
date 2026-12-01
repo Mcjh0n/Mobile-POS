@@ -23,8 +23,8 @@ void main() {
     );
     for (final (name, barcode) in [('Filter', '001'), ('Belt', '002')]) {
       await db.customStatement(
-        'INSERT INTO products (name, barcode, category, cost, price, stock) '
-        "VALUES (?, ?, 'Engine', 900, 1500, 3)",
+        'INSERT INTO products (name, barcode, category, category_id, cost, price, stock) '
+        "VALUES (?, ?, 'Engine', (SELECT id FROM categories WHERE name = 'Engine'), 900, 1500, 3)",
         [name, barcode],
       );
     }

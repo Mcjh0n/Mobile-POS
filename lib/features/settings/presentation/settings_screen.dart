@@ -174,6 +174,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               enabled: !activity.paying,
             ),
           ]),
+        _group('Inventory', [
+          _link(
+            context,
+            'Categories',
+            Icons.category_outlined,
+            '/settings/categories',
+            subtitle: admin ? 'Manage product categories' : 'Browse categories',
+          ),
+        ]),
         _group('Account', [
           if (session != null)
             SettingsRow(

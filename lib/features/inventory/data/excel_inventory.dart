@@ -70,7 +70,10 @@ List<ImportRow> previewWorkbook(Uint8List bytes) {
   return preview;
 }
 
-Uint8List exportInventoryWorkbook(List<Product> products) {
+Uint8List exportInventoryWorkbook(
+  List<Product> products, {
+  List<({String name, bool active})>? categories,
+}) {
   final workbook = Excel.createExcel();
   final sheet = workbook['Sheet1'];
   const headerRow = 0;
@@ -122,6 +125,28 @@ Uint8List exportInventoryWorkbook(List<Product> products) {
     firstRow: firstDataRow,
     rowCount: totalRow + 1,
     moneyColumns: [5, 6, 7, 8],
+  );
+  final categorySheet = workbook['Categories'];
+  categorySheet.appendRow([TextCellValue('Category'), TextCellValue('Status')]);
+  final reference =
+      categories ??
+      products
+          .map((product) => product.category)
+          .toSet()
+          .map((name) => (name: name, active: true))
+          .toList();
+  for (final category in reference) {
+    categorySheet.appendRow([
+      safeExcelText(category.name),
+      TextCellValue(category.active ? 'Active' : 'Hidden'),
+    ]);
+  }
+  formatExcelHeader(categorySheet, 0, 2);
+  formatExcelColumns(
+    categorySheet,
+    firstRow: 1,
+    rowCount: reference.length + 1,
+    moneyColumns: const [],
   );
   return encodeExcel(workbook, frozenRows: const {1: 1});
 }

@@ -48,7 +48,8 @@ void main() {
           [PinHash.create('8642')],
         );
         await original.customStatement(
-          "INSERT INTO products (name, barcode, category, cost, price, stock) VALUES ('Filter', '001', 'Engine', 800, 2000, 5)",
+          "INSERT INTO products (name, barcode, category, category_id, cost, price, stock) "
+          "VALUES ('Filter', '001', 'Engine', (SELECT id FROM categories WHERE name = 'Engine'), 800, 2000, 5)",
         );
         await checkout.checkout(
           [(id: 1, barcode: '001', price: 2000, quantity: 2)],
@@ -79,6 +80,10 @@ void main() {
           'ALTER TABLE stock_logs DROP COLUMN new_cost',
           'DROP INDEX products_by_name',
           'DROP INDEX products_by_barcode',
+          'DROP INDEX products_by_category',
+          'ALTER TABLE products DROP COLUMN category_id',
+          'DROP TABLE category_migration_log',
+          'DROP TABLE categories',
           'DROP TABLE sale_reversals',
           'DROP INDEX sales_by_date',
           'DROP INDEX sale_items_by_sale',

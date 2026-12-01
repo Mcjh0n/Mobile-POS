@@ -6,8 +6,11 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
+import '../data/category_repository.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
+import '../domain/product_category.dart';
+import 'category_picker_sheet.dart';
 import 'inventory_screen.dart';
 
 class ProductEditor extends ConsumerWidget {
@@ -62,11 +65,13 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
   String _stockReason = 'Count correction';
   bool _busy = false;
   String? _error;
+  int? _selectedCategoryId;
 
   @override
   void initState() {
     super.initState();
     final item = widget.product;
+    _selectedCategoryId = item?.categoryId;
     final values = item == null
         ? ['', '', '', '', '', '0', '5']
         : [
@@ -153,6 +158,26 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
       final product = Product.fromFields(
         _fields.map((field) => field.text).toList(),
       );
+      if (_selectedCategoryId == null) {
+        throw FormatException('Select a category.');
+      }
+      final selected = await ref
+          .read(categoryRepositoryProvider)
+          .findByName(_fields[2].text);
+      if (selected == null || selected.id != _selectedCategoryId) {
+        throw const FormatException('Select a valid category.');
+      }
+      final categorizedProduct = Product(
+        id: product.id,
+        name: product.name,
+        barcode: product.barcode,
+        category: selected.name,
+        categoryId: selected.id,
+        cost: product.cost,
+        price: product.price,
+        stock: product.stock,
+        lowStockLevel: product.lowStockLevel,
+      );
       final reason = widget.product == null
           ? 'Initial stock'
           : !_stockChanged
@@ -162,7 +187,7 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
           : _stockReason;
       await ref
           .read(inventoryRepositoryProvider)
-          .save(product, id: widget.product?.id, reason: reason);
+          .save(categorizedProduct, id: widget.product?.id, reason: reason);
       if (mounted) context.go('/inventory');
     } catch (error) {
       if (mounted) {
@@ -180,90 +205,170 @@ class _ProductFormState extends ConsumerState<_ProductForm> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: posPagePadding(context),
-    children: [
-      Text(
-        widget.product == null ? 'Add product' : 'Edit product',
-        style: Theme.of(context).textTheme.headlineSmall,
-      ),
-      const SizedBox(height: 16),
-      for (var index = 0; index < _fields.length; index++)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: TextField(
-            controller: _fields[index],
-            enabled: !_busy,
-            onChanged: index == 3 || index == 4 || index == 5
-                ? (_) => setState(() {})
-                : null,
-            keyboardType: index >= 3
-                ? TextInputType.numberWithOptions(decimal: index < 5)
-                : TextInputType.text,
-            decoration: InputDecoration(
-              labelText: index == 5 && widget.product != null
-                  ? 'Adjust / correct stock'
-                  : _labels[index],
-              helperText: index == 6
-                  ? 'Item is marked LOW when stock is at or below this number'
-                  : null,
-              helperMaxLines: 3,
-              suffixIcon: index == 1
-                  ? IconButton(
-                      tooltip: 'Scan barcode',
-                      onPressed: _busy ? null : _scan,
-                      icon: const Icon(Icons.qr_code_scanner_outlined),
-                    )
-                  : null,
+  Widget build(BuildContext context) {
+    final categoriesState = ref.watch(allProductCategoriesProvider);
+    final allCategories =
+        categoriesState.asData?.value ?? const <ProductCategory>[];
+    final choices = allCategories
+        .where(
+          (category) => category.isActive || category.id == _selectedCategoryId,
+        )
+        .toList();
+    final selectedCategory = choices
+        .where((category) => category.id == _selectedCategoryId)
+        .firstOrNull;
+    final admin = ref.watch(sessionProvider)?.isAdmin == true;
+    return ListView(
+      padding: posPagePadding(context, includeBottomNav: false),
+      children: [
+        Text(
+          widget.product == null ? 'Add product' : 'Edit product',
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 16),
+        for (var index = 0; index < _fields.length; index++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: index == 2
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Category', style: PosStyle.fieldLabel),
+                      const SizedBox(height: PosStyle.ring),
+                      OutlinedButton(
+                        key: const ValueKey('product-category-dropdown'),
+                        onPressed: _busy || categoriesState.isLoading
+                            ? null
+                            : () async {
+                                final category =
+                                    await showProductCategoryPicker(
+                                      context: context,
+                                      categories: choices,
+                                      selectedId: _selectedCategoryId,
+                                      onCreate: admin
+                                          ? (name) => ref
+                                                .read(
+                                                  categoryRepositoryProvider,
+                                                )
+                                                .create(name)
+                                          : null,
+                                    );
+                                if (!mounted || category == null) return;
+                                setState(() {
+                                  _selectedCategoryId = category.id;
+                                  _fields[2].text = category.name;
+                                });
+                              },
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(56),
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: PosStyle.inset,
+                          ),
+                          foregroundColor: PosStyle.ink,
+                          side: const BorderSide(color: PosStyle.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                selectedCategory?.name ?? 'Select category',
+                                style: selectedCategory == null
+                                    ? PosStyle.hintText
+                                    : PosStyle.body.copyWith(
+                                        color: PosStyle.ink,
+                                      ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Icon(Icons.arrow_drop_down),
+                          ],
+                        ),
+                      ),
+                      if (categoriesState.hasError)
+                        TextButton.icon(
+                          onPressed: () =>
+                              ref.invalidate(allProductCategoriesProvider),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry loading categories'),
+                        ),
+                    ],
+                  )
+                : TextField(
+                    controller: _fields[index],
+                    enabled: !_busy,
+                    onChanged: index == 3 || index == 4 || index == 5
+                        ? (_) => setState(() {})
+                        : null,
+                    keyboardType: index >= 3
+                        ? TextInputType.numberWithOptions(decimal: index < 5)
+                        : TextInputType.text,
+                    decoration: InputDecoration(
+                      labelText: index == 5 && widget.product != null
+                          ? 'Adjust / correct stock'
+                          : _labels[index],
+                      helperText: index == 6
+                          ? 'Item is marked LOW when stock is at or below this number'
+                          : null,
+                      helperMaxLines: 3,
+                      suffixIcon: index == 1
+                          ? IconButton(
+                              tooltip: 'Scan barcode',
+                              onPressed: _busy ? null : _scan,
+                              icon: const Icon(Icons.qr_code_scanner_outlined),
+                            )
+                          : null,
+                    ),
+                  ),
+          ),
+        if (_belowCost)
+          const Padding(
+            padding: EdgeInsets.only(bottom: PosStyle.gap),
+            child: PosChip(
+              'Price is lower than cost, you will lose money on each sale.',
+              tone: PosTone.low,
+              icon: Icons.warning_amber_outlined,
+              uppercase: false,
             ),
           ),
-        ),
-      if (_belowCost)
-        const Padding(
-          padding: EdgeInsets.only(bottom: PosStyle.gap),
-          child: PosChip(
-            'Price is lower than cost, you will lose money on each sale.',
-            tone: PosTone.low,
-            icon: Icons.warning_amber_outlined,
-            uppercase: false,
+        if (_stockChanged)
+          DropdownButtonFormField<String>(
+            initialValue: _stockReason,
+            decoration: const InputDecoration(
+              labelText: 'Reason for stock change',
+            ),
+            items: [
+              for (final reason in [
+                'Damaged',
+                'Lost',
+                'Count correction',
+                'Other',
+              ])
+                DropdownMenuItem(value: reason, child: Text(reason)),
+            ],
+            onChanged: _busy
+                ? null
+                : (reason) {
+                    if (reason != null) setState(() => _stockReason = reason);
+                  },
           ),
-        ),
-      if (_stockChanged)
-        DropdownButtonFormField<String>(
-          initialValue: _stockReason,
-          decoration: const InputDecoration(
-            labelText: 'Reason for stock change',
+        if (_stockChanged && _stockReason == 'Other')
+          TextField(
+            controller: _reason,
+            enabled: !_busy,
+            decoration: const InputDecoration(labelText: 'Enter reason'),
           ),
-          items: [
-            for (final reason in [
-              'Damaged',
-              'Lost',
-              'Count correction',
-              'Other',
-            ])
-              DropdownMenuItem(value: reason, child: Text(reason)),
-          ],
-          onChanged: _busy
-              ? null
-              : (reason) {
-                  if (reason != null) setState(() => _stockReason = reason);
-                },
+        if (_error case final error?) ...[
+          const SizedBox(height: 12),
+          Text(error, style: PosStyle.errorText),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: const Text('Save product'),
         ),
-      if (_stockChanged && _stockReason == 'Other')
-        TextField(
-          controller: _reason,
-          enabled: !_busy,
-          decoration: const InputDecoration(labelText: 'Enter reason'),
-        ),
-      if (_error case final error?) ...[
-        const SizedBox(height: 12),
-        Text(error, style: PosStyle.errorText),
       ],
-      const SizedBox(height: 16),
-      FilledButton(
-        onPressed: _busy ? null : _save,
-        child: const Text('Save product'),
-      ),
-    ],
-  );
+    );
+  }
 }
