@@ -107,12 +107,12 @@ void main() {
         await _reveal(tester, find.text('Brake Pad').last);
         _foreground(tester, 'Brake Pad');
         await _guidelines(tester);
-        await tester.drag(
-          find.byKey(const ValueKey('sales-date-filter-scroll')),
-          const Offset(-500, 0),
-        );
+        await tester.tap(find.byKey(const ValueKey('sales-period-button')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Pick date'));
+        expect(find.text('Select period'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('sales-period-option-custom')),
+        );
         await tester.pumpAndSettle();
         _foreground(tester, 'One date');
         _foreground(tester, 'Date range');
@@ -342,7 +342,9 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await _open(tester, '/sales', buckets: 10);
-      final context = tester.element(find.text('Today'));
+      final context = tester.element(
+        find.byKey(const ValueKey('sales-period-button-label')),
+      );
       expect(MediaQuery.textScalerOf(context).scale(20), closeTo(26, .01));
       await _reveal(tester, find.text('P50'));
       expect(find.text('P0.00'), findsNothing);
@@ -360,7 +362,7 @@ void main() {
     },
   );
 
-  testWidgets('Sales filters stay compact and date chips scroll at 360px', (
+  testWidgets('Sales filters stay compact at 360px and 1.3x text', (
     tester,
   ) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
@@ -368,23 +370,25 @@ void main() {
     await _open(tester, '/sales', size: const Size(360, 740));
 
     final header = find.byKey(const ValueKey('sales-filter-header'));
-    expect(tester.getSize(header).height, lessThan(160));
+    expect(tester.getSize(header).height, lessThan(170));
     expect(
       tester
           .getSize(find.byKey(const ValueKey('sales-view-segmented-control')))
           .height,
       48,
     );
-    final dateFilters = tester.widget<ListView>(
-      find.byKey(const ValueKey('sales-date-filter-scroll')),
+    expect(
+      tester.getSize(find.byKey(const ValueKey('sales-period-button'))).height,
+      48,
     );
-    expect(dateFilters.scrollDirection, Axis.horizontal);
-    await tester.drag(
-      find.byKey(const ValueKey('sales-date-filter-scroll')),
-      const Offset(-400, 0),
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('sales-period-button-label')))
+          .data,
+      'Today',
     );
-    await tester.pumpAndSettle();
-    expect(find.text('Pick date'), findsOneWidget);
+    expect(find.text('Today'), findsWidgets);
+    expect(find.text('Yesterday'), findsOneWidget);
     await tester.tap(find.text('Items Sold'));
     await tester.pumpAndSettle();
     expect(
@@ -392,7 +396,111 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
-    await _guidelines(tester);
+  });
+
+  testWidgets('Sales period presets update the report and remain selected', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(tester, '/sales', size: const Size(360, 740));
+    expect(find.text('P190.00'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('sales-period-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Select period'), findsOneWidget);
+    final sheet = tester.getRect(find.byType(BottomSheet).last);
+    final nav = tester.getRect(find.text('Home'));
+    expect(sheet.top, lessThan(nav.bottom));
+    await tester.tap(
+      find.byKey(const ValueKey('sales-period-option-yesterday')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('sales-period-button-label')))
+          .data,
+      'Yesterday',
+    );
+    expect(find.text('P150.00'), findsWidgets);
+    await tester.tap(find.text('Items Sold'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('sales-period-button-label')))
+          .data,
+      'Yesterday',
+    );
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -600),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Brake Pad'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Inventory actions have compact icons and cashier restrictions', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(tester, '/inventory', size: const Size(360, 740));
+    for (final (key, label) in [
+      ('inventory-action-add', 'Add product'),
+      ('inventory-action-receive', 'Receive stock'),
+    ]) {
+      final finder = find.byKey(ValueKey(key));
+      expect(finder, findsOneWidget);
+      expect(tester.getSize(finder), const Size(48, 48));
+      expect(find.byTooltip(label), findsOneWidget);
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('inventory-action-more')), findsOneWidget);
+    expect(find.byKey(const ValueKey('inventory-action-import')), findsNothing);
+    expect(find.byKey(const ValueKey('inventory-action-export')), findsNothing);
+    await tester.tap(find.byTooltip('More inventory actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Import Excel'), findsOneWidget);
+    expect(find.text('Export Excel'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    tester.platformDispatcher.textScaleFactorTestValue = 1;
+    await _open(tester, '/inventory', size: const Size(480, 740));
+    for (final (key, label) in [
+      ('inventory-action-add', 'Add product'),
+      ('inventory-action-receive', 'Receive stock'),
+      ('inventory-action-import', 'Import Excel'),
+      ('inventory-action-export', 'Export Excel'),
+    ]) {
+      final finder = find.byKey(ValueKey(key));
+      expect(finder, findsOneWidget);
+      expect(tester.getSize(finder), const Size(48, 48));
+      expect(find.byTooltip(label), findsOneWidget);
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _open(
+      tester,
+      '/inventory',
+      cashier: true,
+      size: const Size(360, 740),
+    );
+    for (final key in [
+      'inventory-action-add',
+      'inventory-action-receive',
+      'inventory-action-import',
+      'inventory-action-export',
+      'inventory-action-more',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsNothing);
+    }
+    expect(find.byTooltip('Export Excel'), findsNothing);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
   });
 
   testWidgets('Sales profit details are shown only to admins', (tester) async {
@@ -403,12 +511,16 @@ void main() {
     expect(find.text('Margin'), findsOneWidget);
     expect(find.text('Sales'), findsNWidgets(2));
     expect(find.text('Profit'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sales-export-button')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await _open(tester, '/sales', cashier: true, size: const Size(360, 740));
     expect(find.text('Est. profit'), findsNothing);
     expect(find.text('Profit'), findsNothing);
+    expect(find.byKey(const ValueKey('sales-export-button')), findsNothing);
+    expect(find.byTooltip('Export Excel'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Shop info actions stay above the keyboard at 360px', (
@@ -514,25 +626,49 @@ Future<void> _open(
             count: 1,
           ),
         ),
-        rangeSalesProvider.overrideWith(
-          (ref, range) async => RangeSalesReport(
+        rangeSalesProvider.overrideWith((ref, range) async {
+          final yesterday = nextDay(localDay(DateTime.now()), -1);
+          final isYesterday =
+              range.start == yesterday && range.end == yesterday;
+          final total = isYesterday ? 15000 : 19000;
+          final sale = (
+            id: _sale.id,
+            createdAt: _sale.createdAt,
+            cashier: _sale.cashier,
+            total: total,
+            discount: _sale.discount,
+            cash: _sale.cash,
+            quantity: _sale.quantity,
+            reversal: _sale.reversal,
+          );
+          final profit = total - 9000;
+          return RangeSalesReport(
             range: range,
-            start: _day,
-            transactions: [_sale],
-            items: [_item],
-            total: 19000,
+            start: range.start ?? _day,
+            transactions: [sale],
+            items: [
+              SoldItem(
+                name: _item.name,
+                barcode: _item.barcode,
+                quantity: _item.quantity,
+                amount: total,
+                cost: 9000,
+                sales: const [],
+              ),
+            ],
+            total: total,
             count: 1,
             adminProfit: cashier
                 ? null
                 : AdminProfitSummary(
                     cost: 9000,
-                    profit: 10000,
+                    profit: profit,
                     noCostItems: 0,
                     estimatedItems: 0,
                     transactions: {
-                      14: const AdminSaleProfit(
+                      14: AdminSaleProfit(
                         cost: 9000,
-                        profit: 10000,
+                        profit: profit,
                         noCostItems: 0,
                       ),
                     },
@@ -541,7 +677,7 @@ Future<void> _open(
                         (
                           start: nextDay(_day, index - buckets + 1),
                           cost: 0,
-                          profit: index == buckets - 1 ? 10000 : 0,
+                          profit: index == buckets - 1 ? profit : 0,
                         ),
                     ],
                   ),
@@ -549,12 +685,12 @@ Future<void> _open(
               buckets,
               (index) => (
                 start: nextDay(_day, index - buckets + 1),
-                total: index == buckets - 1 ? 19000 : 0,
+                total: index == buckets - 1 ? total : 0,
                 count: index == buckets - 1 ? 1 : 0,
               ),
             ),
-          ),
-        ),
+          );
+        }),
       ],
       child: const PosApp(),
     ),

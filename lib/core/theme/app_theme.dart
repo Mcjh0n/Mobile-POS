@@ -592,38 +592,100 @@ class PosFilter extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.icon,
+    this.compact = false,
   });
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final IconData? icon;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final color = selected ? PosStyle.white : PosStyle.filterInk;
-    final style = OutlinedButton.styleFrom(
-      backgroundColor: selected ? PosStyle.blue : PosStyle.white,
-      foregroundColor: color,
-      side: BorderSide(color: selected ? PosStyle.blue : PosStyle.border),
-      minimumSize: const Size(44, 44),
-      padding: const EdgeInsets.symmetric(
-        horizontal: PosStyle.gap,
-        vertical: PosStyle.small,
-      ),
-    );
     final glyph = selected ? Icons.check : icon;
+    final background = selected ? PosStyle.blue : PosStyle.white;
     return Semantics(
       selected: selected,
-      child: glyph == null
-          ? OutlinedButton(onPressed: onTap, style: style, child: Text(label))
-          : OutlinedButton.icon(
-              onPressed: onTap,
-              style: style,
-              icon: Icon(glyph),
-              label: Text(label),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: PosStyle.pill,
+          child: Container(
+            constraints: BoxConstraints(
+              minWidth: compact ? PosStyle.target : 44,
+              minHeight: compact ? PosStyle.target : 44,
             ),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? PosStyle.ring : PosStyle.gap,
+              vertical: compact ? PosStyle.ring : PosStyle.small,
+            ),
+            decoration: BoxDecoration(
+              color: background,
+              border: Border.all(
+                color: selected ? PosStyle.blue : PosStyle.border,
+              ),
+              borderRadius: PosStyle.pill,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (glyph != null) ...[
+                  Icon(glyph, size: compact ? 16 : 24, color: color),
+                  SizedBox(width: compact ? PosStyle.ring : PosStyle.small),
+                ],
+                Text(label, style: PosStyle.chipText.copyWith(color: color)),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
+}
+
+class PosIconAction extends StatelessWidget {
+  const PosIconAction({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.filled = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: label,
+    button: true,
+    enabled: onPressed != null,
+    child: ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: PosStyle.target,
+        child: IconButton(
+          tooltip: label,
+          onPressed: onPressed,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(PosStyle.target, PosStyle.target),
+            fixedSize: const Size(PosStyle.target, PosStyle.target),
+            padding: EdgeInsets.zero,
+            shape: const CircleBorder(),
+            foregroundColor: filled ? PosStyle.white : PosStyle.blue,
+            backgroundColor: filled ? PosStyle.blue : PosStyle.white,
+            side: BorderSide(color: PosStyle.blue, width: 1),
+          ),
+          icon: Icon(icon, size: 24),
+        ),
+      ),
+    ),
+  );
 }
 
 class _HeaderCircles extends CustomPainter {

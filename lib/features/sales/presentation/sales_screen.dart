@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
@@ -42,11 +41,13 @@ enum _Quick {
   week('Last 7 days'),
   month('This month'),
   all('All time'),
-  custom('Pick date');
+  custom('Pick date or range...');
 
   const _Quick(this.label);
   final String label;
 }
+
+enum _CalendarMode { single, range }
 
 enum _Sort {
   quantity('Most sold'),
@@ -65,10 +66,6 @@ class SalesScreen extends ConsumerStatefulWidget {
 }
 
 class _SalesScreenState extends ConsumerState<SalesScreen> {
-  final ScrollController _dateFilterController = ScrollController();
-  late final Map<_Quick, GlobalKey> _dateChipKeys = {
-    for (final quick in _Quick.values) quick: GlobalKey(),
-  };
   late SalesRange _range;
   _Quick _quick = _Quick.today;
   _Sort _sort = _Sort.quantity;
@@ -83,83 +80,18 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     super.initState();
     final today = localDay(DateTime.now());
     _range = SalesRange(today, today);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scrollSelectedDateIntoView();
-    });
-  }
-
-  @override
-  void dispose() {
-    _dateFilterController.dispose();
-    super.dispose();
-  }
-
-  void _scrollSelectedDateIntoView() {
-    final context = _dateChipKeys[_quick]?.currentContext;
-    if (context != null) {
-      unawaited(
-        Scrollable.ensureVisible(
-          context,
-          alignment: .5,
-          duration: PosStyle.transition,
-          curve: Curves.easeOut,
-        ),
-      );
-    }
   }
 
   Future<void> _select(_Quick quick) async {
-    final now = localDay(DateTime.now());
     if (quick == _Quick.custom) {
-      final single = await showPosSheet<bool>(
-        context: context,
-        builder: (context) => ListView(
-          shrinkWrap: true,
-          padding: PosStyle.page,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.event_outlined),
-              minTileHeight: PosStyle.center,
-              title: const Text('One date'),
-              onTap: () => Navigator.pop(context, true),
-            ),
-            ListTile(
-              leading: const Icon(Icons.date_range_outlined),
-              minTileHeight: PosStyle.center,
-              title: const Text('Date range'),
-              onTap: () => Navigator.pop(context, false),
-            ),
-          ],
-        ),
-      );
-      if (single == null || !mounted) return;
-      final earliest = DateTime(1970);
-      if (single) {
-        final date = await showDatePicker(
-          context: context,
-          useRootNavigator: true,
-          firstDate: earliest,
-          lastDate: now,
-          initialDate: _range.end,
-        );
-        if (date != null && mounted) _update(quick, SalesRange(date, date));
-      } else {
-        final dates = await showDateRangePicker(
-          context: context,
-          useRootNavigator: true,
-          firstDate: earliest,
-          lastDate: now,
-          initialDateRange: DateTimeRange(
-            start: _range.start ?? _range.end,
-            end: _range.end,
-          ),
-        );
-        if (dates != null && mounted) {
-          _update(quick, SalesRange(dates.start, dates.end));
-        }
-      }
+      await _pickCustomDate();
       return;
     }
+    _applyPreset(quick);
+  }
+
+  void _applyPreset(_Quick quick) {
+    final now = localDay(DateTime.now());
     final start = switch (quick) {
       _Quick.today => now,
       _Quick.yesterday => nextDay(now, -1),
@@ -170,14 +102,107 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     _update(quick, SalesRange(start, quick == _Quick.yesterday ? start! : now));
   }
 
+  Future<void> _showPeriodOptions() async {
+    final quick = await showPosSheet<_Quick>(
+      context: context,
+      builder: (sheetContext) => ListView(
+        shrinkWrap: true,
+        padding: PosStyle.page,
+        children: [
+          Text('Select period', style: PosStyle.section),
+          const SizedBox(height: PosStyle.gap),
+          RadioGroup<_Quick>(
+            groupValue: _quick,
+            onChanged: (value) {
+              if (value != null) Navigator.pop(sheetContext, value);
+            },
+            child: Column(
+              children: [
+                for (final option in _Quick.values)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 56),
+                    child: RadioListTile<_Quick>(
+                      key: ValueKey('sales-period-option-${option.name}'),
+                      value: option,
+                      title: Text(option.label, style: PosStyle.body),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: PosStyle.small,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (quick != null && mounted) await _select(quick);
+  }
+
+  Future<void> _pickCustomDate() async {
+    final mode = await showPosSheet<_CalendarMode>(
+      context: context,
+      builder: (sheetContext) => ListView(
+        shrinkWrap: true,
+        padding: PosStyle.page,
+        children: [
+          Text('Pick date or range', style: PosStyle.section),
+          const SizedBox(height: PosStyle.gap),
+          ListTile(
+            leading: const Icon(Icons.event_outlined),
+            minTileHeight: 56,
+            title: const Text('One date', style: PosStyle.body),
+            onTap: () => Navigator.pop(sheetContext, _CalendarMode.single),
+          ),
+          ListTile(
+            leading: const Icon(Icons.date_range_outlined),
+            minTileHeight: 56,
+            title: const Text('Date range', style: PosStyle.body),
+            onTap: () => Navigator.pop(sheetContext, _CalendarMode.range),
+          ),
+        ],
+      ),
+    );
+    if (mode == null || !mounted) return;
+    final now = localDay(DateTime.now());
+    final earliest = DateTime(1970);
+    if (mode == _CalendarMode.single) {
+      final date = await showDatePicker(
+        context: context,
+        useRootNavigator: true,
+        firstDate: earliest,
+        lastDate: now,
+        initialDate: _range.end,
+        confirmText: 'Apply',
+        cancelText: 'Cancel',
+      );
+      if (date != null && mounted) {
+        _update(_Quick.custom, SalesRange(date, date));
+      }
+      return;
+    }
+    final dates = await showDateRangePicker(
+      context: context,
+      useRootNavigator: true,
+      firstDate: earliest,
+      lastDate: now,
+      initialDateRange: DateTimeRange(
+        start: _range.start ?? _range.end,
+        end: _range.end,
+      ),
+      confirmText: 'Apply',
+      cancelText: 'Cancel',
+    );
+    if (dates != null && mounted) {
+      _update(_Quick.custom, SalesRange(dates.start, dates.end));
+    }
+  }
+
   void _update(_Quick quick, SalesRange range) {
     setState(() {
       _quick = quick;
       _range = range;
       _highlight = null;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scrollSelectedDateIntoView();
     });
   }
 
@@ -383,108 +408,32 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     RangeSalesReport? data,
   ) => SizedBox(
     key: const ValueKey('sales-filter-header'),
-    height: 152,
+    height: 168,
     child: ColoredBox(
       color: PosStyle.background,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: PosStyle.inset),
+        padding: const EdgeInsets.symmetric(
+          horizontal: PosStyle.inset,
+          vertical: PosStyle.ring,
+        ),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
+              key: const ValueKey('sales-view-segmented-control'),
               height: PosStyle.target,
-              child: SegmentedButton<bool>(
-                key: const ValueKey('sales-view-segmented-control'),
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Transactions')),
-                  ButtonSegment(value: true, label: Text('Items Sold')),
-                ],
-                selected: {_items},
-                onSelectionChanged: (selection) =>
-                    setState(() => _items = selection.single),
-                showSelectedIcon: false,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, PosStyle.target),
-                  padding: const EdgeInsets.symmetric(horizontal: PosStyle.gap),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: PosStyle.white,
+                  border: Border.all(color: PosStyle.blue),
+                  borderRadius: PosStyle.pill,
                 ),
-              ),
-            ),
-            const SizedBox(height: PosStyle.ring),
-            SizedBox(
-              height: PosStyle.target,
-              child: Stack(
-                children: [
-                  ListView.separated(
-                    key: const ValueKey('sales-date-filter-scroll'),
-                    controller: _dateFilterController,
-                    scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.zero,
-                    itemCount: _Quick.values.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(width: PosStyle.small),
-                    itemBuilder: (context, index) {
-                      final quick = _Quick.values[index];
-                      final selected = quick == _quick;
-                      return SizedBox(
-                        key: _dateChipKeys[quick],
-                        height: PosStyle.target,
-                        child: OutlinedButton(
-                          onPressed: () => _select(quick),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(48, PosStyle.target),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: PosStyle.inset,
-                            ),
-                            backgroundColor: selected
-                                ? PosStyle.blue
-                                : PosStyle.white,
-                            foregroundColor: selected
-                                ? PosStyle.white
-                                : PosStyle.filterInk,
-                            side: BorderSide(
-                              color: selected ? PosStyle.blue : PosStyle.border,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (selected)
-                                const Icon(Icons.check, size: 18)
-                              else if (quick == _Quick.custom)
-                                const Icon(
-                                  Icons.calendar_today_outlined,
-                                  size: 18,
-                                ),
-                              if (selected || quick == _Quick.custom)
-                                const SizedBox(width: PosStyle.small),
-                              Text(quick.label, maxLines: 1, softWrap: false),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
-                    child: IgnorePointer(
-                      child: SizedBox(
-                        width: 28,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                PosStyle.background.withValues(alpha: 0),
-                                PosStyle.background,
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                clipBehavior: Clip.antiAlias,
+                child: Row(
+                  children: [
+                    _viewSegment('Transactions', selected: !_items),
+                    _viewSegment('Items Sold', selected: _items),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: PosStyle.ring),
@@ -493,34 +442,87 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      period,
-                      key: const ValueKey('sales-selected-period'),
-                      style: PosStyle.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      softWrap: false,
-                    ),
-                  ),
-                  if (admin) ...[
-                    const SizedBox(width: PosStyle.small),
-                    OutlinedButton.icon(
-                      key: const ValueKey('sales-export-button'),
-                      onPressed: data == null || _exporting
-                          ? null
-                          : () => _export(data),
-                      icon: const Icon(Icons.file_download_outlined),
-                      label: Text(_exporting ? 'Exporting…' : 'Export Excel'),
+                    child: OutlinedButton(
+                      key: const ValueKey('sales-period-button'),
+                      onPressed: _showPeriodOptions,
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(48, PosStyle.target),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: PosStyle.small,
+                          horizontal: PosStyle.ring,
                         ),
-                        textStyle: PosStyle.chipText,
+                        backgroundColor: _periodHighlighted
+                            ? PosStyle.blueTint
+                            : PosStyle.white,
+                        foregroundColor: PosStyle.filterInk,
+                        side: BorderSide(
+                          color: _periodHighlighted
+                              ? PosStyle.blue
+                              : PosStyle.border,
+                          width: 1,
+                        ),
                       ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.calendar_today_outlined, size: 16),
+                          const SizedBox(width: PosStyle.ring),
+                          Expanded(
+                            child: Text(
+                              _periodButtonLabel(period),
+                              key: const ValueKey('sales-period-button-label'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                              style: PosStyle.body.copyWith(
+                                color: PosStyle.filterInk,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: PosStyle.ring),
+                          const Icon(Icons.keyboard_arrow_down, size: 16),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: PosStyle.small),
+                  PosFilter(
+                    'Today',
+                    compact: true,
+                    selected: _quick == _Quick.today,
+                    onTap: () => _select(_Quick.today),
+                  ),
+                  const SizedBox(width: PosStyle.small),
+                  PosFilter(
+                    'Yesterday',
+                    compact: true,
+                    selected: _quick == _Quick.yesterday,
+                    onTap: () => _select(_Quick.yesterday),
+                  ),
+                  if (admin) ...[
+                    const SizedBox(width: PosStyle.small),
+                    PosIconAction(
+                      key: const ValueKey('sales-export-button'),
+                      label: 'Export Excel',
+                      icon: Icons.file_download_outlined,
+                      onPressed: data == null || _exporting
+                          ? null
+                          : () => _export(data),
                     ),
                   ],
                 ],
+              ),
+            ),
+            const SizedBox(height: PosStyle.ring),
+            SizedBox(
+              height: 54,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  period,
+                  key: const ValueKey('sales-selected-period'),
+                  style: PosStyle.subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ],
@@ -528,6 +530,45 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       ),
     ),
   );
+
+  bool get _periodHighlighted =>
+      _quick != _Quick.today && _quick != _Quick.yesterday;
+
+  Widget _viewSegment(String label, {required bool selected}) => Expanded(
+    child: Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? PosStyle.blue : PosStyle.white,
+        child: InkWell(
+          onTap: () => setState(() => _items = label == 'Items Sold'),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: PosStyle.ring),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: PosStyle.button.copyWith(
+                  color: selected ? PosStyle.white : PosStyle.filterInk,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  String _periodButtonLabel(String period) => switch (_quick) {
+    _Quick.today => _Quick.today.label,
+    _Quick.yesterday => _Quick.yesterday.label,
+    _Quick.week => _Quick.week.label,
+    _Quick.month => _Quick.month.label,
+    _Quick.all => _Quick.all.label,
+    _Quick.custom => period,
+  };
 
   List<Widget> _transactions(RangeSalesReport data, bool admin) => [
     PosSurface(
@@ -739,10 +780,10 @@ class _SalesFilterHeader extends SliverPersistentHeaderDelegate {
   final Widget child;
 
   @override
-  double get minExtent => 152;
+  double get minExtent => 168;
 
   @override
-  double get maxExtent => 152;
+  double get maxExtent => 168;
 
   @override
   Widget build(

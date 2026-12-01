@@ -21,6 +21,8 @@ enum _InventorySort {
   final String label;
 }
 
+enum _InventoryAction { import, export }
+
 class InventoryScreen extends ConsumerStatefulWidget {
   const InventoryScreen({super.key});
   @override
@@ -134,51 +136,73 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     setState(() => _search = value.trim().toLowerCase()),
               ),
               const SizedBox(height: PosStyle.gap),
-              Wrap(
-                spacing: PosStyle.small,
-                runSpacing: PosStyle.small,
-                children: [
-                  PosFilter(
-                    'All',
-                    selected: !_lowOnly,
-                    onTap: () => setState(() => _lowOnly = false),
-                  ),
-                  PosFilter(
-                    'Low stock',
-                    selected: _lowOnly,
-                    onTap: () => setState(() => _lowOnly = true),
-                  ),
-                ],
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact =
+                      constraints.maxWidth < 440 ||
+                      MediaQuery.textScalerOf(context).scale(16) > 16;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PosFilter(
+                              'All',
+                              compact: true,
+                              selected: !_lowOnly,
+                              onTap: () => setState(() => _lowOnly = false),
+                            ),
+                            const SizedBox(width: PosStyle.ring),
+                            PosFilter(
+                              'Low stock',
+                              compact: true,
+                              selected: _lowOnly,
+                              onTap: () => setState(() => _lowOnly = true),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (admin) ...[
+                        const SizedBox(width: PosStyle.small),
+                        PosIconAction(
+                          key: const ValueKey('inventory-action-add'),
+                          label: 'Add product',
+                          icon: Icons.add,
+                          filled: true,
+                          onPressed: () => context.push('/inventory/add'),
+                        ),
+                        const SizedBox(width: PosStyle.small),
+                        PosIconAction(
+                          key: const ValueKey('inventory-action-receive'),
+                          label: 'Receive stock',
+                          icon: Icons.qr_code_scanner_outlined,
+                          onPressed: () => context.push('/inventory/receive'),
+                        ),
+                        if (compact) ...[
+                          const SizedBox(width: PosStyle.small),
+                          _inventoryMoreMenu(context),
+                        ] else ...[
+                          const SizedBox(width: PosStyle.small),
+                          PosIconAction(
+                            key: const ValueKey('inventory-action-import'),
+                            label: 'Import Excel',
+                            icon: Icons.upload_file_outlined,
+                            onPressed: () => context.push('/inventory/import'),
+                          ),
+                          const SizedBox(width: PosStyle.small),
+                          PosIconAction(
+                            key: const ValueKey('inventory-action-export'),
+                            label: 'Export Excel',
+                            icon: Icons.file_download_outlined,
+                            onPressed: _exporting ? null : _export,
+                          ),
+                        ],
+                      ],
+                    ],
+                  );
+                },
               ),
-              if (admin) ...[
-                const SizedBox(height: PosStyle.gap),
-                Wrap(
-                  spacing: PosStyle.small,
-                  runSpacing: PosStyle.small,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: () => context.push('/inventory/add'),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add product'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => context.push('/inventory/receive'),
-                      icon: const Icon(Icons.qr_code_scanner_outlined),
-                      label: const Text('Receive stock'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _exporting ? null : _export,
-                      icon: const Icon(Icons.file_download_outlined),
-                      label: Text(_exporting ? 'Exporting…' : 'Export Excel'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => context.push('/inventory/import'),
-                      icon: const Icon(Icons.upload_file_outlined),
-                      label: const Text('Import Excel'),
-                    ),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
@@ -284,6 +308,58 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       ],
     );
   }
+
+  Widget _inventoryMoreMenu(BuildContext context) => Semantics(
+    key: const ValueKey('inventory-action-more'),
+    container: true,
+    label: 'More inventory actions',
+    button: true,
+    child: ExcludeSemantics(
+      child: Container(
+        width: PosStyle.target,
+        height: PosStyle.target,
+        decoration: BoxDecoration(
+          color: PosStyle.white,
+          border: Border.all(color: PosStyle.blue),
+          shape: BoxShape.circle,
+        ),
+        child: PopupMenuButton<_InventoryAction>(
+          tooltip: 'More inventory actions',
+          padding: EdgeInsets.zero,
+          icon: const Icon(Icons.more_horiz, color: PosStyle.blue),
+          onSelected: (action) {
+            if (action == _InventoryAction.import) {
+              context.push('/inventory/import');
+            } else if (!_exporting) {
+              _export();
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: _InventoryAction.import,
+              child: Row(
+                children: [
+                  Icon(Icons.upload_file_outlined),
+                  SizedBox(width: PosStyle.gap),
+                  Text('Import Excel'),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              value: _InventoryAction.export,
+              child: Row(
+                children: [
+                  Icon(Icons.file_download_outlined),
+                  SizedBox(width: PosStyle.gap),
+                  Text('Export Excel'),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class ProductSummary extends StatelessWidget {
