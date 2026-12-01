@@ -26,7 +26,7 @@ Future<PinCheckResult> verifyAdminPin(
   if (!PinHash.isValid(pin)) {
     return const PinCheckResult(
       accepted: false,
-      message: 'Enter a 4 to 6 digit PIN.',
+      message: 'Enter a 4-digit PIN.',
     );
   }
   const scope = 'admin_prompt';
@@ -81,7 +81,7 @@ Future<PinCheckResult> verifyAdminAccountPin(
   if (!PinHash.isValid(pin)) {
     return const PinCheckResult(
       accepted: false,
-      message: 'Enter a 4 to 6 digit PIN.',
+      message: 'Enter a 4-digit PIN.',
     );
   }
   final lockouts = LockoutManager(db, clock ?? PlatformTrustedClock());
@@ -134,7 +134,7 @@ Future<PinCheckResult> verifyAccountPin(
   if (!PinHash.isValid(pin)) {
     return const PinCheckResult(
       accepted: false,
-      message: 'Enter a 4 to 6 digit PIN.',
+      message: 'Enter a 4-digit PIN.',
     );
   }
   final lockouts = LockoutManager(db, clock ?? PlatformTrustedClock());

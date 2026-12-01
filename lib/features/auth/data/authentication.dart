@@ -76,7 +76,7 @@ class SessionController extends Notifier<Session?> {
 
   Future<LoginAttemptResult> login(int userId, String pin) async {
     if (_busy || state != null || !PinHash.isValid(pin)) {
-      return const LoginAttemptResult(message: 'Enter a 4 to 6 digit PIN.');
+      return const LoginAttemptResult(message: 'Enter a 4-digit PIN.');
     }
     if (_pendingUserId case final pending? when pending != userId) {
       return const LoginAttemptResult(

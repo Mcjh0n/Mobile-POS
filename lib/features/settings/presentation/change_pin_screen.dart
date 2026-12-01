@@ -26,7 +26,7 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
   String? _error;
   bool _busy = false;
 
-  int get _limit => _stage == _PinStage.current ? 6 : 4;
+  int get _limit => 4;
 
   String get _title => switch (_stage) {
     _PinStage.current => 'Current PIN',
@@ -58,7 +58,7 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
   Future<void> _continue() async {
     if (_stage == _PinStage.current) {
       if (!PinHash.isValid(_digits)) {
-        setState(() => _error = 'Enter 4 to 6 digits.');
+        setState(() => _error = 'Enter 4 digits.');
         return;
       }
       setState(() {

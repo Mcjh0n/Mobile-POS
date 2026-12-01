@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
@@ -82,7 +81,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
             const Text('Forgot PIN?', style: PosStyle.greeting),
             const SizedBox(height: PosStyle.small),
             const Text(
-              'Admins can recover access with a saved recovery code or erase all local data as a last resort. Cashiers must ask the admin to issue a temporary PIN.',
+              'Admins recover access with their saved recovery code. Cashiers must ask an admin to issue a temporary PIN.',
               style: PosStyle.body,
             ),
             const SizedBox(height: PosStyle.gap),
@@ -227,23 +226,6 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
               },
             ),
             const SizedBox(height: PosStyle.roomy),
-            ExpansionTile(
-              title: const Text('I have no recovery code'),
-              children: [
-                const Padding(
-                  padding: EdgeInsets.all(PosStyle.inset),
-                  child: Text(
-                    'If you have no recovery code, erase all local data and start over. Restoring a backup brings back the PINs stored in that backup.',
-                    style: PosStyle.body,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => context.push('/reset-data'),
-                  icon: const Icon(Icons.delete_forever_outlined),
-                  label: const Text('Erase all data'),
-                ),
-              ],
-            ),
           ],
         ),
       ),

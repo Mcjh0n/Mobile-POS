@@ -50,7 +50,7 @@ class CheckoutRepository {
     }
     final approvalRequired = discount > 0 && !session.isAdmin;
     if (approvalRequired && !PinHash.isValid(adminPin ?? '')) {
-      throw const CheckoutException('Enter a 4 to 6 digit admin PIN.');
+      throw const CheckoutException('Enter a 4-digit admin PIN.');
     }
 
     final receipt = await _db.transaction(() async {

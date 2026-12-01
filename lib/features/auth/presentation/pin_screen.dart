@@ -34,7 +34,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       _error = null;
       if (digit.isEmpty) {
         if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
-      } else if (_pin.length < (widget.changePin ? 4 : 6)) {
+      } else if (_pin.length < 4) {
         _pin += digit;
       }
     });
@@ -192,7 +192,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                 ? (_firstPin == null
                                       ? 'Choose a 4-digit PIN. Avoid 1234 and repeated digits.'
                                       : 'Enter your new PIN again.')
-                                : 'Piliin ang user at ilagay ang 4-digit PIN. Existing 6-digit PINs still work.',
+                                : 'Piliin ang user at ilagay ang 4-digit PIN.',
                           ),
                           if (widget.changePin && session?.pinResetBy != null)
                             Padding(
@@ -255,12 +255,11 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                               vertical: PosStyle.inset,
                             ),
                             child: Semantics(
-                              label:
-                                  '${_pin.length} of ${widget.changePin ? 4 : 6} PIN digits entered',
+                              label: '${_pin.length} of 4 PIN digits entered',
                               excludeSemantics: true,
                               child: Text(
                                 List.generate(
-                                  widget.changePin ? 4 : 6,
+                                  4,
                                   (i) => i < _pin.length ? '●' : '○',
                                 ).join('  '),
                                 textAlign: TextAlign.center,
@@ -285,7 +284,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                 enabled &&
                                     (widget.changePin
                                         ? _pin.length == 4
-                                        : _pin.length >= 4 && _pin.length <= 6)
+                                        : _pin.length == 4)
                                 ? () => _submit(selected)
                                 : null,
                             child: Text(

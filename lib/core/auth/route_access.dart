@@ -2,12 +2,7 @@ import '../../features/auth/domain/session.dart';
 
 String? sessionRedirect(Session? session, String path) {
   if (session == null) {
-    return path == '/login' ||
-            path == '/forgot-pin' ||
-            path == '/reset-data' ||
-            path == '/reset-complete'
-        ? null
-        : '/login';
+    return path == '/login' || path == '/forgot-pin' ? null : '/login';
   }
   if (session.mustChangePin) {
     return path == '/change-pin' ? null : '/change-pin';

@@ -7,7 +7,6 @@ import '../../features/auth/data/authentication.dart';
 import '../../features/auth/presentation/pin_screen.dart';
 import '../../features/auth/presentation/forgot_pin_screen.dart';
 import '../../features/auth/presentation/recovery_code_screen.dart';
-import '../../features/auth/presentation/reset_data_screen.dart';
 import '../../features/backup/presentation/backup_screen.dart';
 import '../../features/cashier/presentation/cashier_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
@@ -52,11 +51,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/recovery-code',
         builder: (_, _) => const RecoveryCodeScreen(),
-      ),
-      GoRoute(path: '/reset-data', builder: (_, _) => const ResetDataScreen()),
-      GoRoute(
-        path: '/reset-complete',
-        builder: (_, _) => const ResetCompleteScreen(),
       ),
       GoRoute(
         path: '/change-pin',

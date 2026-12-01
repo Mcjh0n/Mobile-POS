@@ -10,11 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/auth/lockout.dart';
 import 'package:pos_mobile/core/auth/pin_hash.dart';
 import 'package:pos_mobile/core/auth/recovery_code.dart';
+import 'package:pos_mobile/core/auth/route_access.dart';
 import 'package:pos_mobile/core/auth/secure_screen.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/core/db/database_provider.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
-import 'package:pos_mobile/features/auth/data/app_reset_repository.dart';
 import 'package:pos_mobile/features/auth/data/recovery_repository.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/backup/data/backup_repository.dart';
@@ -38,10 +38,15 @@ void main() {
       expect(PinHash.isWeak(allowed), isFalse, reason: allowed);
     }
     expect(PinHash.isValid('2468'), isTrue);
-    expect(PinHash.isValid('1234567'), isFalse);
-    expect(PinHash.isValid('123456'), isTrue);
+    expect(PinHash.isValid('12345'), isFalse);
+    expect(PinHash.isValid('123456'), isFalse);
     expect(PinHash.isFourDigitPin('5392'), isTrue);
     expect(PinHash.isFourDigitPin('123456'), isFalse);
+  });
+
+  test('the removed data-reset links redirect to login', () {
+    expect(sessionRedirect(null, '/reset-data'), '/login');
+    expect(sessionRedirect(null, '/reset-complete'), '/login');
   });
 
   test('legacy PIN is rehashed after a successful login', () async {
@@ -541,49 +546,6 @@ void main() {
           )
           .getSingle();
       expect(attempts.read<int>('count'), 5);
-    },
-  );
-
-  test(
-    'app data reset requires exact confirmation and restarts onboarding',
-    () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      await db.customStatement(
-        "INSERT INTO products (name, barcode, category, category_id, stock, "
-        "low_stock_level, price, cost) VALUES ('Tire', 'RESET-TEST-01', "
-        "'Tires and Wheels', (SELECT id FROM categories "
-        "WHERE name = 'Tires and Wheels'), 8, 5, 10000, 7000)",
-      );
-      var storageCleared = false;
-      DateTime? savedAt;
-      final repository = AppResetRepository(
-        db,
-        clearSecureStorage: () async => storageCleared = true,
-        saveCompletionTime: (time) async => savedAt = time,
-      );
-      await expectLater(
-        repository.erase('reset'),
-        throwsA(isA<AppResetException>()),
-      );
-      final completedAt = await repository.erase('RESET');
-      expect(storageCleared, isTrue);
-      expect(savedAt, completedAt);
-      final products = await db
-          .customSelect('SELECT COUNT(*) AS count FROM products')
-          .getSingle();
-      expect(products.read<int>('count'), 0);
-      final onboardingAdmin = await db
-          .customSelect(
-            'SELECT pin_hash, must_change_pin, role FROM users WHERE id = 1',
-          )
-          .getSingle();
-      expect(onboardingAdmin.read<String>('role'), 'admin');
-      expect(onboardingAdmin.read<int>('must_change_pin'), 1);
-      expect(
-        PinHash.matches('1234', onboardingAdmin.read<String>('pin_hash')),
-        isTrue,
-      );
     },
   );
 

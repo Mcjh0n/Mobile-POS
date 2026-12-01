@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 
 class PinHash {
   static final _random = Random.secure();
-  static final _digits = RegExp(r'^[0-9]{4,6}$');
+  static final _digits = RegExp(r'^[0-9]{4}$');
   static final _legacyFormat = RegExp(
     r'^[A-Za-z0-9+/]{21}[AQgw]==:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$',
   );
@@ -15,7 +15,7 @@ class PinHash {
 
   static bool isValid(String pin) => _digits.hasMatch(pin);
 
-  static bool isFourDigitPin(String pin) => RegExp(r'^[0-9]{4}$').hasMatch(pin);
+  static bool isFourDigitPin(String pin) => isValid(pin);
 
   static bool isWeak(String pin) {
     return pin == '1234' || RegExp(r'^(\d)\1{3}$').hasMatch(pin);

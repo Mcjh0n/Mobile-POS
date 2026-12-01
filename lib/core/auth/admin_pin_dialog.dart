@@ -32,11 +32,11 @@ Future<String?> requestAdminPin(
               keyboardType: TextInputType.number,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
+                LengthLimitingTextInputFormatter(4),
               ],
               decoration: const InputDecoration(
                 labelText: 'Admin PIN',
-                helperText: 'Enter 4 to 6 digits.',
+                helperText: 'Enter 4 digits.',
               ),
               onChanged: (value) => setState(() => pin = value),
             ),
@@ -50,7 +50,7 @@ Future<String?> requestAdminPin(
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: pin.length >= 4 && pin.length <= 6
+                onPressed: pin.length == 4
                     ? () => Navigator.pop(context, pin)
                     : null,
                 child: const Text('Approve'),
