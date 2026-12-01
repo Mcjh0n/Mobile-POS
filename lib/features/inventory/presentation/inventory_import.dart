@@ -39,13 +39,22 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
         allowedExtensions: ['xlsx'],
       );
       if (files.isEmpty || !mounted) return;
+      final file = files.single;
+      final fileLength = await file.length();
+      if (fileLength != null && fileLength > maxInventoryImportBytes) {
+        setState(() => _error = 'Excel files must be 10 MB or smaller.');
+        return;
+      }
       setState(() {
         _rows = null;
         _fileName = null;
         _unknownCategoryPolicy = null;
       });
-      final file = files.single;
-      final rows = await compute(previewWorkbook, await file.readAsBytes());
+      final bytes = await file.readAsBytes();
+      if (bytes.length > maxInventoryImportBytes) {
+        throw const FormatException('Excel files must be 10 MB or smaller.');
+      }
+      final rows = await compute(previewWorkbook, bytes);
       if (mounted) {
         setState(() {
           _fileName = file.name;

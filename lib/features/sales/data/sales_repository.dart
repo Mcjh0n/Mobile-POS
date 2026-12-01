@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/admin_pin.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/db/stock_repository.dart';
 import '../../../core/utils/excel_utils.dart';
@@ -336,6 +337,12 @@ class SalesRepository {
     if (detail.sale.reversal != null) {
       throw const SalesException('This sale has been reversed.');
     }
+    await writeSessionAudit(
+      _db,
+      session,
+      action: 'receipt_reprinted',
+      target: 'Receipt #$id',
+    );
     return detail.receipt.copyWith(duplicate: true);
   }
 
@@ -351,8 +358,9 @@ class SalesRepository {
     final session = _authorize(admin: true);
     await _db.transaction(() async {
       _checkSession(session);
-      if (!await verifyAdminPin(_db, pin)) {
-        throw const SalesException('Incorrect admin PIN.');
+      final approval = await verifyAdminPin(_db, pin);
+      if (!approval.accepted) {
+        throw SalesException(approval.message ?? 'Incorrect admin PIN.');
       }
       final sale = await _find(id);
       if (sale.reversal != null) {
@@ -404,6 +412,12 @@ class SalesRepository {
       await _db.customStatement(
         'INSERT INTO sale_reversals (sale_id, admin_id, kind) VALUES (?, ?, ?)',
         [id, session.user.id, kind.name],
+      );
+      await writeSessionAudit(
+        _db,
+        session,
+        action: kind == SaleReversal.voided ? 'sale_voided' : 'sale_refunded',
+        target: 'Receipt #$id',
       );
       _checkSession(session);
     });
@@ -566,7 +580,18 @@ class SalesRepository {
       dateColumns: [1],
     );
     try {
-      return encodeExcel(excel, frozenRows: {1: summaryHeaderRow + 1, 2: 1});
+      final bytes = encodeExcel(
+        excel,
+        frozenRows: {1: summaryHeaderRow + 1, 2: 1},
+      );
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'excel_export',
+        target: 'Sales',
+        details: period.label,
+      );
+      return bytes;
     } on FormatException catch (error) {
       throw SalesException(error.message);
     }

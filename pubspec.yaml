@@ -52,6 +52,8 @@ dependencies:
   barcode: ^2.2.9
   archive: 3.6.1
   xml: 6.6.1
+  cryptography: ^2.9.0
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:

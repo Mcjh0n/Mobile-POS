@@ -379,7 +379,15 @@ extension SalesDateReporting on SalesRepository {
         percentColumns: [6],
       );
       formatExcelCell(sheet, 5, 1, excelPercentStyle.numberFormat);
-      return _encodeReport(workbook, {1: headerRow + 1});
+      final bytes = _encodeReport(workbook, {1: headerRow + 1});
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'excel_export',
+        target: 'Items Sold',
+        details: '${isoDay(report.start)} to ${isoDay(range.end)}',
+      );
+      return bytes;
     }
 
     const headerRow = 6;
@@ -507,7 +515,15 @@ extension SalesDateReporting on SalesRepository {
       percentColumns: [11],
       dateColumns: [1],
     );
-    return _encodeReport(workbook, {1: headerRow + 1, 2: 1});
+    final bytes = _encodeReport(workbook, {1: headerRow + 1, 2: 1});
+    await writeSessionAudit(
+      _db,
+      session,
+      action: 'excel_export',
+      target: 'Sales range',
+      details: '${isoDay(report.start)} to ${isoDay(range.end)}',
+    );
+    return bytes;
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
@@ -181,6 +182,12 @@ class PrinterRepository {
         'UPDATE settings SET printer = ? WHERE id = 1',
         [address],
       );
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'printer_connected',
+        target: address,
+      );
     });
   }
 
@@ -193,11 +200,20 @@ class PrinterRepository {
   }
 
   Future<void> setAutoPrint(bool enabled) {
-    _authorize(admin: true);
-    return _db.customStatement(
-      'UPDATE settings SET auto_print = ? WHERE id = 1',
-      [enabled ? 1 : 0],
-    );
+    final session = _authorize(admin: true);
+    return _db.transaction(() async {
+      await _db.customStatement(
+        'UPDATE settings SET auto_print = ? WHERE id = 1',
+        [enabled ? 1 : 0],
+      );
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'receipt_settings_changed',
+        target: 'Auto-print receipt',
+        details: enabled ? 'On' : 'Off',
+      );
+    });
   }
 
   Future<void> printReceipt(Receipt receipt) =>
@@ -205,6 +221,9 @@ class PrinterRepository {
 
   Future<void> testPrint(String shopName) =>
       _print(() => testPrintBytes(shopName));
+
+  Future<void> printRecoveryCode(String shopName, String code) =>
+      _print(() => recoveryCodeBytes(shopName, code));
 
   Future<void> _print(Future<List<int>> Function() buildBytes) {
     final session = _authorize();

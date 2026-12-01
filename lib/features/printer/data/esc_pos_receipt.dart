@@ -49,6 +49,21 @@ Future<List<int>> testPrintBytes(String shopName) async {
   ];
 }
 
+Future<List<int>> recoveryCodeBytes(String shopName, String code) async {
+  final generator = Generator(PaperSize.mm58, await CapabilityProfile.load());
+  return [
+    ...generator.reset(),
+    ..._text(generator, shopName, center: true, bold: true),
+    ...generator.hr(),
+    ..._text(generator, 'Admin recovery code', center: true, bold: true),
+    ..._text(generator, code, center: true, bold: true, doubleHeight: true),
+    ...generator.feed(1),
+    ..._text(generator, 'Store this securely.'),
+    ..._text(generator, 'Anyone with this code can reset the admin PIN.'),
+    ...generator.feed(3),
+  ];
+}
+
 List<int> _text(
   Generator generator,
   String value, {

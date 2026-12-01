@@ -7,6 +7,7 @@ import 'package:pos_mobile/core/router/app_router.dart';
 import 'package:pos_mobile/core/theme/app_theme.dart';
 import 'package:pos_mobile/core/widgets/settings_row.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
+import 'package:pos_mobile/features/auth/data/recovery_repository.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/inventory/data/category_repository.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
@@ -243,9 +244,7 @@ void main() {
     );
   }
 
-  testWidgets('cashiers can view receipt settings but cannot edit or save', (
-    tester,
-  ) async {
+  testWidgets('cashiers cannot access receipt settings', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await _open(
@@ -254,20 +253,9 @@ void main() {
       size: const Size(360, 740),
       cashier: true,
     );
-    expect(find.text('Receipt'), findsWidgets);
+    expect(find.text('Receipt'), findsNothing);
     expect(find.text('Save'), findsNothing);
-    expect(find.byType(TextField), findsNWidgets(2));
-    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
-      expect(field.enabled, isFalse);
-    }
-    for (final segmented in tester.widgetList<SegmentedButton<int>>(
-      find.byType(SegmentedButton<int>),
-    )) {
-      expect(segmented.onSelectionChanged, isNull);
-    }
-    for (final toggle in tester.widgetList<Switch>(find.byType(Switch))) {
-      expect(toggle.onChanged, isNull);
-    }
+    expect(find.byType(TextField), findsNothing);
     expect(tester.takeException(), isNull);
     await _guidelines(tester);
   });
@@ -622,6 +610,10 @@ Future<void> _open(
         printerRepositoryProvider.overrideWithValue(_DisconnectedPrinter()),
         printerStartupProvider.overrideWith((ref) async {}),
         printerConnectedProvider.overrideWith((ref) async => false),
+        autoLockMinutesProvider.overrideWith((ref) async => 5),
+        recoveryStatusProvider.overrideWith(
+          (ref) async => const RecoveryStatus(saved: true, activeAdmins: 2),
+        ),
         printerAutoPrintProvider.overrideWith((ref) async => false),
         shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
         loginUsersProvider.overrideWith(

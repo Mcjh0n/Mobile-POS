@@ -124,7 +124,7 @@ void main() {
     session.logout();
     final cashier = (await container.read(loginUsersProvider.future))
         .singleWhere((user) => user.name == 'Ana');
-    expect(await session.login(cashier.id, '8642'), isTrue);
+    expect((await session.login(cashier.id, '8642')).accepted, isTrue);
     expect(container.read(sessionProvider)?.role, UserRole.cashier);
     expect(container.read(sessionProvider)?.mustChangePin, isTrue);
   });

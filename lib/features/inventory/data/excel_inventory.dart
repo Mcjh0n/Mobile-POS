@@ -14,6 +14,13 @@ const inventoryColumns = [
   'stock',
   'low_stock_level',
 ];
+const maxInventoryImportBytes = 10 * 1024 * 1024;
+const maxInventoryImportRows = 10000;
+const maxInventoryTextLength = 120;
+const maxInventoryBarcodeLength = 80;
+const maxInventoryCategoryLength = 30;
+const maxInventoryMoneyCentavos = 1000000000000;
+const maxInventoryQuantity = 100000;
 
 class ImportRow {
   const ImportRow(this.number, {this.product, this.error});
@@ -23,10 +30,18 @@ class ImportRow {
 }
 
 List<ImportRow> previewWorkbook(Uint8List bytes) {
+  if (bytes.length > maxInventoryImportBytes) {
+    throw const FormatException('Excel files must be 10 MB or smaller.');
+  }
   final workbook = Excel.decodeBytes(bytes);
   final sheet = workbook.tables.values.firstOrNull;
   final rows = sheet?.rows ?? [];
   if (rows.isEmpty) throw const FormatException('The workbook is empty.');
+  if (rows.length - 1 > maxInventoryImportRows) {
+    throw const FormatException(
+      'Excel files can contain up to 10,000 data rows.',
+    );
+  }
 
   final headers = rows.first
       .map((cell) => _value(cell?.value)?.trim().toLowerCase())
@@ -59,6 +74,19 @@ List<ImportRow> previewWorkbook(Uint8List bytes) {
                     ))
               : '',
       ]);
+      if (product.name.length > maxInventoryTextLength ||
+          product.barcode.length > maxInventoryBarcodeLength ||
+          product.category.length > maxInventoryCategoryLength) {
+        throw const FormatException(
+          'Name, barcode, or category text is longer than allowed.',
+        );
+      }
+      if (product.stock > maxInventoryQuantity ||
+          product.lowStockLevel > maxInventoryQuantity ||
+          product.price > maxInventoryMoneyCentavos ||
+          (product.cost ?? 0) > maxInventoryMoneyCentavos) {
+        throw const FormatException('A number is outside the supported range.');
+      }
       if (!seenBarcodes.add(product.barcode)) {
         throw const FormatException('Duplicate barcode in this workbook.');
       }

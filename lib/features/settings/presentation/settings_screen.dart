@@ -8,6 +8,7 @@ import '../../../core/widgets/settings_row.dart';
 import '../../auth/data/authentication.dart';
 import '../../cashier/presentation/cart_activity.dart';
 import '../../printer/data/printer_repository.dart';
+import '../../auth/data/recovery_repository.dart';
 import '../data/settings_repository.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -19,6 +20,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _saving = false;
+  bool _dismissSecondAdminBanner = false;
 
   Future<void> _changeUser() async {
     final activity = ref.read(cartActivityProvider);
@@ -79,10 +81,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
-    final shop = ref.watch(shopInfoProvider);
-    final receiptOptions = ref.watch(receiptOptionsProvider);
     final activity = ref.watch(cartActivityProvider);
     final admin = session?.isAdmin == true;
+    final shop = admin ? ref.watch(shopInfoProvider) : null;
+    final receiptOptions = admin ? ref.watch(receiptOptionsProvider) : null;
+    final recovery = admin ? ref.watch(recoveryStatusProvider) : null;
     final autoPrint = admin ? ref.watch(printerAutoPrintProvider) : null;
     final printerStatus = ref.watch(printerConnectedProvider);
     final printerLabel = printerStatus.isLoading
@@ -94,42 +97,96 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return ListView(
       padding: posPagePadding(context),
       children: [
-        _group('Shop', [
-          shop.when(
-            loading: PosSkeleton.new,
-            error: (_, _) => PosState(
-              'Could not load shop info.',
-              Icons.error_outline,
-              onRetry: () => ref.invalidate(shopInfoProvider),
-            ),
-            data: (info) => SettingsRow(
-              title: 'Shop info',
-              icon: Icons.storefront_outlined,
-              subtitle: info.name,
-              trailing: _chevron,
-              onTap: () => context.push('/settings/shop-info'),
-            ),
-          ),
-        ]),
-        _group('Receipt', [
-          receiptOptions.when(
-            loading: PosSkeleton.new,
-            error: (_, _) => PosState(
-              'Could not load receipt settings.',
-              Icons.error_outline,
-              onRetry: () => ref.invalidate(receiptOptionsProvider),
-            ),
-            data: (options) => SettingsRow(
-              title: 'Receipt',
-              icon: Icons.receipt_long_outlined,
-              subtitle:
-                  '${options.paperWidth} mm · ${options.copies} '
-                  '${options.copies == 1 ? 'copy' : 'copies'}',
-              trailing: _chevron,
-              onTap: () => context.push('/settings/receipt'),
+        if (admin && recovery?.asData?.value.saved == false)
+          PosSurface(
+            child: Row(
+              children: [
+                const Icon(Icons.key_outlined, color: PosStyle.blue),
+                const SizedBox(width: PosStyle.gap),
+                const Expanded(
+                  child: Text(
+                    'Save an admin recovery code to regain access if you forget your PIN.',
+                    style: PosStyle.body,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push('/settings/security'),
+                  child: const Text('Set up'),
+                ),
+              ],
             ),
           ),
-        ]),
+        if (admin &&
+            !_dismissSecondAdminBanner &&
+            recovery?.asData?.value.activeAdmins == 1)
+          Padding(
+            padding: const EdgeInsets.only(top: PosStyle.gap),
+            child: PosSurface(
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    color: PosStyle.blue,
+                  ),
+                  const SizedBox(width: PosStyle.gap),
+                  const Expanded(
+                    child: Text(
+                      'Add a second admin as a backup.',
+                      style: PosStyle.body,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Dismiss',
+                    onPressed: () =>
+                        setState(() => _dismissSecondAdminBanner = true),
+                    icon: const Icon(Icons.close),
+                  ),
+                  TextButton(
+                    onPressed: () => context.push('/settings/users'),
+                    child: const Text('Add'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (admin)
+          _group('Shop', [
+            shop!.when(
+              loading: PosSkeleton.new,
+              error: (_, _) => PosState(
+                'Could not load shop info.',
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(shopInfoProvider),
+              ),
+              data: (info) => SettingsRow(
+                title: 'Shop info',
+                icon: Icons.storefront_outlined,
+                subtitle: info.name,
+                trailing: _chevron,
+                onTap: () => context.push('/settings/shop-info'),
+              ),
+            ),
+          ]),
+        if (admin)
+          _group('Receipt', [
+            receiptOptions!.when(
+              loading: PosSkeleton.new,
+              error: (_, _) => PosState(
+                'Could not load receipt settings.',
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(receiptOptionsProvider),
+              ),
+              data: (options) => SettingsRow(
+                title: 'Receipt',
+                icon: Icons.receipt_long_outlined,
+                subtitle:
+                    '${options.paperWidth} mm · ${options.copies} '
+                    '${options.copies == 1 ? 'copy' : 'copies'}',
+                trailing: _chevron,
+                onTap: () => context.push('/settings/receipt'),
+              ),
+            ),
+          ]),
         _group('Devices', [
           _link(
             context,
@@ -172,6 +229,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               '/settings/backup',
               subtitle: 'Manage saved data',
               enabled: !activity.paying,
+            ),
+            _link(
+              context,
+              'Audit log',
+              Icons.history_outlined,
+              '/settings/audit-log',
+              subtitle: 'Read security and data changes',
+            ),
+            _link(
+              context,
+              'Security',
+              Icons.security_outlined,
+              '/settings/security',
+              subtitle: 'PIN recovery and auto-lock',
             ),
           ]),
         _group('Inventory', [

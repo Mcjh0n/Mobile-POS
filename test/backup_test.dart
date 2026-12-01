@@ -50,17 +50,20 @@ void main() {
         phone: '',
         tin: '',
       ));
-      await settings.addCashier('Ana', '4567');
+      await settings.addCashier('Ana', '4852');
       final account = (await settings.cashiers()).single;
       await settings.renameCashier(account.id, 'Ana Cruz');
-      await settings.resetPin(account.id, '7890');
+      final temporaryPin = await settings.resetPin(account.id, '2468');
       final row = await db
           .customSelect(
             'SELECT pin_hash, must_change_pin FROM users WHERE id = 2',
           )
           .getSingle();
       expect(row.read<String>('pin_hash'), isNot('7890'));
-      expect(PinHash.matches('7890', row.read<String>('pin_hash')), isTrue);
+      expect(
+        PinHash.matches(temporaryPin, row.read<String>('pin_hash')),
+        isTrue,
+      );
       expect(row.read<int>('must_change_pin'), 1);
       await db.customStatement(
         "INSERT INTO products (name, barcode, category, category_id, cost, price, stock) "

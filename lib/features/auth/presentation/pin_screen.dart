@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/auth/pin_hash.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/authentication.dart';
 import '../domain/session.dart';
@@ -22,13 +26,15 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   String? _firstPin;
   String? _error;
   bool _busy = false;
+  int _lockSeconds = 0;
+  Timer? _lockTimer;
 
   void _editPin(String digit) {
     setState(() {
       _error = null;
       if (digit.isEmpty) {
         if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
-      } else if (_pin.length < 4) {
+      } else if (_pin.length < 6) {
         _pin += digit;
       }
     });
@@ -51,11 +57,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   Future<void> _submit(int? userId) async {
     final controller = ref.read(sessionProvider.notifier);
     if (widget.changePin) {
-      if (_pin == '1234' || (_firstPin != null && _firstPin != _pin)) {
+      if (PinHash.isWeak(_pin)) {
         setState(() {
-          _error = _pin == '1234'
-              ? 'Choose a PIN other than 1234.'
-              : 'PINs do not match. Enter your new PIN again.';
+          _error = 'Choose 4 to 6 digits that are not repeated or sequential.';
           _firstPin = null;
           _pin = '';
         });
@@ -69,21 +73,33 @@ class _PinScreenState extends ConsumerState<PinScreen> {
         });
         return;
       }
+      if (_firstPin != _pin) {
+        setState(() {
+          _error = 'PINs do not match. Enter your new PIN again.';
+          _firstPin = null;
+          _pin = '';
+        });
+        return;
+      }
     }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final accepted = widget.changePin
-          ? await controller.changeInitialPin(_pin)
-          : await controller.login(userId!, _pin);
-      if (!mounted || accepted) return;
-      setState(() {
-        _error = widget.changePin
-            ? 'Could not update the PIN. Try again.'
-            : 'Incorrect PIN. Try again.';
-      });
+      if (widget.changePin) {
+        final result = await controller.changeInitialPin(_pin);
+        if (!mounted || result.success) return;
+        setState(() => _error = 'Could not update the PIN. Try again.');
+      } else {
+        final result = await controller.login(userId!, _pin);
+        if (!mounted || result.accepted) return;
+        setState(() {
+          _error = result.message ?? 'Incorrect PIN. Try again.';
+          _lockSeconds = (result.lockout.inMilliseconds + 999) ~/ 1000;
+        });
+        _startLockTimer();
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Could not access the database. Try again.');
@@ -98,16 +114,45 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     }
   }
 
+  void _startLockTimer() {
+    _lockTimer?.cancel();
+    if (_lockSeconds <= 0) return;
+    _lockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return timer.cancel();
+      setState(() {
+        _lockSeconds = (_lockSeconds - 1).clamp(0, 900);
+        if (_lockSeconds == 0) {
+          timer.cancel();
+          _error = null;
+        } else {
+          _error =
+              'Try again in ${_lockSeconds ~/ 60}:${(_lockSeconds % 60).toString().padLeft(2, '0')}.';
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _lockTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final shopName =
         ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final users = widget.changePin ? null : ref.watch(loginUsersProvider);
     final accounts = users?.asData?.value ?? const <LoginUser>[];
+    final pendingUserId = ref.read(sessionProvider.notifier).pendingUserId;
     final selected = accounts.any((user) => user.id == _userId)
         ? _userId
+        : accounts.any((user) => user.id == pendingUserId)
+        ? pendingUserId
         : accounts.firstOrNull?.id;
-    final enabled = !_busy && (widget.changePin || selected != null);
+    final session = ref.watch(sessionProvider);
+    final enabled =
+        !_busy && _lockSeconds == 0 && (widget.changePin || selected != null);
     return Scaffold(
       body: Column(
         children: [
@@ -145,10 +190,28 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           Text(
                             widget.changePin
                                 ? (_firstPin == null
-                                      ? 'Choose a new 4-digit PIN.'
+                                      ? 'Choose a 4 to 6 digit PIN. Avoid repeated or sequential digits.'
                                       : 'Enter your new PIN again.')
-                                : 'Piliin ang user at ilagay ang 4-digit PIN.',
+                                : 'Piliin ang user at ilagay ang 4–6 digit PIN.',
                           ),
+                          if (widget.changePin && session?.isAdmin == true)
+                            const Padding(
+                              padding: EdgeInsets.only(top: PosStyle.small),
+                              child: Text(
+                                'For admin security, a 6-digit PIN is recommended.',
+                                style: PosStyle.subtitle,
+                              ),
+                            ),
+                          if (widget.changePin && session?.pinResetBy != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: PosStyle.small,
+                              ),
+                              child: Text(
+                                'Your PIN was reset by ${session!.pinResetBy}${session.pinResetAt == null ? '' : ' on ${_dateTime(session.pinResetAt!)}'}.',
+                                style: PosStyle.subtitle,
+                              ),
+                            ),
                           const SizedBox(height: PosStyle.formGap),
                           if (users != null)
                             users.when(
@@ -197,11 +260,11 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                               vertical: PosStyle.inset,
                             ),
                             child: Semantics(
-                              label: '${_pin.length} of 4 PIN digits entered',
+                              label: '${_pin.length} of 6 PIN digits entered',
                               excludeSemantics: true,
                               child: Text(
                                 List.generate(
-                                  4,
+                                  6,
                                   (i) => i < _pin.length ? '●' : '○',
                                 ).join('  '),
                                 textAlign: TextAlign.center,
@@ -222,7 +285,8 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           PinKeypad(enabled: enabled, onKey: _keyPressed),
                           const SizedBox(height: PosStyle.small),
                           FilledButton(
-                            onPressed: enabled && _pin.length == 4
+                            onPressed:
+                                enabled && _pin.length >= 4 && _pin.length <= 6
                                 ? () => _submit(selected)
                                 : null,
                             child: Text(
@@ -235,6 +299,16 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                   : 'Log in',
                             ),
                           ),
+                          if (!widget.changePin)
+                            TextButton.icon(
+                              onPressed: _busy || selected == null
+                                  ? null
+                                  : () => context.push(
+                                      '/forgot-pin?userId=$selected',
+                                    ),
+                              icon: const Icon(Icons.help_outline),
+                              label: const Text('Forgot PIN?'),
+                            ),
                         ],
                       ),
                     ),
@@ -246,6 +320,14 @@ class _PinScreenState extends ConsumerState<PinScreen> {
         ],
       ),
     );
+  }
+
+  String _dateTime(DateTime value) {
+    final date = MaterialLocalizations.of(context)
+        .formatMediumDate(value.toLocal());
+    final time = MaterialLocalizations.of(context)
+        .formatTimeOfDay(TimeOfDay.fromDateTime(value.toLocal()));
+    return '$date · $time';
   }
 }
 

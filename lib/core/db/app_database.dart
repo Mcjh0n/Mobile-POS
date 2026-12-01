@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -33,6 +33,7 @@ class AppDatabase extends GeneratedDatabase {
         await _seedDefaultCategories();
         await _createSalesReportingSchema();
         await _addProductArchiveFlag();
+        await _addSecuritySchema();
         await customStatement(
           'INSERT INTO users (name, role, pin_hash) VALUES (?, ?, ?)',
           ['Admin', UserRole.admin.name, hash],
@@ -52,6 +53,7 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 5) await _addStockLogMetadata();
         if (from < 6) await _addSaleItemCostSnapshots();
         if (from < 7) await _addCategorySchema();
+        if (from < 8) await _addSecuritySchema();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -154,6 +156,55 @@ class AppDatabase extends GeneratedDatabase {
         [original, categoryName, row.read<int>('product_count')],
       );
     }
+  }
+
+  Future<void> _addSecuritySchema() async {
+    for (final (name, definition) in const [
+      ('pin_expires_at', 'TEXT'),
+      ('pin_reset_by', 'TEXT'),
+      ('pin_reset_at', 'TEXT'),
+      ('recovery_hash', 'TEXT'),
+      (
+        'recovery_saved',
+        'INTEGER NOT NULL DEFAULT 0 CHECK (recovery_saved IN (0, 1))',
+      ),
+    ]) {
+      await customStatement('ALTER TABLE users ADD COLUMN $name $definition');
+    }
+    await customStatement(
+      'ALTER TABLE settings ADD COLUMN auto_lock_minutes INTEGER NOT NULL DEFAULT 5 '
+      'CHECK (auto_lock_minutes IN (0, 1, 5, 15))',
+    );
+    await customStatement('''
+      CREATE TABLE auth_lockouts (
+        scope TEXT NOT NULL,
+        subject_id INTEGER NOT NULL,
+        failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
+        lock_level INTEGER NOT NULL DEFAULT 0 CHECK (lock_level >= 0),
+        lock_until_wall_ms INTEGER NOT NULL DEFAULT 0,
+        lock_until_elapsed_ms INTEGER NOT NULL DEFAULT 0,
+        lock_duration_ms INTEGER NOT NULL DEFAULT 0,
+        boot_id TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (scope, subject_id)
+      )
+    ''');
+    await customStatement('''
+      CREATE TABLE audit_logs (
+        id INTEGER PRIMARY KEY,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        actor_user_id INTEGER,
+        actor_name TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '',
+        details TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX audit_logs_by_time ON audit_logs (created_at DESC, id DESC)',
+    );
+    await customStatement(
+      'CREATE INDEX audit_logs_by_actor_action ON audit_logs (actor_user_id, action)',
+    );
   }
 
   Future<void> _seedDefaultCategories() async {

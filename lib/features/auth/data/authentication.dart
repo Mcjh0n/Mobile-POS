@@ -2,8 +2,11 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/lockout.dart';
 import '../../../core/auth/pin_hash.dart';
+import '../../../core/auth/recovery_code.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
 import '../domain/session.dart';
 
@@ -35,72 +38,310 @@ final sessionProvider = NotifierProvider<SessionController, Session?>(
   SessionController.new,
 );
 
+class LoginAttemptResult {
+  const LoginAttemptResult({
+    this.accepted = false,
+    this.message,
+    this.lockout = Duration.zero,
+  });
+
+  final bool accepted;
+  final String? message;
+  final Duration lockout;
+
+  bool get isLocked => lockout > Duration.zero;
+}
+
+class PinChangeResult {
+  const PinChangeResult({this.success = false, this.recoveryCode});
+
+  final bool success;
+  final String? recoveryCode;
+}
+
 class SessionController extends Notifier<Session?> {
   bool _busy = false;
+  int? _pendingUserId;
+  String? _pendingRecoveryCode;
+  bool _logoutAfterRecovery = false;
 
   AppDatabase get _database => ref.read(databaseProvider);
+  LockoutManager get _lockouts =>
+      LockoutManager(_database, ref.read(trustedClockProvider));
+
+  int? get pendingUserId => _pendingUserId;
+  String? get pendingRecoveryCode => _pendingRecoveryCode;
 
   @override
   Session? build() => null;
 
-  Future<bool> login(int userId, String pin) async {
-    if (_busy || state != null || !PinHash.isValid(pin)) return false;
+  Future<LoginAttemptResult> login(int userId, String pin) async {
+    if (_busy || state != null || !PinHash.isValid(pin)) {
+      return const LoginAttemptResult(message: 'Enter a 4 to 6 digit PIN.');
+    }
     _busy = true;
     try {
       final user = await _database
           .customSelect(
-            'SELECT name, role, pin_hash, must_change_pin '
-            'FROM users WHERE id = ? AND active = 1',
+            'SELECT id, name, role, pin_hash, must_change_pin, pin_expires_at, '
+            'pin_reset_by, pin_reset_at FROM users WHERE id = ? AND active = 1',
             variables: [Variable(userId)],
           )
           .getSingleOrNull();
-      if (user == null) return false;
-      if (!await compute(_verify, (pin, user.read<String>('pin_hash')))) {
-        return false;
+      if (user == null) {
+        return const LoginAttemptResult(
+          message: 'This account is unavailable.',
+        );
       }
+      final name = user.read<String>('name');
+      final lock = await _lockouts.status('login', userId);
+      if (lock.isLocked) {
+        return LoginAttemptResult(
+          message: _countdownMessage(lock.secondsRemaining),
+          lockout: lock.remaining,
+        );
+      }
+      final expiryText = user.readNullable<String>('pin_expires_at');
+      if (expiryText != null &&
+          DateTime.tryParse(expiryText)?.isBefore(DateTime.now().toUtc()) ==
+              true) {
+        final result = await _lockouts.failed('login', userId);
+        await writeAuditLog(
+          _database,
+          actorId: userId,
+          actorName: name,
+          action: 'login_failed',
+          target: name,
+          details: 'Temporary PIN expired',
+        );
+        if (result.isLocked) {
+          await writeAuditLog(
+            _database,
+            actorId: userId,
+            actorName: name,
+            action: 'lockout',
+            target: name,
+            details: 'Login locked for ${result.secondsRemaining} seconds',
+          );
+        }
+        return LoginAttemptResult(
+          message: result.isLocked
+              ? _countdownMessage(result.secondsRemaining)
+              : 'Temporary PIN expired. Ask an admin to reset it.',
+          lockout: result.remaining,
+        );
+      }
+      final stored = user.read<String>('pin_hash');
+      if (!await compute(_verify, (pin, stored))) {
+        final result = await _lockouts.failed('login', userId);
+        await writeAuditLog(
+          _database,
+          actorId: userId,
+          actorName: name,
+          action: 'login_failed',
+          target: name,
+        );
+        if (result.isLocked) {
+          await writeAuditLog(
+            _database,
+            actorId: userId,
+            actorName: name,
+            action: 'lockout',
+            target: name,
+            details: 'Login locked for ${result.secondsRemaining} seconds',
+          );
+        }
+        return LoginAttemptResult(
+          message: result.isLocked
+              ? _countdownMessage(result.secondsRemaining)
+              : 'Incorrect PIN. Try again.',
+          lockout: result.remaining,
+        );
+      }
+      await _lockouts.succeeded('login', userId);
+      if (PinHash.needsUpgrade(stored)) {
+        final upgraded = await compute(PinHash.create, pin);
+        await _database.customStatement(
+          'UPDATE users SET pin_hash = ? WHERE id = ? AND pin_hash = ?',
+          [upgraded, userId, stored],
+        );
+      }
+      final role = UserRole.values.byName(user.read<String>('role'));
+      final resetAt = user.readNullable<String>('pin_reset_at');
       state = Session(
-        user: LoginUser(userId, user.read<String>('name')),
-        role: UserRole.values.byName(user.read<String>('role')),
+        user: LoginUser(userId, name),
+        role: role,
         mustChangePin: user.read<int>('must_change_pin') == 1,
+        pinResetBy: user.readNullable<String>('pin_reset_by'),
+        pinResetAt: resetAt == null ? null : DateTime.tryParse(resetAt),
       );
-      return true;
+      _pendingUserId = null;
+      await writeAuditLog(
+        _database,
+        actorId: userId,
+        actorName: name,
+        action: 'login_success',
+        target: name,
+      );
+      return const LoginAttemptResult(accepted: true);
     } finally {
       _busy = false;
     }
   }
 
-  Future<bool> changeInitialPin(String pin) async {
+  Future<PinChangeResult> changeInitialPin(String pin) async {
     final session = state;
     if (_busy ||
         session == null ||
         !session.mustChangePin ||
         !PinHash.isValid(pin) ||
-        pin == '1234') {
-      return false;
+        PinHash.isWeak(pin)) {
+      return const PinChangeResult();
     }
     _busy = true;
     try {
-      final hash = await compute(PinHash.create, pin);
-      final updated = await _database.customUpdate(
-        'UPDATE users SET pin_hash = ?, must_change_pin = 0 '
-        'WHERE id = ? AND active = 1 AND must_change_pin = 1',
-        variables: [Variable(hash), Variable(session.user.id)],
-      );
-      if (updated != 1) return false;
-      if (identical(state, session)) {
-        state = Session(
-          user: session.user,
-          role: session.role,
-          mustChangePin: false,
+      final row = await _database
+          .customSelect(
+            'SELECT recovery_hash FROM users WHERE id = ?',
+            variables: [Variable(session.user.id)],
+          )
+          .getSingle();
+      String? recoveryCode;
+      String? recoveryHash;
+      if (session.role == UserRole.admin &&
+          row.readNullable<String>('recovery_hash') == null) {
+        recoveryCode = RecoveryCode.generate();
+        recoveryHash = await compute(
+          PinHash.createSecret,
+          RecoveryCode.normalize(recoveryCode),
         );
       }
-      return true;
+      final hash = await compute(PinHash.create, pin);
+      final updated = await _database.customUpdate(
+        'UPDATE users SET pin_hash = ?, must_change_pin = 0, pin_expires_at = NULL, '
+        'recovery_hash = COALESCE(recovery_hash, ?), recovery_saved = CASE '
+        'WHEN recovery_hash IS NULL AND ? IS NOT NULL THEN 0 ELSE recovery_saved END, '
+        'pin_reset_by = NULL, pin_reset_at = NULL WHERE id = ? AND active = 1 AND must_change_pin = 1',
+        variables: [
+          Variable(hash),
+          Variable(recoveryHash),
+          Variable(recoveryHash),
+          Variable(session.user.id),
+        ],
+      );
+      if (updated != 1) return const PinChangeResult();
+      await writeSessionAudit(
+        _database,
+        session,
+        action: 'pin_changed',
+        target: session.user.name,
+      );
+      if (recoveryCode != null) {
+        await writeSessionAudit(
+          _database,
+          session,
+          action: 'recovery_code_generated',
+          target: session.user.name,
+          details: 'First code issued; awaiting save confirmation',
+        );
+      }
+      _pendingRecoveryCode = recoveryCode;
+      state = Session(
+        user: session.user,
+        role: session.role,
+        mustChangePin: false,
+        mustSaveRecovery: recoveryCode != null,
+      );
+      return PinChangeResult(success: true, recoveryCode: recoveryCode);
     } finally {
       _busy = false;
     }
   }
 
-  void logout() => state = null;
+  Future<bool> confirmRecoverySaved() async {
+    final session = state;
+    if (session == null ||
+        !session.isAdmin ||
+        !session.mustSaveRecovery ||
+        !identical(state, session)) {
+      return false;
+    }
+    final changed = await _database.transaction(() async {
+      if (!identical(state, session) || !session.isAdmin) return 0;
+      final count = await _database.customUpdate(
+        'UPDATE users SET recovery_saved = 1 '
+        'WHERE id = ? AND role = \'admin\' AND active = 1 '
+        'AND recovery_hash IS NOT NULL',
+        variables: [Variable(session.user.id)],
+      );
+      if (count != 1 || !identical(state, session)) return 0;
+      await writeSessionAudit(
+        _database,
+        session,
+        action: 'recovery_code_saved',
+        target: session.user.name,
+      );
+      return count;
+    });
+    if (changed != 1) return false;
+    _pendingRecoveryCode = null;
+    if (_logoutAfterRecovery) {
+      _logoutAfterRecovery = false;
+      logout();
+    } else {
+      state = Session(
+        user: session.user,
+        role: session.role,
+        mustChangePin: false,
+      );
+    }
+    return true;
+  }
+
+  void setRecoveryCode(String code, {bool logoutAfter = false}) {
+    _pendingRecoveryCode = code;
+    _logoutAfterRecovery = logoutAfter;
+    final session = state;
+    if (session != null) {
+      state = Session(
+        user: session.user,
+        role: session.role,
+        mustChangePin: false,
+        mustSaveRecovery: true,
+      );
+    }
+  }
+
+  void completeRecovery({
+    required int userId,
+    required String name,
+    required String recoveryCode,
+  }) {
+    _pendingRecoveryCode = recoveryCode;
+    _logoutAfterRecovery = true;
+    state = Session(
+      user: LoginUser(userId, name),
+      role: UserRole.admin,
+      mustChangePin: false,
+      mustSaveRecovery: true,
+    );
+  }
+
+  void autoLock() {
+    final session = state;
+    if (session == null || session.mustSaveRecovery) return;
+    _pendingUserId = session.user.id;
+    state = null;
+  }
+
+  void logout() {
+    _pendingRecoveryCode = null;
+    _logoutAfterRecovery = false;
+    state = null;
+  }
 }
+
+String _countdownMessage(int seconds) =>
+    'Try again in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}.';
 
 bool _verify((String, String) input) => PinHash.matches(input.$1, input.$2);

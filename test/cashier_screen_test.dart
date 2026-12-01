@@ -10,6 +10,8 @@ import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/auth/presentation/pin_screen.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
+import 'package:pos_mobile/features/inventory/domain/product_category.dart';
+import 'package:pos_mobile/features/inventory/data/category_repository.dart';
 import 'package:pos_mobile/features/printer/data/printer_repository.dart';
 import 'package:pos_mobile/features/sales/data/sales_repository.dart';
 import 'package:pos_mobile/features/sales/domain/sales_report.dart';
@@ -38,6 +40,30 @@ void main() {
         overrides: [
           printerStartupProvider.overrideWith((ref) async {}),
           printerConnectedProvider.overrideWith((ref) async => false),
+          autoLockMinutesProvider.overrideWith((ref) async => 5),
+          productCategoriesProvider.overrideWith(
+            (ref) async => const [
+              ProductCategory(
+                id: 1,
+                name: 'Engine',
+                sortOrder: 0,
+                isActive: true,
+                isDefault: true,
+              ),
+            ],
+          ),
+          allProductCategoriesProvider.overrideWith(
+            (ref) async => const [
+              ProductCategory(
+                id: 1,
+                name: 'Engine',
+                sortOrder: 0,
+                isActive: true,
+                isDefault: true,
+              ),
+            ],
+          ),
+          categoryMigrationReportProvider.overrideWith((ref) async => const []),
           sessionProvider.overrideWith(_SignedInCashier.new),
           shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
           shopInfoProvider.overrideWith(
@@ -171,6 +197,30 @@ void main() {
         overrides: [
           printerStartupProvider.overrideWith((ref) async {}),
           printerConnectedProvider.overrideWith((ref) async => false),
+          autoLockMinutesProvider.overrideWith((ref) async => 5),
+          productCategoriesProvider.overrideWith(
+            (ref) async => const [
+              ProductCategory(
+                id: 1,
+                name: 'Engine',
+                sortOrder: 0,
+                isActive: true,
+                isDefault: true,
+              ),
+            ],
+          ),
+          allProductCategoriesProvider.overrideWith(
+            (ref) async => const [
+              ProductCategory(
+                id: 1,
+                name: 'Engine',
+                sortOrder: 0,
+                isActive: true,
+                isDefault: true,
+              ),
+            ],
+          ),
+          categoryMigrationReportProvider.overrideWith((ref) async => const []),
           sessionProvider.overrideWith(_SignedInCashier.new),
           shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
           shopInfoProvider.overrideWith(
@@ -397,6 +447,32 @@ void main() {
           overrides: [
             printerStartupProvider.overrideWith((ref) async {}),
             printerConnectedProvider.overrideWith((ref) async => false),
+            autoLockMinutesProvider.overrideWith((ref) async => 5),
+            productCategoriesProvider.overrideWith(
+              (ref) async => const [
+                ProductCategory(
+                  id: 1,
+                  name: 'Engine',
+                  sortOrder: 0,
+                  isActive: true,
+                  isDefault: true,
+                ),
+              ],
+            ),
+            allProductCategoriesProvider.overrideWith(
+              (ref) async => const [
+                ProductCategory(
+                  id: 1,
+                  name: 'Engine',
+                  sortOrder: 0,
+                  isActive: true,
+                  isDefault: true,
+                ),
+              ],
+            ),
+            categoryMigrationReportProvider.overrideWith(
+              (ref) async => const [],
+            ),
             sessionProvider.overrideWith(_SignedInCashier.new),
             shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
             shopInfoProvider.overrideWith(

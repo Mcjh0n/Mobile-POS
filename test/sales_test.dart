@@ -98,7 +98,15 @@ void main() {
           'ALTER TABLE settings DROP COLUMN show_customer',
           'ALTER TABLE settings DROP COLUMN show_barcode',
           'ALTER TABLE settings DROP COLUMN show_disclaimer',
+          'ALTER TABLE settings DROP COLUMN auto_lock_minutes',
           'ALTER TABLE products DROP COLUMN archived',
+          'ALTER TABLE users DROP COLUMN pin_expires_at',
+          'ALTER TABLE users DROP COLUMN pin_reset_by',
+          'ALTER TABLE users DROP COLUMN pin_reset_at',
+          'ALTER TABLE users DROP COLUMN recovery_hash',
+          'ALTER TABLE users DROP COLUMN recovery_saved',
+          'DROP TABLE auth_lockouts',
+          'DROP TABLE audit_logs',
         ]) {
           await original.customStatement(statement);
         }

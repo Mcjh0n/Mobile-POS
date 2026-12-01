@@ -1,9 +1,14 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/pin_hash.dart';
+import '../../../core/auth/admin_pin.dart';
+import '../../../core/auth/lockout.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
@@ -20,6 +25,13 @@ typedef ReceiptOptions = ({
   String returnPolicy,
 });
 typedef CashierAccount = ({int id, String name, bool active});
+typedef UserAccount = ({
+  int id,
+  String name,
+  UserRole role,
+  bool active,
+  bool mustChangePin,
+});
 
 final Provider<SettingsRepository>
 settingsRepositoryProvider = Provider<SettingsRepository>(
@@ -33,8 +45,10 @@ settingsRepositoryProvider = Provider<SettingsRepository>(
       container.invalidate(shopInfoProvider);
       container.invalidate(shopNameProvider);
       container.invalidate(cashierAccountsProvider);
+      container.invalidate(userAccountsProvider);
       container.invalidate(loginUsersProvider);
       container.invalidate(receiptOptionsProvider);
+      container.invalidate(autoLockMinutesProvider);
     },
   ),
 );
@@ -44,11 +58,23 @@ final shopInfoProvider = FutureProvider.autoDispose<ShopInfo>((ref) {
   return ref.watch(settingsRepositoryProvider).shopInfo();
 });
 
+final autoLockMinutesProvider = FutureProvider.autoDispose<int>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(settingsRepositoryProvider).autoLockMinutes();
+});
+
 final cashierAccountsProvider =
     FutureProvider.autoDispose<List<CashierAccount>>((ref) {
       ref.watch(sessionProvider);
       return ref.watch(settingsRepositoryProvider).cashiers();
     });
+
+final userAccountsProvider = FutureProvider.autoDispose<List<UserAccount>>((
+  ref,
+) {
+  ref.watch(sessionProvider);
+  return ref.watch(settingsRepositoryProvider).users();
+});
 
 final receiptOptionsProvider = FutureProvider.autoDispose<ReceiptOptions>((
   ref,
@@ -81,7 +107,7 @@ class SettingsRepository {
   }
 
   Future<ShopInfo> shopInfo() async {
-    final session = _authorize(admin: false);
+    final session = _authorize();
     final row = await _db
         .customSelect(
           'SELECT shop_name, address, phone, tin '
@@ -98,7 +124,7 @@ class SettingsRepository {
   }
 
   Future<ReceiptOptions> receiptOptions() async {
-    final session = _authorize(admin: false);
+    final session = _authorize();
     final row = await _db
         .customSelect(
           'SELECT paper_width, receipt_copies, show_cashier, show_customer, '
@@ -119,6 +145,32 @@ class SettingsRepository {
     );
   }
 
+  Future<int> autoLockMinutes() async {
+    final session = _authorize(admin: false);
+    final row = await _db
+        .customSelect('SELECT auto_lock_minutes FROM settings WHERE id = 1')
+        .getSingle();
+    _check(session);
+    return row.read<int>('auto_lock_minutes');
+  }
+
+  Future<void> saveAutoLockMinutes(int minutes) => _write(() async {
+    if (![0, 1, 5, 15].contains(minutes)) {
+      throw const SettingsException('Choose Off, 1, 5, or 15 minutes.');
+    }
+    await _db.customStatement(
+      'UPDATE settings SET auto_lock_minutes = ? WHERE id = 1',
+      [minutes],
+    );
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'security_settings_changed',
+      target: 'Auto-lock',
+      details: minutes == 0 ? 'Off' : '$minutes minutes',
+    );
+  });
+
   Future<void> saveShop(ShopInfo shop) => _write(() async {
     final name = shop.name.trim();
     if (name.isEmpty) throw const SettingsException('Enter a shop name.');
@@ -126,6 +178,12 @@ class SettingsRepository {
       'UPDATE settings SET shop_name = ?, address = ?, phone = ?, tin = ? '
       'WHERE id = 1',
       [name, shop.address.trim(), shop.phone.trim(), shop.tin.trim()],
+    );
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'shop_settings_changed',
+      target: name,
     );
   });
 
@@ -152,6 +210,12 @@ class SettingsRepository {
         options.returnPolicy.trim(),
       ],
     );
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'receipt_settings_changed',
+      target: 'Receipt options',
+    );
   });
 
   Future<List<CashierAccount>> cashiers() async {
@@ -172,29 +236,190 @@ class SettingsRepository {
     ];
   }
 
+  Future<List<UserAccount>> users() async {
+    final session = _authorize();
+    final rows = await _db
+        .customSelect(
+          'SELECT id, name, role, active, must_change_pin FROM users '
+          'ORDER BY role, active DESC, name COLLATE NOCASE',
+        )
+        .get();
+    _check(session);
+    return [
+      for (final row in rows)
+        (
+          id: row.read<int>('id'),
+          name: row.read<String>('name'),
+          role: UserRole.values.byName(row.read<String>('role')),
+          active: row.read<int>('active') == 1,
+          mustChangePin: row.read<int>('must_change_pin') == 1,
+        ),
+    ];
+  }
+
   Future<void> addCashier(String name, String pin) => _write(() async {
     final value = await _validateName(name);
     final hash = await _hashPin(pin);
-    await _db.customStatement(
-      "INSERT INTO users (name, role, pin_hash) VALUES (?, 'cashier', ?)",
-      [value, hash],
+    await _db.customInsert(
+      "INSERT INTO users (name, role, pin_hash, pin_expires_at) "
+      "VALUES (?, 'cashier', ?, ?)",
+      variables: [
+        Variable(value),
+        Variable(hash),
+        Variable(
+          DateTime.now()
+              .toUtc()
+              .add(const Duration(hours: 24))
+              .toIso8601String(),
+        ),
+      ],
     );
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'user_created',
+      target: value,
+      details: 'Cashier',
+    );
+    return;
+  });
+
+  Future<String> addAdmin(String name) => _write(() async {
+    final value = await _validateName(name);
+    final pin = _temporaryPin();
+    final hash = await compute(PinHash.create, pin);
+    await _db.customInsert(
+      "INSERT INTO users (name, role, pin_hash, must_change_pin, pin_expires_at) "
+      "VALUES (?, 'admin', ?, 1, ?)",
+      variables: [
+        Variable(value),
+        Variable(hash),
+        Variable(
+          DateTime.now()
+              .toUtc()
+              .add(const Duration(hours: 24))
+              .toIso8601String(),
+        ),
+      ],
+    );
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'user_created',
+      target: value,
+      details: 'Administrator',
+    );
+    return pin;
   });
 
   Future<void> renameCashier(int id, String name) => _write(() async {
     final value = await _validateName(name, except: id);
     await _updateCashier('name = ?', [Variable(value)], id);
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'user_renamed',
+      target: value,
+      details: 'Cashier account',
+    );
   });
 
-  Future<void> resetPin(int id, String pin) => _write(() async {
-    final hash = await _hashPin(pin);
-    await _updateCashier('pin_hash = ?, must_change_pin = 1', [
-      Variable(hash),
-    ], id);
-  });
+  Future<String> resetPin(int id, String adminPin) async {
+    final session = _authorize();
+    if (id == session.user.id) {
+      throw const SettingsException('You cannot reset your own PIN here.');
+    }
+    final target = await _db
+        .customSelect(
+          'SELECT name, role, active FROM users WHERE id = ?',
+          variables: [Variable(id)],
+        )
+        .getSingleOrNull();
+    if (target == null || target.read<int>('active') != 1) {
+      throw const SettingsException('Active user not found.');
+    }
+    final approved = await verifyAdminAccountPin(
+      _db,
+      session.user.id,
+      adminPin,
+      clock: PlatformTrustedClock(),
+    );
+    if (!approved.accepted) {
+      throw SettingsException(approved.message ?? 'Incorrect admin PIN.');
+    }
+    if (!identical(_session(), session)) {
+      throw const SettingsException('Your session changed. Try again.');
+    }
+    final pin = _temporaryPin();
+    final hash = await compute(PinHash.create, pin);
+    await _writeAs(session, () async {
+      final now = DateTime.now().toUtc();
+      final expiry = now.add(const Duration(hours: 24));
+      final count = await _db.customUpdate(
+        'UPDATE users SET pin_hash = ?, must_change_pin = 1, pin_expires_at = ?, '
+        'pin_reset_by = ?, pin_reset_at = ? WHERE id = ? AND active = 1',
+        variables: [
+          Variable(hash),
+          Variable(expiry.toIso8601String()),
+          Variable(session.user.name),
+          Variable(now.toIso8601String()),
+          Variable(id),
+        ],
+      );
+      if (count != 1) throw const SettingsException('Active user not found.');
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'pin_reset',
+        target: target.read<String>('name'),
+        details:
+            'Reset ${target.read<String>('role')} PIN; temporary PIN expires in 24 hours',
+      );
+    });
+    return pin;
+  }
 
-  Future<void> deactivateCashier(int id) =>
-      _write(() => _updateCashier('active = 0', [], id));
+  Future<void> deactivateCashier(int id) => deactivateUser(id);
+
+  Future<void> deactivateUser(int id) async {
+    final session = _authorize();
+    if (id == session.user.id) {
+      throw const SettingsException('You cannot deactivate your own account.');
+    }
+    await _write(() async {
+      final user = await _db
+          .customSelect(
+            'SELECT name, role, active FROM users WHERE id = ?',
+            variables: [Variable(id)],
+          )
+          .getSingleOrNull();
+      if (user == null || user.read<int>('active') != 1) {
+        throw const SettingsException('Active user not found.');
+      }
+      if (user.read<String>('role') == 'admin') {
+        final count = await _db
+            .customSelect(
+              "SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND active = 1",
+            )
+            .getSingle();
+        if (count.read<int>('count') <= 1) {
+          throw const SettingsException(
+            'The last active admin cannot be deactivated.',
+          );
+        }
+      }
+      await _db.customStatement('UPDATE users SET active = 0 WHERE id = ?', [
+        id,
+      ]);
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'user_deactivated',
+        target: user.read<String>('name'),
+        details: user.read<String>('role'),
+      );
+    });
+  }
 
   Future<void> _updateCashier(
     String change,
@@ -224,20 +449,38 @@ class SettingsRepository {
   }
 
   Future<String> _hashPin(String pin) {
-    if (!PinHash.isValid(pin) || pin == '1234') {
-      throw const SettingsException('Enter a four-digit PIN other than 1234.');
+    if (!PinHash.isValid(pin) || PinHash.isWeak(pin)) {
+      throw const SettingsException('Enter a strong 4 to 6 digit PIN.');
     }
     return compute(PinHash.create, pin);
   }
 
-  Future<void> _write(Future<void> Function() action) async {
+  Future<T> _write<T>(Future<T> Function() action) async {
     final session = _authorize();
-    await _db.transaction(() async {
-      _check(session);
-      await action();
-      _check(session);
+    return _writeAs(session, action);
+  }
+
+  Future<T> _writeAs<T>(Session session, Future<T> Function() action) async {
+    final result = await _db.transaction(() async {
+      if (!identical(session, _session()) || !_authorize().isAdmin) {
+        throw const SettingsException('Your session changed.');
+      }
+      final result = await action();
+      if (!identical(session, _session())) {
+        throw const SettingsException('Your session changed.');
+      }
+      return result;
     });
     _changed();
+    return result;
+  }
+
+  String _temporaryPin() {
+    final random = Random.secure();
+    while (true) {
+      final value = (100000 + random.nextInt(900000)).toString();
+      if (!PinHash.isWeak(value)) return value;
+    }
   }
 }
 

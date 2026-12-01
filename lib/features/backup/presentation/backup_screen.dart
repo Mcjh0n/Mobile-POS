@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
 import '../data/backup_repository.dart';
@@ -19,6 +20,8 @@ class BackupScreen extends ConsumerStatefulWidget {
 class _BackupScreenState extends ConsumerState<BackupScreen> {
   static const _mimeType = 'application/vnd.sqlite3';
   bool _busy = false;
+  bool _encrypt = false;
+  final _password = TextEditingController();
 
   BackupRepository get _backup => ref.read(backupRepositoryProvider);
 
@@ -31,7 +34,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _save() => _run(() async {
-    final bytes = await _backup.createBackup();
+    final bytes = await _backup.createBackup(
+      password: _encrypt ? _password.text : null,
+    );
     if (!mounted) return;
     final destination = await FilePicker.saveFile(
       fileName: _filename(),
@@ -43,7 +48,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   });
 
   Future<void> _share() => _run(() async {
-    final bytes = await _backup.createBackup();
+    final bytes = await _backup.createBackup(
+      password: _encrypt ? _password.text : null,
+    );
     if (!mounted) return;
     final renderBox = context.findRenderObject() as RenderBox;
     await SharePlus.instance.share(
@@ -61,6 +68,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final files = await FilePicker.pickFiles(type: FileType.any);
     if (files.isEmpty || !mounted) return;
     final file = files.single;
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+    final password = isEncryptedPosBackup(bytes)
+        ? await _requestBackupPassword(context)
+        : null;
+    if (isEncryptedPosBackup(bytes) && password == null) return;
+    if (!mounted) return;
     final pin = await requestAdminPin(
       context,
       title: 'Restore POS backup?',
@@ -69,9 +83,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           'Save a backup first if you need the current data. You will sign in again using an account from the restored backup.',
     );
     if (pin == null || !mounted) return;
-    final bytes = await file.readAsBytes();
-    if (!mounted) return;
-    await _backup.restore(bytes, pin);
+    await _backup.restore(bytes, pin, password: password);
     if (!mounted) return;
     ref.read(restartPosProvider)();
   });
@@ -99,6 +111,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     return PopScope(
@@ -117,6 +135,35 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               const Text(
                 'Backups contain shop data and account PIN hashes. Keep them private.',
               ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Protect backups with a password'),
+                subtitle: Text(
+                  _encrypt
+                      ? 'If you forget this password, the backup cannot be opened.'
+                      : 'Plain backups are not protected and can be opened by anyone with the file.',
+                ),
+                value: _encrypt,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _encrypt = value),
+              ),
+              if (_encrypt) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _password,
+                  enabled: !_busy,
+                  obscureText: true,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Backup password',
+                    helperText:
+                        'Use at least 8 characters. Password is not stored.',
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               if (_busy) const LinearProgressIndicator(),
               AppButtonColumn(
@@ -143,5 +190,38 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         ),
       ),
     );
+  }
+}
+
+Future<String?> _requestBackupPassword(BuildContext context) {
+  final controller = TextEditingController();
+  try {
+    return showPosDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Encrypted backup'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: 'Backup password'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
+  } catch (_) {
+    controller.dispose();
+    rethrow;
   }
 }

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../features/auth/domain/session.dart';
 import 'app_database.dart';
+import 'audit_log.dart';
 
 class StockRepository {
   const StockRepository(this._db, this._session);
@@ -87,6 +88,14 @@ class StockRepository {
           Variable(newCost),
         ],
       );
+      await writeSessionAudit(
+        _db,
+        actor,
+        action: 'stock_restock',
+        target: product.read<String>('name'),
+        details:
+            '$previous -> $next units${note.trim().isEmpty ? '' : ' · ${note.trim()}'}',
+      );
       _checkSession(actor);
       return StockChange(
         logId: logId,
@@ -166,6 +175,13 @@ class StockRepository {
           Variable(currentCost),
           Variable(nextCost),
         ],
+      );
+      await writeSessionAudit(
+        _db,
+        actor,
+        action: 'stock_restock_undone',
+        target: productName,
+        details: '$previous -> $next units; restock log #$logId',
       );
       _checkSession(actor);
       return StockChange(
@@ -292,6 +308,13 @@ class StockRepository {
       'INSERT INTO stock_logs (product_id, product_name, user_id, '
       'previous_stock, new_stock, reason) VALUES (?, ?, ?, ?, ?, ?)',
       [id, name, actor.user.id, previous, stock, reason.trim()],
+    );
+    await writeSessionAudit(
+      _db,
+      actor,
+      action: 'stock_adjustment',
+      target: name,
+      details: '$previous -> $stock units · ${reason.trim()}',
     );
     if (!identical(actor, _session())) {
       throw const StockException('Your session changed.');

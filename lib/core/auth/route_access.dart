@@ -1,15 +1,29 @@
 import '../../features/auth/domain/session.dart';
 
 String? sessionRedirect(Session? session, String path) {
-  if (session == null) return path == '/login' ? null : '/login';
+  if (session == null) {
+    return path == '/login' ||
+            path == '/forgot-pin' ||
+            path == '/reset-data' ||
+            path == '/reset-complete'
+        ? null
+        : '/login';
+  }
   if (session.mustChangePin) {
     return path == '/change-pin' ? null : '/change-pin';
+  }
+  if (session.mustSaveRecovery) {
+    return path == '/recovery-code' ? null : '/recovery-code';
+  }
+  if (path == '/forgot-pin') {
+    return session.isAdmin ? '/settings' : '/cashier';
+  }
+  if (path == '/recovery-code') {
+    return session.isAdmin ? '/settings/security' : '/cashier';
   }
   if (!session.isAdmin &&
       path.startsWith('/settings/') &&
       path != '/settings/printer' &&
-      path != '/settings/shop-info' &&
-      path != '/settings/receipt' &&
       path != '/settings/categories') {
     return '/settings';
   }

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/db/audit_log.dart';
 import '../../../core/db/stock_repository.dart';
 import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
@@ -105,7 +106,7 @@ class InventoryRepository {
           'SELECT name, is_active FROM categories ORDER BY sort_order, name COLLATE NOCASE',
         )
         .get();
-    return exportInventoryWorkbook(
+    final bytes = exportInventoryWorkbook(
       products,
       categories: [
         for (final row in categories)
@@ -115,6 +116,14 @@ class InventoryRepository {
           ),
       ],
     );
+    await writeSessionAudit(
+      _db,
+      session,
+      action: 'excel_export',
+      target: 'Inventory',
+      details: '${products.length} products',
+    );
+    return bytes;
   }
 
   Future<List<Product>> searchForCashier(String query) async {
@@ -230,6 +239,28 @@ class InventoryRepository {
     List<Product> products, {
     UnknownCategoryPolicy? unknownCategoryPolicy,
   }) => _write(() async {
+    if (products.length > maxInventoryImportRows ||
+        products.any(
+          (product) =>
+              product.name.trim().isEmpty ||
+              product.name.trim().length > maxInventoryTextLength ||
+              product.barcode.trim().isEmpty ||
+              product.barcode.trim().length > maxInventoryBarcodeLength ||
+              product.category.trim().isEmpty ||
+              product.category.trim().length > maxInventoryCategoryLength ||
+              product.price < 0 ||
+              product.price > maxInventoryMoneyCentavos ||
+              (product.cost ?? 0) < 0 ||
+              (product.cost ?? 0) > maxInventoryMoneyCentavos ||
+              product.stock < 0 ||
+              product.stock > maxInventoryQuantity ||
+              product.lowStockLevel < 0 ||
+              product.lowStockLevel > maxInventoryQuantity,
+        )) {
+      throw const InventoryException(
+        'The import has values outside supported limits.',
+      );
+    }
     for (final product in products) {
       final existing = await _byBarcode(product.barcode);
       if (existing?.read<int>('archived') == 1) {
@@ -275,6 +306,13 @@ class InventoryRepository {
         'Excel import',
       );
     }
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'excel_import',
+      target: 'Inventory',
+      details: '${products.length} rows imported',
+    );
   });
 
   Future<void> delete(int id) => _write(() async {
@@ -292,6 +330,12 @@ class InventoryRepository {
       reason: 'Product deleted',
     );
     await _db.customStatement('DELETE FROM products WHERE id = ?', [id]);
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'product_deleted',
+      target: row.read<String>('name'),
+    );
   });
 
   Future<bool> hasSales(int id) async {
@@ -309,10 +353,16 @@ class InventoryRepository {
   }
 
   Future<void> archive(int id) => _write(() async {
-    await _existing(id);
+    final row = await _existing(id);
     await _db.customStatement('UPDATE products SET archived = 1 WHERE id = ?', [
       id,
     ]);
+    await writeSessionAudit(
+      _db,
+      _session(),
+      action: 'product_archived',
+      target: row.read<String>('name'),
+    );
   });
 
   Future<void> _write(Future<void> Function() action) async {
@@ -339,7 +389,7 @@ class InventoryRepository {
   Future<QueryRow> _existing(int id) async {
     final row = await _db
         .customSelect(
-          'SELECT name, stock FROM products WHERE id = ? AND archived = 0',
+          'SELECT name, stock, price, cost FROM products WHERE id = ? AND archived = 0',
           variables: [Variable(id)],
         )
         .getSingleOrNull();
@@ -379,6 +429,7 @@ class InventoryRepository {
       product.lowStockLevel,
     ];
     var previous = 0;
+    QueryRow? before;
     if (id == null) {
       id = await _db.customInsert(
         'INSERT INTO products (name, barcode, category, category_id, cost, price, low_stock_level) '
@@ -386,12 +437,42 @@ class InventoryRepository {
         variables: fields.map((value) => Variable(value)).toList(),
       );
     } else {
-      previous = (await _existing(id)).read<int>('stock');
+      before = await _existing(id);
+      previous = before.read<int>('stock');
       await _db.customStatement(
         'UPDATE products SET name = ?, barcode = ?, category = ?, category_id = ?, cost = ?, '
         'price = ?, low_stock_level = ? WHERE id = ?',
         [...fields, id],
       );
+    }
+    if (before == null) {
+      await writeSessionAudit(
+        _db,
+        _session(),
+        action: 'product_created',
+        target: product.name,
+      );
+    } else {
+      await writeSessionAudit(
+        _db,
+        _session(),
+        action: 'product_edited',
+        target: product.name,
+      );
+      final priceChanged = before.read<int>('price') != product.price;
+      final costChanged = before.read<int>('cost') != product.cost;
+      if (priceChanged || costChanged) {
+        await writeSessionAudit(
+          _db,
+          _session(),
+          action: 'product_price_or_cost_changed',
+          target: product.name,
+          details: [
+            if (priceChanged) 'price changed',
+            if (costChanged) 'cost changed',
+          ].join('; '),
+        );
+      }
     }
     if (previous != product.stock && reason.trim().isEmpty) {
       throw const InventoryException('Enter a reason for the stock change.');

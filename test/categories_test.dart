@@ -44,6 +44,11 @@ void main() {
     legacy.execute(
       'CREATE TABLE products (id INTEGER PRIMARY KEY, category TEXT NOT NULL)',
     );
+    // Keep the legacy fixture structurally complete through schema v6 so
+    // later version-8 security migration steps have the old account/settings
+    // tables to extend.
+    legacy.execute('CREATE TABLE users (id INTEGER PRIMARY KEY)');
+    legacy.execute('CREATE TABLE settings (id INTEGER PRIMARY KEY)');
     legacy.execute("INSERT INTO products VALUES (1, ' tire ')");
     legacy.execute("INSERT INTO products VALUES (2, 'Tires')");
     legacy.execute("INSERT INTO products VALUES (3, 'Clutch Linings')");

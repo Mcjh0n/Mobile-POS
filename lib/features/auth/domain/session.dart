@@ -12,11 +12,18 @@ class Session {
     required this.user,
     required this.role,
     required this.mustChangePin,
+    this.pinResetBy,
+    this.pinResetAt,
+    this.mustSaveRecovery = false,
   });
 
   final LoginUser user;
   final UserRole role;
   final bool mustChangePin;
+  final String? pinResetBy;
+  final DateTime? pinResetAt;
+  final bool mustSaveRecovery;
 
-  bool get isAdmin => role == UserRole.admin && !mustChangePin;
+  bool get isAdmin =>
+      role == UserRole.admin && !mustChangePin && !mustSaveRecovery;
 }

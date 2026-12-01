@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/authentication.dart';
 import '../../features/auth/presentation/pin_screen.dart';
+import '../../features/auth/presentation/forgot_pin_screen.dart';
+import '../../features/auth/presentation/recovery_code_screen.dart';
+import '../../features/auth/presentation/reset_data_screen.dart';
 import '../../features/backup/presentation/backup_screen.dart';
 import '../../features/cashier/presentation/cashier_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
@@ -17,6 +20,8 @@ import '../../features/printer/presentation/printer_screen.dart';
 import '../../features/sales/presentation/sale_detail_screen.dart';
 import '../../features/sales/presentation/sales_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/settings/presentation/security_screen.dart';
+import '../../features/settings/presentation/audit_log_screen.dart';
 import '../../features/settings/presentation/shop_info_screen.dart';
 import '../../features/settings/presentation/receipt_settings_screen.dart';
 import '../../features/settings/presentation/users_screen.dart';
@@ -35,6 +40,23 @@ final routerProvider = Provider<GoRouter>((ref) {
     errorBuilder: (_, _) => const _PageNotFound(),
     routes: [
       GoRoute(path: '/login', builder: (_, _) => const PinScreen()),
+      GoRoute(
+        path: '/forgot-pin',
+        builder: (_, state) => ForgotPinScreen(
+          initialUserId: int.tryParse(
+            state.uri.queryParameters['userId'] ?? '',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/recovery-code',
+        builder: (_, _) => const RecoveryCodeScreen(),
+      ),
+      GoRoute(path: '/reset-data', builder: (_, _) => const ResetDataScreen()),
+      GoRoute(
+        path: '/reset-complete',
+        builder: (_, _) => const ResetCompleteScreen(),
+      ),
       GoRoute(
         path: '/change-pin',
         builder: (_, _) => const PinScreen(changePin: true),
@@ -77,6 +99,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/settings/users', builder: (_, _) => const UsersScreen()),
+      GoRoute(
+        path: '/settings/audit-log',
+        builder: (_, _) => const AuditLogScreen(),
+      ),
+      GoRoute(
+        path: '/settings/security',
+        builder: (_, _) => const SecurityScreen(),
+      ),
       GoRoute(
         path: '/settings/categories',
         builder: (_, _) => const CategoriesScreen(),

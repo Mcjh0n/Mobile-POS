@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
+import 'core/auth/auto_lock_guard.dart';
 import 'core/theme/app_theme.dart';
 import 'features/backup/data/backup_repository.dart';
 import 'features/printer/data/printer_repository.dart';
@@ -44,7 +45,8 @@ class PosApp extends ConsumerWidget {
       title: 'JRT Sales',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      builder: clampPosTextScaling,
+      builder: (context, child) =>
+          AutoLockGuard(child: clampPosTextScaling(context, child)),
       routerConfig: ref.watch(routerProvider),
     );
   }

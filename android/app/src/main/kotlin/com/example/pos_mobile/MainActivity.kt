@@ -4,17 +4,36 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        )
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pos_mobile/printer")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "trustedClock" -> result.success(
+                        mapOf(
+                            "elapsedMillis" to SystemClock.elapsedRealtime(),
+                            "bootId" to runCatching {
+                                File("/proc/sys/kernel/random/boot_id").readText().trim()
+                            }.getOrDefault("boot-${Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0)}")
+                        )
+                    )
                     "hasBluetoothPermission" -> result.success(
                         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                             (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==

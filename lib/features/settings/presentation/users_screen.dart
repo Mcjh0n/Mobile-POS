@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
+import '../../../core/widgets/settings_row.dart';
 import '../../auth/data/authentication.dart';
 import '../data/settings_repository.dart';
-
-enum _UserAction { rename, resetPin, deactivate }
 
 class UsersScreen extends ConsumerStatefulWidget {
   const UsersScreen({super.key});
@@ -20,51 +21,42 @@ class UsersScreen extends ConsumerStatefulWidget {
 class _UsersScreenState extends ConsumerState<UsersScreen> {
   bool _busy = false;
 
-  Future<void> _edit({CashierAccount? account, bool reset = false}) async {
-    final add = account == null;
-    final editName = !reset;
-    final editPin = add || reset;
-    var name = account?.name ?? '';
+  Future<void> _addUser({required bool admin}) async {
+    var name = '';
     var pin = '';
     final result = await showPosDialog<({String name, String pin})>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: Text(
-            add
-                ? 'Add cashier'
-                : reset
-                ? 'Reset PIN'
-                : 'Edit cashier',
-          ),
+          title: Text(admin ? 'Add admin' : 'Add cashier'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (editName)
-                TextFormField(
-                  initialValue: name,
-                  autofocus: true,
-                  maxLength: 80,
-                  onChanged: (value) => update(() => name = value),
-                  decoration: const InputDecoration(labelText: 'Cashier name'),
-                ),
-              if (editPin)
+              TextField(
+                autofocus: true,
+                maxLength: 80,
+                onChanged: (value) => update(() => name = value),
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              if (!admin)
                 TextField(
-                  autofocus: !editName,
                   obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
                   keyboardType: TextInputType.number,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(4),
+                    LengthLimitingTextInputFormatter(6),
                   ],
+                  onChanged: (value) => update(() => pin = value),
                   decoration: const InputDecoration(
                     labelText: 'Temporary PIN',
-                    helperText: 'Cashier chooses a new PIN at next login.',
+                    helperText: 'Enter a strong 4 to 6 digit PIN. It expires in 24 hours.',
                   ),
-                  onChanged: (value) => update(() => pin = value),
+                ),
+              if (admin)
+                const Text(
+                  'A one-time 6-digit PIN will be generated. The new admin must change it within 24 hours.',
+                  style: PosStyle.subtitle,
                 ),
             ],
           ),
@@ -76,12 +68,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
-                  onPressed:
-                      (editName && name.trim().isEmpty) ||
-                          (editPin && pin.length != 4)
+                  onPressed: name.trim().isEmpty || (!admin && pin.length < 4)
                       ? null
                       : () => Navigator.pop(context, (name: name, pin: pin)),
-                  child: const Text('Save'),
+                  child: const Text('Create account'),
                 ),
               ],
             ),
@@ -90,22 +80,109 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       ),
     );
     if (!mounted || result == null) return;
-    final repository = ref.read(settingsRepositoryProvider);
-    await _run(() {
-      if (add) return repository.addCashier(result.name, result.pin);
-      if (reset) return repository.resetPin(account.id, result.pin);
-      return repository.renameCashier(account.id, result.name);
+    String? temporaryPin;
+    await _run(() async {
+      final repository = ref.read(settingsRepositoryProvider);
+      if (admin) {
+        temporaryPin = await repository.addAdmin(result.name);
+      } else {
+        await repository.addCashier(result.name, result.pin);
+        temporaryPin = result.pin;
+      }
     });
+    if (mounted && temporaryPin != null) {
+      await _showTemporaryPin(result.name.trim(), temporaryPin!);
+    }
   }
 
-  Future<void> _deactivate(CashierAccount account) async {
+  Future<void> _resetPin(UserAccount account) async {
+    final adminPin = await requestAdminPin(
+      context,
+      title: 'Confirm PIN reset',
+      description: 'Enter your own admin PIN to reset ${account.name}.',
+    );
+    if (!mounted || adminPin == null) return;
+    String? temporaryPin;
+    await _run(() async {
+      temporaryPin = await ref
+          .read(settingsRepositoryProvider)
+          .resetPin(account.id, adminPin);
+    });
+    if (mounted && temporaryPin != null) {
+      await _showTemporaryPin(account.name, temporaryPin!);
+    }
+  }
+
+  Future<void> _showTemporaryPin(String name, String pin) async {
+    await showPosDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Temporary PIN'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '$name must change this PIN after signing in. It expires in 24 hours.',
+            ),
+            const SizedBox(height: PosStyle.gap),
+            SelectableText(
+              pin,
+              textAlign: TextAlign.center,
+              style: PosStyle.greeting.copyWith(fontSize: 28),
+            ),
+            const SizedBox(height: PosStyle.gap),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: PosStyle.small,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: pin));
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  },
+                  icon: const Icon(Icons.copy_outlined),
+                  label: const Text('Copy'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await SharePlus.instance.share(
+                      ShareParams(
+                        subject: 'Temporary PIN for $name',
+                        text:
+                            'Temporary POS PIN: $pin. Change it after signing in.',
+                      ),
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  },
+                  icon: const Icon(Icons.share_outlined),
+                  label: const Text('Share'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deactivate(UserAccount account) async {
+    final session = ref.read(sessionProvider);
+    if (session?.user.id == account.id) return;
     final confirmed = await showPosDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        scrollable: true,
         title: Text('Deactivate ${account.name}?'),
-        content: const Text(
-          'This cashier will no longer be able to sign in. Past sales stay in the records.',
+        content: Text(
+          account.role == UserRole.admin
+              ? 'This admin will no longer be able to sign in. There must always be one active admin.'
+              : 'This cashier will no longer be able to sign in. Past sales stay in the records.',
         ),
         actions: [
           AppButtonColumn(
@@ -125,7 +202,39 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     );
     if (!mounted || confirmed != true) return;
     await _run(
-      () => ref.read(settingsRepositoryProvider).deactivateCashier(account.id),
+      () => ref.read(settingsRepositoryProvider).deactivateUser(account.id),
+    );
+  }
+
+  Future<void> _rename(UserAccount account) async {
+    final controller = TextEditingController(text: account.name);
+    final name = await showPosDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit cashier name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 80,
+          decoration: const InputDecoration(labelText: 'Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || name == null) return;
+    await _run(
+      () =>
+          ref.read(settingsRepositoryProvider).renameCashier(account.id, name),
     );
   }
 
@@ -137,7 +246,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       if (!mounted) return;
       final message = error is SettingsException
           ? error.message
-          : 'Could not save the cashier account.';
+          : 'Could not save the user account.';
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     } finally {
@@ -149,72 +258,113 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   Widget build(BuildContext context) {
     final shopName =
         ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
-    final users = ref.watch(cashierAccountsProvider);
+    final session = ref.watch(sessionProvider);
+    final accounts = ref.watch(userAccountsProvider);
     return Scaffold(
       appBar: AppBar(title: Text(shopName)),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: posPagePadding(context),
           children: [
-            Text(
-              'Cashier accounts',
-              style: Theme.of(context).textTheme.headlineSmall,
+            Text('Users', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: PosStyle.small),
+            const Text(
+              'Admin and cashier accounts on this device.',
+              style: PosStyle.subtitle,
             ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _busy ? null : () => _edit(),
-              icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Add cashier'),
-            ),
-            const SizedBox(height: 12),
-            ...users.when(
-              loading: () => [const LinearProgressIndicator()],
-              error: (_, _) => [
-                TextButton(
-                  onPressed: () => ref.invalidate(cashierAccountsProvider),
-                  child: const Text('Could not load accounts. Retry'),
+            const SizedBox(height: PosStyle.gap),
+            Wrap(
+              spacing: PosStyle.small,
+              runSpacing: PosStyle.small,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _addUser(admin: false),
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  label: const Text('Add cashier'),
+                ),
+                FilledButton.icon(
+                  onPressed: _busy ? null : () => _addUser(admin: true),
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  label: const Text('Add admin'),
                 ),
               ],
-              data: (accounts) => [
-                if (accounts.isEmpty) const Text('No cashier accounts yet.'),
-                for (final account in accounts)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.person_outline),
-                    title: Text(account.name),
-                    subtitle: Text(account.active ? 'Active' : 'Deactivated'),
-                    trailing: account.active
-                        ? PopupMenuButton<_UserAction>(
-                            enabled: !_busy,
-                            tooltip: 'Manage ${account.name}',
-                            onSelected: (action) {
-                              switch (action) {
-                                case _UserAction.rename:
-                                  _edit(account: account);
-                                case _UserAction.resetPin:
-                                  _edit(account: account, reset: true);
-                                case _UserAction.deactivate:
-                                  _deactivate(account);
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: _UserAction.rename,
-                                child: Text('Edit name'),
+            ),
+            const SizedBox(height: PosStyle.gap),
+            accounts.when(
+              loading: () => const PosSkeleton(),
+              error: (_, _) => PosState(
+                'Could not load accounts.',
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(userAccountsProvider),
+              ),
+              data: (items) => items.isEmpty
+                  ? const PosState(
+                      'No user accounts yet.',
+                      Icons.people_outline,
+                    )
+                  : PosSurface(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          for (final (index, account) in items.indexed) ...[
+                            if (index > 0)
+                              const Divider(
+                                height: 1,
+                                indent: SettingsRow.titleInset,
+                                endIndent: PosStyle.inset,
                               ),
-                              PopupMenuItem(
-                                value: _UserAction.resetPin,
-                                child: Text('Reset PIN'),
+                            ListTile(
+                              leading: Icon(
+                                account.role == UserRole.admin
+                                    ? Icons.admin_panel_settings_outlined
+                                    : Icons.person_outline,
                               ),
-                              PopupMenuItem(
-                                value: _UserAction.deactivate,
-                                child: Text('Deactivate'),
+                              title: Text(
+                                account.name,
+                                style: PosStyle.rowTitle,
                               ),
-                            ],
-                          )
-                        : null,
-                  ),
-              ],
+                              subtitle: Text(
+                                '${account.role == UserRole.admin ? 'Admin' : 'Cashier'} · ${account.active ? (account.mustChangePin ? 'Must change PIN' : 'Active') : 'Deactivated'}',
+                              ),
+                              trailing:
+                                  !account.active ||
+                                      session?.user.id == account.id
+                                  ? null
+                                  : PopupMenuButton<String>(
+                                      enabled: !_busy,
+                                      tooltip: 'Manage ${account.name}',
+                                      onSelected: (action) {
+                                        if (action == 'reset') {
+                                          _resetPin(account);
+                                        }
+                                        if (action == 'deactivate') {
+                                          _deactivate(account);
+                                        }
+                                        if (action == 'rename') {
+                                          _rename(account);
+                                        }
+                                      },
+                                      itemBuilder: (_) => [
+                                        const PopupMenuItem(
+                                          value: 'reset',
+                                          child: Text('Reset PIN'),
+                                        ),
+                                        if (account.role == UserRole.cashier)
+                                          const PopupMenuItem(
+                                            value: 'rename',
+                                            child: Text('Edit name'),
+                                          ),
+                                        const PopupMenuItem(
+                                          value: 'deactivate',
+                                          child: Text('Deactivate'),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
             ),
           ],
         ),

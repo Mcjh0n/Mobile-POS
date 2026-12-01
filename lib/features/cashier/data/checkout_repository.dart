@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/auth/admin_pin.dart';
 import '../../../core/auth/pin_hash.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/db/stock_repository.dart';
 import '../../auth/data/authentication.dart';
@@ -49,13 +50,16 @@ class CheckoutRepository {
     }
     final approvalRequired = discount > 0 && !session.isAdmin;
     if (approvalRequired && !PinHash.isValid(adminPin ?? '')) {
-      throw const CheckoutException('Enter the four-digit admin PIN.');
+      throw const CheckoutException('Enter a 4 to 6 digit admin PIN.');
     }
 
     final receipt = await _db.transaction(() async {
       _checkSession(session);
-      if (approvalRequired && !await verifyAdminPin(_db, adminPin!)) {
-        throw const CheckoutException('Incorrect admin PIN.');
+      if (approvalRequired) {
+        final approval = await verifyAdminPin(_db, adminPin!);
+        if (!approval.accepted) {
+          throw CheckoutException(approval.message ?? 'Incorrect admin PIN.');
+        }
       }
 
       final ids = <int>{};
@@ -160,6 +164,15 @@ class CheckoutRepository {
         'UPDATE sales SET receipt_snapshot = ? WHERE id = ?',
         [receipt.encode(), id],
       );
+      if (discount > 0) {
+        await writeSessionAudit(
+          _db,
+          session,
+          action: 'discount_applied',
+          target: 'Receipt #$id',
+          details: '$discount centavos',
+        );
+      }
       return receipt;
     });
     _onSale();
