@@ -8,6 +8,7 @@ import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../../../core/widgets/app_button_column.dart';
+import '../../inventory/domain/product.dart';
 import '../../cashier/domain/receipt.dart';
 import '../../cashier/presentation/receipt_screen.dart';
 import '../../printer/data/printer_repository.dart';
@@ -143,6 +144,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
           data: (detail) {
             final sale = detail.sale;
             final receipt = detail.receipt;
+            final adminProfit = admin ? detail.adminProfit : null;
             final active = sale.reversal == null;
             final supported =
                 admin &&
@@ -156,6 +158,26 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 ReceiptPreview(receipt: receipt),
+                if (adminProfit case final profit?) ...[
+                  const SizedBox(height: PosStyle.gap),
+                  PosSurface(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Admin estimate', style: PosStyle.cardTitle),
+                        const SizedBox(height: PosStyle.gap),
+                        PosLabeledMoney('Cost ', pesos(profit.cost)),
+                        PosLabeledMoney('Profit ', pesos(profit.profit)),
+                        PosLabeledMoney(
+                          'Margin ',
+                          profit.marginPercent(sale.total) == null
+                              ? '—'
+                              : '${profit.marginPercent(sale.total)!.toStringAsFixed(1)}%',
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: PosStyle.gap),
                 AppButtonColumn(
                   children: [

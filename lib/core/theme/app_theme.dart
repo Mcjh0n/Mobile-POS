@@ -20,6 +20,9 @@ abstract final class PosStyle {
   static const lowTint = Color(0xFFFEF3C7);
   static const success = Color(0xFF065F46);
   static const successTint = Color(0xFFD1FAE5);
+  static const profit = Color(0xFF0F766E);
+  static const heroProfit = Color(0xFF5EEAD4);
+  static const heroLoss = Color(0xFFFFB4AB);
   static const error = Color(0xFF991B1B);
   static const errorTint = Color(0xFFFEE2E2);
   static const headerText = white;

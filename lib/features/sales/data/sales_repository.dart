@@ -80,15 +80,24 @@ class SalesRepository {
 
   Future<SalesReport> report(SalesPeriod period, {DateTime? now}) async {
     final session = _authorize();
-    final report = await _report(period, (now ?? DateTime.now()).toLocal());
+    final report = await _report(
+      period,
+      (now ?? DateTime.now()).toLocal(),
+      admin: session.isAdmin,
+    );
     _checkSession(session);
     return report;
   }
 
-  Future<SalesReport> _report(SalesPeriod period, DateTime now) async {
+  Future<SalesReport> _report(
+    SalesPeriod period,
+    DateTime now, {
+    required bool admin,
+  }) async {
     final allTime = period == SalesPeriod.total;
     final chartPeriod = allTime ? SalesPeriod.monthly : period;
     final current = chartPeriod.start(now);
+    final currentEnd = chartPeriod.offset(current, 1);
     final starts = [
       for (var index = -6; index <= 1; index++)
         chartPeriod.offset(current, index),
@@ -106,26 +115,106 @@ class SalesRepository {
         )
         .get();
     final transactions = <SaleTransaction>[];
-    final totals = List<int>.filled(7, 0);
-    final counts = List<int>.filled(7, 0);
-    var total = 0;
-    var count = 0;
-    final indexes = {
-      for (var index = 0; index < 7; index++) starts[index]: index,
-    };
+    final queryStart = allTime ? null : current;
+    final queryEnd = allTime ? null : currentEnd;
+    final filter = allTime ? '1 = 1' : 's.created_at >= ? AND s.created_at < ?';
+    final filterArgs = allTime
+        ? <Variable<Object>>[]
+        : <Variable<Object>>[
+            Variable(_utcString(queryStart!)),
+            Variable(_utcString(queryEnd!)),
+          ];
     for (final row in rows) {
       final sale = _sale(row);
-      final inPeriod = allTime || !sale.createdAt.isBefore(current);
+      final inPeriod =
+          allTime ||
+          (!sale.createdAt.isBefore(current) &&
+              sale.createdAt.isBefore(currentEnd));
       if (inPeriod) transactions.add(sale);
-      if (sale.reversal != null) continue;
-      if (inPeriod) {
-        total += sale.total;
-        count++;
+    }
+
+    final costJoin = admin
+        ? '''LEFT JOIN (
+          SELECT sale_id, SUM(quantity) AS quantity,
+            SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END) AS cost,
+            SUM(CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN quantity ELSE 0 END) AS no_cost_items,
+            SUM(CASE WHEN is_cost_estimated = 1 AND unit_cost > 0 THEN quantity ELSE 0 END) AS estimated_items
+          FROM sale_items GROUP BY sale_id
+        ) c ON c.sale_id = s.id'''
+        : '';
+    final summary = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS count, COALESCE(SUM(s.total), 0) AS total '
+          '${admin ? ', COALESCE(SUM(c.cost), 0) AS cost, COALESCE(SUM(s.total - COALESCE(c.cost, 0)), 0) AS profit, COALESCE(SUM(c.no_cost_items), 0) AS no_cost_items, COALESCE(SUM(c.estimated_items), 0) AS estimated_items' : ''} '
+          'FROM sales s LEFT JOIN sale_reversals r ON r.sale_id = s.id $costJoin '
+          'WHERE r.sale_id IS NULL AND $filter',
+          variables: filterArgs,
+        )
+        .getSingle();
+    final caseSql = [
+      for (var index = 0; index < 7; index++)
+        'WHEN s.created_at >= ? AND s.created_at < ? THEN $index',
+    ].join(' ');
+    final bucketArgs = <Variable<Object>>[];
+    for (var index = 0; index < 7; index++) {
+      bucketArgs
+        ..add(Variable(_utcString(starts[index])))
+        ..add(Variable(_utcString(starts[index + 1])));
+    }
+    final bucketCostJoin = admin
+        ? 'LEFT JOIN (SELECT sale_id, SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END) AS cost FROM sale_items GROUP BY sale_id) c ON c.sale_id = s.id'
+        : '';
+    final bucketRows = await _db
+        .customSelect(
+          'SELECT CASE $caseSql ELSE -1 END AS bucket_index, '
+          'COALESCE(SUM(s.total), 0) AS total, COUNT(*) AS count '
+          '${admin ? ', COALESCE(SUM(c.cost), 0) AS cost, COALESCE(SUM(s.total - COALESCE(c.cost, 0)), 0) AS profit' : ''} '
+          'FROM sales s LEFT JOIN sale_reversals r ON r.sale_id = s.id $bucketCostJoin '
+          'WHERE r.sale_id IS NULL AND s.created_at >= ? AND s.created_at < ? '
+          'GROUP BY bucket_index',
+          variables: [
+            ...bucketArgs,
+            Variable(_utcString(starts.first)),
+            Variable(_utcString(starts.last)),
+          ],
+        )
+        .get();
+    final totals = List<int>.filled(7, 0);
+    final counts = List<int>.filled(7, 0);
+    final profits = List<int>.filled(7, 0);
+    final costs = List<int>.filled(7, 0);
+    for (final row in bucketRows) {
+      final index = row.read<int>('bucket_index');
+      if (index < 0 || index >= 7) continue;
+      totals[index] = row.read<int>('total');
+      counts[index] = row.read<int>('count');
+      if (admin) {
+        costs[index] = row.read<int>('cost');
+        profits[index] = row.read<int>('profit');
       }
-      final index = indexes[chartPeriod.start(sale.createdAt)];
-      if (index != null) {
-        totals[index] += sale.total;
-        counts[index]++;
+    }
+    final adminTransactions = <int, AdminSaleProfit>{};
+    if (admin) {
+      final saleRows = await _db
+          .customSelect(
+            'SELECT s.id, s.total, COALESCE(c.cost, 0) AS cost, '
+            'COALESCE(c.no_cost_items, 0) AS no_cost_items '
+            'FROM sales s LEFT JOIN sale_reversals r ON r.sale_id = s.id '
+            'LEFT JOIN (SELECT sale_id, '
+            'SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END) AS cost, '
+            'SUM(CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN quantity ELSE 0 END) AS no_cost_items '
+            'FROM sale_items GROUP BY sale_id) c ON c.sale_id = s.id '
+            'WHERE r.sale_id IS NULL AND $filter',
+            variables: filterArgs,
+          )
+          .get();
+      for (final row in saleRows) {
+        final cost = row.read<int>('cost');
+        adminTransactions[row.read<int>('id')] = AdminSaleProfit(
+          cost: cost,
+          profit: row.read<int>('total') - cost,
+          noCostItems: row.read<int>('no_cost_items'),
+        );
       }
     }
     return SalesReport(
@@ -135,8 +224,25 @@ class SalesRepository {
         for (var index = 0; index < 7; index++)
           (start: starts[index], total: totals[index], count: counts[index]),
       ]),
-      total: total,
-      count: count,
+      total: summary.read<int>('total'),
+      count: summary.read<int>('count'),
+      adminProfit: admin
+          ? AdminProfitSummary(
+              cost: summary.read<int>('cost'),
+              profit: summary.read<int>('profit'),
+              noCostItems: summary.read<int>('no_cost_items'),
+              estimatedItems: summary.read<int>('estimated_items'),
+              transactions: adminTransactions,
+              buckets: [
+                for (var index = 0; index < 7; index++)
+                  (
+                    start: starts[index],
+                    cost: costs[index],
+                    profit: profits[index],
+                  ),
+              ],
+            )
+          : null,
     );
   }
 
@@ -144,6 +250,23 @@ class SalesRepository {
     final session = _authorize();
     final detail = await _db.transaction(() async {
       final sale = await _find(id);
+      AdminSaleProfit? adminProfit;
+      if (session.isAdmin && sale.reversal == null) {
+        final cost = await _db
+            .customSelect(
+              'SELECT COALESCE(SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END), 0) AS cost, '
+              'COALESCE(SUM(CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN quantity ELSE 0 END), 0) AS no_cost_items '
+              'FROM sale_items WHERE sale_id = ?',
+              variables: [Variable(id)],
+            )
+            .getSingle();
+        final amount = cost.read<int>('cost');
+        adminProfit = AdminSaleProfit(
+          cost: amount,
+          profit: sale.total - amount,
+          noCostItems: cost.read<int>('no_cost_items'),
+        );
+      }
       final snapshot = await _db
           .customSelect(
             'SELECT receipt_snapshot FROM sales WHERE id = ?',
@@ -160,7 +283,7 @@ class SalesRepository {
       if (encoded != null) {
         final receipt = Receipt.decode(encoded)
             .copyWith(voided: sale.reversal == SaleReversal.voided);
-        return (sale: sale, receipt: receipt);
+        return (sale: sale, receipt: receipt, adminProfit: adminProfit);
       }
       final settings = await _db
           .customSelect(
@@ -171,6 +294,7 @@ class SalesRepository {
           .getSingle();
       return (
         sale: sale,
+        adminProfit: adminProfit,
         receipt: Receipt(
           id: sale.id,
           createdAt: sale.createdAt,
@@ -288,7 +412,7 @@ class SalesRepository {
 
   Future<Uint8List> exportExcel(SalesPeriod period) async {
     final session = _authorize(admin: true);
-    final report = await _report(period, DateTime.now());
+    final report = await _report(period, DateTime.now(), admin: true);
     _checkSession(session);
     final excel = Excel.createExcel();
     excel.rename('Sheet1', 'Summary');
@@ -298,23 +422,51 @@ class SalesRepository {
       TextCellValue('Net total (PHP)'),
       excelPesos(report.total),
     ]);
+    final profit = report.adminProfit!;
+    summary.appendRow([
+      TextCellValue('Estimated profit'),
+      TextCellValue(
+        'Estimated profit; excludes rent, salaries and other expenses',
+      ),
+    ]);
+    summary.appendRow([
+      TextCellValue('Est. cost (PHP)'),
+      excelPesos(profit.cost),
+    ]);
+    summary.appendRow([
+      TextCellValue('Est. profit (PHP)'),
+      excelPesos(profit.profit),
+    ]);
+    summary.appendRow([
+      TextCellValue('Margin (%)'),
+      DoubleCellValue(report.total == 0 ? 0 : profit.profit / report.total),
+    ]);
     summary.appendRow([
       TextCellValue('Completed transactions'),
       IntCellValue(report.count),
     ]);
     summary.appendRow([]);
-    const summaryHeaderRow = 4;
-    const summaryFirstDataRow = 5;
+    const summaryHeaderRow = 8;
+    const summaryFirstDataRow = 9;
     summary.appendRow([
       TextCellValue('Chart period start'),
       TextCellValue('Amount (PHP)'),
       TextCellValue('Completed transactions'),
+      TextCellValue('Cost (PHP)'),
+      TextCellValue('Profit (PHP)'),
+      TextCellValue('Margin (%)'),
     ]);
-    for (final bucket in report.buckets) {
+    for (final (index, bucket) in report.buckets.indexed) {
+      final bucketProfit = profit.buckets[index];
       summary.appendRow([
         excelLocalDate(bucket.start),
         excelPesos(bucket.total),
         IntCellValue(bucket.count),
+        excelPesos(bucketProfit.cost),
+        excelPesos(bucketProfit.profit),
+        DoubleCellValue(
+          bucket.total == 0 ? 0 : bucketProfit.profit / bucket.total,
+        ),
       ]);
     }
     final summaryTotalRow = summaryFirstDataRow + report.buckets.length;
@@ -322,16 +474,23 @@ class SalesRepository {
       TextCellValue('TOTAL'),
       excelSum(1, summaryFirstDataRow, summaryTotalRow - 1),
       excelSum(2, summaryFirstDataRow, summaryTotalRow - 1),
+      excelSum(3, summaryFirstDataRow, summaryTotalRow - 1),
+      excelSum(4, summaryFirstDataRow, summaryTotalRow - 1),
+      FormulaCellValue(
+        'IFERROR(E${summaryTotalRow + 1}/B${summaryTotalRow + 1},0)',
+      ),
     ]);
-    formatExcelHeader(summary, summaryHeaderRow, 3);
-    boldExcelRow(summary, summaryTotalRow, 3);
+    formatExcelHeader(summary, summaryHeaderRow, 6);
+    boldExcelRow(summary, summaryTotalRow, 6);
     formatExcelColumns(
       summary,
       firstRow: 1,
       rowCount: summaryTotalRow + 1,
-      moneyColumns: [1],
+      moneyColumns: [1, 3, 4],
+      percentColumns: [5],
       dateColumns: [0],
     );
+    formatExcelCell(summary, 5, 1, excelPercentStyle.numberFormat);
     final transactions = excel['Transactions'];
     const transactionHeaderRow = 0;
     const transactionFirstRow = 1;
@@ -346,6 +505,9 @@ class SalesRepository {
         'Cash (PHP)',
         'Change (PHP)',
         'Status',
+        'Cost (PHP)',
+        'Profit (PHP)',
+        'Margin (%)',
       ])
         TextCellValue(header),
     ]);
@@ -360,6 +522,13 @@ class SalesRepository {
         excelPesos(sale.cash),
         excelPesos(sale.cash - sale.total),
         TextCellValue(sale.reversal?.label ?? 'Completed'),
+        excelPesos(profit.transactions[sale.id]?.cost ?? 0),
+        excelPesos(profit.transactions[sale.id]?.profit ?? 0),
+        DoubleCellValue(
+          sale.total == 0
+              ? 0
+              : (profit.transactions[sale.id]?.profit ?? 0) / sale.total,
+        ),
       ]);
     }
     final transactionTotalRow =
@@ -369,22 +538,31 @@ class SalesRepository {
       TextCellValue('TOTAL'),
       null,
       null,
-      excelSum(3, transactionFirstRow, transactionTotalRow - 1),
-      for (final column in ['E', 'F', 'G', 'H'])
+      for (final column in ['D', 'E', 'F', 'G', 'H'])
         report.transactions.isEmpty
             ? FormulaCellValue('SUM(0)')
             : FormulaCellValue(
                 'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Completed",$column$firstExcelRow:$column$transactionTotalRow)',
               ),
       null,
+      for (final column in ['J', 'K'])
+        report.transactions.isEmpty
+            ? FormulaCellValue('SUM(0)')
+            : FormulaCellValue(
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Completed",$column$firstExcelRow:$column$transactionTotalRow)',
+              ),
+      FormulaCellValue(
+        'IFERROR(K${transactionTotalRow + 1}/E${transactionTotalRow + 1},0)',
+      ),
     ]);
-    formatExcelHeader(transactions, transactionHeaderRow, 9);
-    boldExcelRow(transactions, transactionTotalRow, 9);
+    formatExcelHeader(transactions, transactionHeaderRow, 12);
+    boldExcelRow(transactions, transactionTotalRow, 12);
     formatExcelColumns(
       transactions,
       firstRow: transactionFirstRow,
       rowCount: transactionTotalRow + 1,
-      moneyColumns: [4, 5, 6, 7],
+      moneyColumns: [4, 5, 6, 7, 9, 10],
+      percentColumns: [11],
       dateColumns: [1],
     );
     try {

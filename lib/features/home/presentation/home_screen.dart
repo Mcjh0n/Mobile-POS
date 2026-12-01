@@ -40,6 +40,10 @@ class HomeScreen extends ConsumerWidget {
                 Text(pesos(report.total), style: PosStyle.heroTotal),
                 const SizedBox(height: PosStyle.small),
                 Text(posCount(report.count, 'transaction')),
+                if (admin && report.adminProfit != null)
+                  Text(
+                    'Est. profit today ${pesos(report.adminProfit!.profit)}',
+                  ),
                 const SizedBox(height: PosStyle.gap),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(

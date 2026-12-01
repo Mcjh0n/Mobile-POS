@@ -59,7 +59,7 @@ class CheckoutRepository {
       }
 
       final ids = <int>{};
-      final validated = <({int id, ReceiptLine item})>[];
+      final validated = <({int id, ReceiptLine item, int? unitCost})>[];
       var subtotal = 0;
       for (final line in lines) {
         if (line.quantity < 1 || !ids.add(line.id)) {
@@ -67,7 +67,7 @@ class CheckoutRepository {
         }
         final product = await _db
             .customSelect(
-              'SELECT name, price, stock FROM products WHERE id = ? AND barcode = ? AND archived = 0',
+              'SELECT name, price, cost, stock FROM products WHERE id = ? AND barcode = ? AND archived = 0',
               variables: [Variable(line.id), Variable(line.barcode)],
             )
             .getSingleOrNull();
@@ -77,6 +77,7 @@ class CheckoutRepository {
         final name = product.read<String>('name');
         final stock = product.read<int>('stock');
         final price = product.read<int>('price');
+        final cost = product.read<int>('cost');
         if (stock < line.quantity || price != line.price) {
           throw CheckoutException(
             'Stock or price changed for $name. Review the cart.',
@@ -89,6 +90,7 @@ class CheckoutRepository {
         validated.add((
           id: line.id,
           item: (name: name, price: price, quantity: line.quantity),
+          unitCost: cost > 0 ? cost : null,
         ));
       }
 
@@ -124,9 +126,9 @@ class CheckoutRepository {
       for (final line in validated) {
         final item = line.item;
         await _db.customStatement(
-          'INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price) '
-          'VALUES (?, ?, ?, ?, ?)',
-          [id, line.id, item.name, item.quantity, item.price],
+          'INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price, unit_cost, is_cost_estimated) '
+          'VALUES (?, ?, ?, ?, ?, ?, 0)',
+          [id, line.id, item.name, item.quantity, item.price, line.unitCost],
         );
         await stocks.deductSaleItem(id, line.id);
       }

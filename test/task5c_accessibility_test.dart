@@ -395,6 +395,22 @@ void main() {
     await _guidelines(tester);
   });
 
+  testWidgets('Sales profit details are shown only to admins', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(tester, '/sales', size: const Size(360, 740));
+    expect(find.text('Est. profit'), findsOneWidget);
+    expect(find.text('Margin'), findsOneWidget);
+    expect(find.text('Sales'), findsNWidgets(2));
+    expect(find.text('Profit'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _open(tester, '/sales', cashier: true, size: const Size(360, 740));
+    expect(find.text('Est. profit'), findsNothing);
+    expect(find.text('Profit'), findsNothing);
+  });
+
   testWidgets('Shop info actions stay above the keyboard at 360px', (
     tester,
   ) async {
@@ -506,6 +522,29 @@ Future<void> _open(
             items: [_item],
             total: 19000,
             count: 1,
+            adminProfit: cashier
+                ? null
+                : AdminProfitSummary(
+                    cost: 9000,
+                    profit: 10000,
+                    noCostItems: 0,
+                    estimatedItems: 0,
+                    transactions: {
+                      14: const AdminSaleProfit(
+                        cost: 9000,
+                        profit: 10000,
+                        noCostItems: 0,
+                      ),
+                    },
+                    buckets: [
+                      for (var index = 0; index < buckets; index++)
+                        (
+                          start: nextDay(_day, index - buckets + 1),
+                          cost: 0,
+                          profit: index == buckets - 1 ? 10000 : 0,
+                        ),
+                    ],
+                  ),
             buckets: List.generate(
               buckets,
               (index) => (

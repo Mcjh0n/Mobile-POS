@@ -10,118 +10,322 @@ extension SalesDateReporting on SalesRepository {
   Future<RangeSalesReport> rangeReport(SalesRange range) async {
     final session = _authorize();
     final report = await _db.transaction(() async {
-      final start = range.start;
-      final where = start == null
+      final admin = session.isAdmin;
+      final filter = range.start == null
           ? 's.created_at < ?'
           : 's.created_at >= ? AND s.created_at < ?';
-      final args = [
-        if (start != null) Variable(_utcString(start)),
+      final filterArgs = [
+        if (range.start case final start?) Variable(_utcString(start)),
         Variable(_utcString(range.endExclusive)),
       ];
       final rows = await _db
           .customSelect(
-            '$_salesQuery WHERE $where ORDER BY s.created_at DESC, s.id DESC',
-            variables: args,
+            '$_salesQuery WHERE $filter ORDER BY s.created_at DESC, s.id DESC',
+            variables: filterArgs,
           )
           .get();
-      final sales = rows.map(_sale).toList();
-      final first =
-          start ?? (sales.isEmpty ? range.end : localDay(sales.last.createdAt));
-
-      final lines = await _db
-          .customSelect(
-            'SELECT i.sale_id, i.product_id, i.product_name, i.quantity, i.unit_price, '
-            'p.name AS current_name, p.barcode '
-            '${session.isAdmin ? ', p.cost' : ''} '
-            'FROM sale_items i JOIN sales s ON s.id = i.sale_id '
-            'LEFT JOIN products p ON p.id = i.product_id '
-            'LEFT JOIN sale_reversals r ON r.sale_id = s.id '
-            'WHERE $where AND r.sale_id IS NULL ORDER BY i.sale_id, i.id',
-            variables: args,
-          )
-          .get();
-      final bySale = <int, List<QueryRow>>{};
-      for (final line in lines) {
-        bySale.putIfAbsent(line.read<int>('sale_id'), () => []).add(line);
-      }
-
-      final builders = <Object, _SoldItemBuilder>{};
-      var total = 0;
-      var count = 0;
-      final buckets = _BucketTotals(first, range.end);
-      for (final sale in sales) {
-        if (sale.reversal != null) continue;
-        total += sale.total;
-        count++;
-        buckets.add(sale);
-        final saleLines = bySale[sale.id] ?? const [];
-        final gross = saleLines.fold(
-          BigInt.zero,
-          (sum, line) => sum + _gross(line),
-        );
-        var cumulative = BigInt.zero;
-        var allocated = 0;
-        for (final line in saleLines) {
-          cumulative += _gross(line);
-          final next = gross == BigInt.zero
-              ? 0
-              : (cumulative * BigInt.from(sale.total) ~/ gross).toInt();
-          final amount = next - allocated;
-          allocated = next;
-          final id = line.readNullable<int>('product_id');
-          final name = line.read<String>('product_name');
-          final item = builders.putIfAbsent(
-            id ?? name,
-            () => _SoldItemBuilder(
-              line.readNullable<String>('current_name') ?? name,
-              line.readNullable<String>('barcode'),
-            ),
-          );
-          final quantity = line.read<int>('quantity');
-          final unitCost = session.isAdmin
-              ? line.readNullable<int>('cost')
-              : null;
-          item.add((
-            receiptId: sale.id,
-            date: sale.createdAt,
-            cashier: sale.cashier,
-            quantity: quantity,
-            amount: amount,
-          ), unitCost);
-        }
-      }
-
+      final sales = rows.map(_sale).toList(growable: false);
+      final start =
+          range.start ??
+          (sales.isEmpty ? range.end : localDay(sales.last.createdAt));
+      final summary = await _rangeSummary(filter, filterArgs, admin: admin);
+      final buckets = await _rangeBuckets(
+        start,
+        range.end,
+        admin: admin,
+        filterStart: range.start ?? start,
+        filterEnd: range.endExclusive,
+      );
+      final items = await _rangeItems(filter, filterArgs, admin: admin);
       return RangeSalesReport(
         range: range,
-        start: first,
+        start: start,
         transactions: List.unmodifiable(sales),
-        items: List.unmodifiable(builders.values.map((item) => item.build())),
-        buckets: buckets.build(),
-        total: total,
-        count: count,
+        items: List.unmodifiable(items),
+        buckets: List.unmodifiable(buckets.sales),
+        total: summary.total,
+        count: summary.count,
+        totalQuantity: summary.quantity,
+        adminProfit: admin
+            ? AdminProfitSummary(
+                cost: summary.cost,
+                profit: summary.profit,
+                noCostItems: summary.noCostItems,
+                estimatedItems: summary.estimatedItems,
+                transactions: summary.transactions,
+                buckets: List.unmodifiable(buckets.profit),
+              )
+            : null,
       );
     });
     _checkSession(session);
     return report;
   }
 
+  Future<
+    ({
+      int total,
+      int count,
+      int quantity,
+      int cost,
+      int profit,
+      int noCostItems,
+      int estimatedItems,
+      Map<int, AdminSaleProfit> transactions,
+    })
+  >
+  _rangeSummary(
+    String filter,
+    List<Variable<Object>> args, {
+    required bool admin,
+  }) async {
+    final costJoin = admin
+        ? '''LEFT JOIN (
+          SELECT sale_id,
+            SUM(quantity) AS quantity,
+            SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END) AS cost,
+            SUM(CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN quantity ELSE 0 END) AS no_cost_items,
+            SUM(CASE WHEN is_cost_estimated = 1 AND unit_cost > 0 THEN quantity ELSE 0 END) AS estimated_items
+          FROM sale_items GROUP BY sale_id
+        ) c ON c.sale_id = s.id'''
+        : '''LEFT JOIN (
+          SELECT sale_id, SUM(quantity) AS quantity
+          FROM sale_items GROUP BY sale_id
+        ) c ON c.sale_id = s.id''';
+    final summary = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS count, COALESCE(SUM(s.total), 0) AS total '
+          ', COALESCE(SUM(c.quantity), 0) AS quantity '
+          '${admin ? ', COALESCE(SUM(c.cost), 0) AS cost, COALESCE(SUM(s.total - COALESCE(c.cost, 0)), 0) AS profit, COALESCE(SUM(c.no_cost_items), 0) AS no_cost_items, COALESCE(SUM(c.estimated_items), 0) AS estimated_items' : ''} '
+          'FROM sales s LEFT JOIN sale_reversals r ON r.sale_id = s.id '
+          '$costJoin WHERE r.sale_id IS NULL AND $filter',
+          variables: args,
+        )
+        .getSingle();
+
+    final bySale = <int, AdminSaleProfit>{};
+    if (admin) {
+      final rows = await _db
+          .customSelect(
+            'SELECT s.id, s.total, COALESCE(c.cost, 0) AS cost, '
+            'COALESCE(c.no_cost_items, 0) AS no_cost_items '
+            'FROM sales s LEFT JOIN sale_reversals r ON r.sale_id = s.id '
+            'LEFT JOIN (SELECT sale_id, '
+            'SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END) AS cost, '
+            'SUM(CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN quantity ELSE 0 END) AS no_cost_items '
+            'FROM sale_items GROUP BY sale_id) c ON c.sale_id = s.id '
+            'WHERE r.sale_id IS NULL AND $filter',
+            variables: args,
+          )
+          .get();
+      for (final row in rows) {
+        final cost = row.read<int>('cost');
+        // Est. profit = sum((unit price - unit cost) x quantity) - the full sale discount.
+        // Net sales are sale.total (paid after discount); margin = profit / net sales.
+        // Reversed sales are excluded, and a lower total after a partial refund
+        // reduces both net sales and profit by that same refunded amount.
+        bySale[row.read<int>('id')] = AdminSaleProfit(
+          cost: cost,
+          profit: row.read<int>('total') - cost,
+          noCostItems: row.read<int>('no_cost_items'),
+        );
+      }
+    }
+    return (
+      total: summary.read<int>('total'),
+      count: summary.read<int>('count'),
+      quantity: summary.read<int>('quantity'),
+      cost: admin ? summary.read<int>('cost') : 0,
+      profit: admin ? summary.read<int>('profit') : 0,
+      noCostItems: admin ? summary.read<int>('no_cost_items') : 0,
+      estimatedItems: admin ? summary.read<int>('estimated_items') : 0,
+      transactions: bySale,
+    );
+  }
+
+  Future<({List<SalesBucket> sales, List<ProfitBucket> profit})> _rangeBuckets(
+    DateTime first,
+    DateTime last, {
+    required bool admin,
+    required DateTime filterStart,
+    required DateTime filterEnd,
+  }) async {
+    final plan = _RangeBucketPlan(first, last);
+    final caseSql = [
+      for (var index = 0; index < plan.starts.length; index++)
+        'WHEN s.created_at >= ? AND s.created_at < ? THEN $index',
+    ].join(' ');
+    final boundaryArgs = <Variable<Object>>[];
+    for (final start in plan.starts) {
+      boundaryArgs
+        ..add(Variable(_utcString(start)))
+        ..add(Variable(_utcString(plan.next(start))));
+    }
+    final costJoin = admin
+        ? 'LEFT JOIN (SELECT sale_id, SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END) AS cost FROM sale_items GROUP BY sale_id) c ON c.sale_id = s.id'
+        : '';
+    final rows = await _db
+        .customSelect(
+          'SELECT CASE $caseSql ELSE -1 END AS bucket_index, '
+          'COALESCE(SUM(s.total), 0) AS total, COUNT(*) AS count '
+          '${admin ? ', COALESCE(SUM(c.cost), 0) AS cost, COALESCE(SUM(s.total - COALESCE(c.cost, 0)), 0) AS profit' : ''} '
+          'FROM sales s LEFT JOIN sale_reversals r ON r.sale_id = s.id $costJoin '
+          'WHERE r.sale_id IS NULL AND s.created_at >= ? AND s.created_at < ? '
+          'GROUP BY bucket_index',
+          variables: [
+            ...boundaryArgs,
+            Variable(_utcString(filterStart)),
+            Variable(_utcString(filterEnd)),
+          ],
+        )
+        .get();
+    final totals = List<int>.filled(plan.starts.length, 0);
+    final counts = List<int>.filled(plan.starts.length, 0);
+    final profits = List<int>.filled(plan.starts.length, 0);
+    final costs = List<int>.filled(plan.starts.length, 0);
+    for (final row in rows) {
+      final index = row.read<int>('bucket_index');
+      if (index < 0 || index >= plan.starts.length) continue;
+      totals[index] = row.read<int>('total');
+      counts[index] = row.read<int>('count');
+      if (admin) {
+        costs[index] = row.read<int>('cost');
+        profits[index] = row.read<int>('profit');
+      }
+    }
+    return (
+      sales: [
+        for (final (index, start) in plan.starts.indexed)
+          (start: start, total: totals[index], count: counts[index]),
+      ],
+      profit: [
+        for (final (index, start) in plan.starts.indexed)
+          (start: start, cost: costs[index], profit: profits[index]),
+      ],
+    );
+  }
+
+  Future<List<SoldItem>> _rangeItems(
+    String filter,
+    List<Variable<Object>> args, {
+    required bool admin,
+  }) async {
+    final costColumns = admin
+        ? 'SUM(CASE WHEN unit_cost > 0 THEN unit_cost * quantity ELSE 0 END) AS item_cost, '
+              'SUM(CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN quantity ELSE 0 END) AS no_cost_quantity'
+        : '0 AS item_cost, 0 AS no_cost_quantity';
+    final source =
+        '''
+      WITH line_amounts AS (
+        SELECT i.id, i.sale_id, i.product_id, i.product_name, i.quantity,
+          i.unit_price, s.created_at, s.total, u.name AS cashier,
+          p.name AS current_name, p.barcode,
+          ${admin ? 'i.unit_cost, i.is_cost_estimated,' : ''}
+          (i.unit_price * i.quantity) AS gross,
+          SUM(i.unit_price * i.quantity) OVER (PARTITION BY i.sale_id) AS sale_gross,
+          SUM(i.unit_price * i.quantity) OVER (
+            PARTITION BY i.sale_id ORDER BY i.id
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+          ) AS cumulative_gross
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id
+        JOIN users u ON u.id = s.user_id
+        LEFT JOIN sale_reversals r ON r.sale_id = s.id
+        LEFT JOIN products p ON p.id = i.product_id
+        WHERE r.sale_id IS NULL AND $filter
+      ), allocated AS (
+        SELECT *, CASE WHEN sale_gross = 0 THEN 0 ELSE
+          CAST(cumulative_gross * total / sale_gross AS INTEGER) -
+          CAST((cumulative_gross - gross) * total / sale_gross AS INTEGER)
+          END AS net_amount
+        FROM line_amounts
+      )
+      ''';
+    final aggregates = await _db.customSelect('''$source
+      SELECT CASE WHEN product_id IS NULL THEN 'name:' || product_name
+        ELSE 'id:' || product_id END AS item_key,
+        product_name, MAX(current_name) AS current_name,
+        MAX(barcode) AS barcode, SUM(quantity) AS item_quantity,
+        SUM(net_amount) AS item_amount, $costColumns
+      FROM allocated
+      GROUP BY item_key
+      ORDER BY item_key
+      ''', variables: args).get();
+    final builders = <String, _SoldItemBuilder>{};
+    for (final row in aggregates) {
+      final key = row.read<String>('item_key');
+      final name = row.read<String>('product_name');
+      builders[key] = _SoldItemBuilder(
+        row.readNullable<String>('current_name') ?? name,
+        row.readNullable<String>('barcode'),
+        quantity: row.read<int>('item_quantity'),
+        amount: row.read<int>('item_amount'),
+        cost: row.read<int>('item_cost'),
+        noCostQuantity: row.read<int>('no_cost_quantity'),
+        admin: admin,
+      );
+    }
+    final details = await _db.customSelect('''$source
+      SELECT CASE WHEN product_id IS NULL THEN 'name:' || product_name
+        ELSE 'id:' || product_id END AS item_key,
+        sale_id, MIN(created_at) AS created_at, MAX(cashier) AS cashier,
+        SUM(quantity) AS sale_quantity, SUM(net_amount) AS sale_amount
+      FROM allocated
+      GROUP BY item_key, sale_id
+      ORDER BY item_key, sale_id
+      ''', variables: args).get();
+    for (final row in details) {
+      final item = builders[row.read<String>('item_key')];
+      if (item == null) continue;
+      item.sales.add((
+        receiptId: row.read<int>('sale_id'),
+        date: DateTime.parse('${row.read<String>('created_at')}Z').toLocal(),
+        cashier: row.read<String>('cashier'),
+        quantity: row.read<int>('sale_quantity'),
+        amount: row.read<int>('sale_amount'),
+      ));
+    }
+    for (final item in builders.values) {
+      item.sales.sort((a, b) => b.date.compareTo(a.date));
+    }
+    return [for (final item in builders.values) item.build()];
+  }
+
   Future<Uint8List> exportRange(SalesRange range, {required bool items}) async {
     final session = _authorize(admin: true);
     final report = await rangeReport(range);
     _checkSession(session);
+    final profit = report.adminProfit!;
     final workbook = Excel.createExcel();
     final name = items ? 'Items Sold' : 'Summary';
     workbook.rename('Sheet1', name);
     final sheet = workbook[name];
+    sheet.appendRow([
+      TextCellValue('Period'),
+      TextCellValue('${isoDay(report.start)} to ${isoDay(range.end)}'),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Net sales (PHP)'),
+      excelPesos(report.total),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Estimated profit'),
+      TextCellValue(
+        'Estimated profit; excludes rent, salaries and other expenses',
+      ),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Est. cost (PHP)'),
+      excelPesos(profit.cost),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Est. profit (PHP)'),
+      excelPesos(profit.profit),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Margin (%)'),
+      DoubleCellValue(report.total == 0 ? 0 : profit.profit / report.total),
+    ]);
     if (items) {
-      sheet.appendRow([
-        TextCellValue('Period'),
-        TextCellValue('${isoDay(report.start)} to ${isoDay(range.end)}'),
-      ]);
-      sheet.appendRow([
-        TextCellValue('Net sales (PHP)'),
-        excelPesos(report.total),
-      ]);
       sheet.appendRow([
         TextCellValue('Units sold'),
         IntCellValue(report.quantity),
@@ -130,8 +334,8 @@ extension SalesDateReporting on SalesRepository {
         TextCellValue('Different products'),
         IntCellValue(report.items.length),
       ]);
-      const headerRow = 4;
-      const firstDataRow = 5;
+      const headerRow = 8;
+      const firstDataRow = 9;
       sheet.appendRow(
         _headers([
           'Product',
@@ -140,16 +344,19 @@ extension SalesDateReporting on SalesRepository {
           'Amount (PHP)',
           'Cost (PHP)',
           'Profit (PHP)',
+          'Margin (%)',
         ]),
       );
       for (final item in report.items) {
+        final itemProfit = item.profit ?? 0;
         sheet.appendRow([
           safeExcelText(item.name),
           safeExcelText(item.barcode ?? ''),
           IntCellValue(item.quantity),
           excelPesos(item.amount),
-          if (item.cost case final cost?) excelPesos(cost) else null,
-          if (item.profit case final profit?) excelPesos(profit) else null,
+          excelPesos(item.cost ?? 0),
+          excelPesos(itemProfit),
+          DoubleCellValue(item.amount == 0 ? 0 : itemProfit / item.amount),
         ]);
       }
       final totalRow = firstDataRow + report.items.length;
@@ -160,117 +367,147 @@ extension SalesDateReporting on SalesRepository {
         excelSum(3, firstDataRow, totalRow - 1),
         excelSum(4, firstDataRow, totalRow - 1),
         excelSum(5, firstDataRow, totalRow - 1),
+        FormulaCellValue('IFERROR(F${totalRow + 1}/D${totalRow + 1},0)'),
       ]);
-      formatExcelHeader(sheet, headerRow, 6);
-      boldExcelRow(sheet, totalRow, 6);
+      formatExcelHeader(sheet, headerRow, 7);
+      boldExcelRow(sheet, totalRow, 7);
       formatExcelColumns(
         sheet,
         firstRow: 1,
         rowCount: totalRow + 1,
         moneyColumns: [1, 3, 4, 5],
+        percentColumns: [6],
       );
+      formatExcelCell(sheet, 5, 1, excelPercentStyle.numberFormat);
       return _encodeReport(workbook, {1: headerRow + 1});
-    } else {
-      sheet.appendRow([
-        TextCellValue('Period'),
-        TextCellValue('${isoDay(report.start)} to ${isoDay(range.end)}'),
-      ]);
-      sheet.appendRow([
-        TextCellValue('Net sales (PHP)'),
-        excelPesos(report.total),
-      ]);
-      sheet.appendRow([
-        TextCellValue('Completed transactions'),
-        IntCellValue(report.count),
-      ]);
-      sheet.appendRow([]);
-      const headerRow = 4;
-      const firstDataRow = 5;
-      sheet.appendRow(
-        _headers([
-          'Chart period start',
-          'Amount (PHP)',
-          'Completed transactions',
-        ]),
-      );
-      for (final bucket in report.buckets) {
-        sheet.appendRow([
-          excelLocalDate(bucket.start),
-          excelPesos(bucket.total),
-          IntCellValue(bucket.count),
-        ]);
-      }
-      final totalRow = firstDataRow + report.buckets.length;
-      sheet.appendRow([
-        TextCellValue('TOTAL'),
-        excelSum(1, firstDataRow, totalRow - 1),
-        excelSum(2, firstDataRow, totalRow - 1),
-      ]);
-      formatExcelHeader(sheet, headerRow, 3);
-      boldExcelRow(sheet, totalRow, 3);
-      formatExcelColumns(
-        sheet,
-        firstRow: 1,
-        rowCount: totalRow + 1,
-        moneyColumns: [1],
-        dateColumns: [0],
-      );
-      final transactions = workbook['Transactions'];
-      const transactionHeaderRow = 0;
-      const transactionFirstRow = 1;
-      transactions.appendRow(
-        _headers([
-          'Receipt',
-          'Date and time',
-          'Cashier',
-          'Quantity',
-          'Amount (PHP)',
-          'Discount (PHP)',
-          'Cash (PHP)',
-          'Change (PHP)',
-          'Status',
-        ]),
-      );
-      for (final sale in report.transactions) {
-        transactions.appendRow([
-          IntCellValue(sale.id),
-          excelLocalDate(sale.createdAt),
-          safeExcelText(sale.cashier),
-          IntCellValue(sale.quantity),
-          excelPesos(sale.total),
-          excelPesos(sale.discount),
-          excelPesos(sale.cash),
-          excelPesos(sale.cash - sale.total),
-          TextCellValue(sale.reversal?.label ?? 'Paid'),
-        ]);
-      }
-      final transactionTotalRow =
-          transactionFirstRow + report.transactions.length;
-      final firstExcelRow = transactionFirstRow + 1;
-      transactions.appendRow([
-        TextCellValue('TOTAL'),
-        null,
-        null,
-        excelSum(3, transactionFirstRow, transactionTotalRow - 1),
-        for (final column in ['E', 'F', 'G', 'H'])
-          report.transactions.isEmpty
-              ? FormulaCellValue('SUM(0)')
-              : FormulaCellValue(
-                  'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Paid",$column$firstExcelRow:$column$transactionTotalRow)',
-                ),
-        null,
-      ]);
-      formatExcelHeader(transactions, transactionHeaderRow, 9);
-      boldExcelRow(transactions, transactionTotalRow, 9);
-      formatExcelColumns(
-        transactions,
-        firstRow: transactionFirstRow,
-        rowCount: transactionTotalRow + 1,
-        moneyColumns: [4, 5, 6, 7],
-        dateColumns: [1],
-      );
-      return _encodeReport(workbook, {1: headerRow + 1, 2: 1});
     }
+
+    const headerRow = 6;
+    const firstDataRow = 7;
+    sheet.appendRow([
+      TextCellValue('Completed transactions'),
+      IntCellValue(report.count),
+    ]);
+    sheet.appendRow([]);
+    sheet.appendRow(
+      _headers([
+        'Chart period start',
+        'Amount (PHP)',
+        'Completed transactions',
+        'Cost (PHP)',
+        'Profit (PHP)',
+        'Margin (%)',
+      ]),
+    );
+    for (final bucket in report.buckets) {
+      final bucketProfit = profit.buckets.firstWhere(
+        (row) => row.start == bucket.start,
+      );
+      sheet.appendRow([
+        excelLocalDate(bucket.start),
+        excelPesos(bucket.total),
+        IntCellValue(bucket.count),
+        excelPesos(bucketProfit.cost),
+        excelPesos(bucketProfit.profit),
+        DoubleCellValue(
+          bucket.total == 0 ? 0 : bucketProfit.profit / bucket.total,
+        ),
+      ]);
+    }
+    final totalRow = firstDataRow + report.buckets.length;
+    sheet.appendRow([
+      TextCellValue('TOTAL'),
+      excelSum(1, firstDataRow, totalRow - 1),
+      excelSum(2, firstDataRow, totalRow - 1),
+      excelPesos(profit.cost),
+      excelSum(4, firstDataRow, totalRow - 1),
+      FormulaCellValue('IFERROR(E${totalRow + 1}/B${totalRow + 1},0)'),
+    ]);
+    formatExcelHeader(sheet, headerRow, 6);
+    boldExcelRow(sheet, totalRow, 6);
+    formatExcelColumns(
+      sheet,
+      firstRow: 1,
+      rowCount: totalRow + 1,
+      moneyColumns: [1, 3, 4],
+      percentColumns: [5],
+      dateColumns: [0],
+    );
+    formatExcelCell(sheet, 5, 1, excelPercentStyle.numberFormat);
+
+    final transactions = workbook['Transactions'];
+    transactions.appendRow(
+      _headers([
+        'Receipt',
+        'Date and time',
+        'Cashier',
+        'Quantity',
+        'Amount (PHP)',
+        'Discount (PHP)',
+        'Cash (PHP)',
+        'Change (PHP)',
+        'Status',
+        'Cost (PHP)',
+        'Profit (PHP)',
+        'Margin (%)',
+      ]),
+    );
+    for (final sale in report.transactions) {
+      final saleProfit = profit.transactions[sale.id];
+      final rowNumber = transactions.maxRows + 1;
+      transactions.appendRow([
+        IntCellValue(sale.id),
+        excelLocalDate(sale.createdAt),
+        safeExcelText(sale.cashier),
+        IntCellValue(sale.quantity),
+        excelPesos(sale.total),
+        excelPesos(sale.discount),
+        excelPesos(sale.cash),
+        excelPesos(sale.cash - sale.total),
+        TextCellValue(sale.reversal?.label ?? 'Paid'),
+        excelPesos(saleProfit?.cost ?? 0),
+        excelPesos(saleProfit?.profit ?? 0),
+        DoubleCellValue(
+          sale.total == 0 ? 0 : (saleProfit?.profit ?? 0) / sale.total,
+        ),
+      ]);
+      transactions.cell(CellIndex.indexByString('L$rowNumber')).value =
+          FormulaCellValue('IFERROR(K$rowNumber/E$rowNumber,0)');
+    }
+    final transactionTotalRow = report.transactions.length + 1;
+    final firstExcelRow = 2;
+    transactions.appendRow([
+      TextCellValue('TOTAL'),
+      null,
+      null,
+      for (final column in ['D', 'E', 'F', 'G', 'H'])
+        report.transactions.isEmpty
+            ? FormulaCellValue('SUM(0)')
+            : FormulaCellValue(
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Paid",$column$firstExcelRow:$column$transactionTotalRow)',
+              ),
+      null,
+      for (final column in ['J', 'K'])
+        report.transactions.isEmpty
+            ? FormulaCellValue('SUM(0)')
+            : FormulaCellValue(
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Paid",$column$firstExcelRow:$column$transactionTotalRow)',
+              ),
+      FormulaCellValue(
+        'IFERROR(K${transactionTotalRow + 1}/E${transactionTotalRow + 1},0)',
+      ),
+    ]);
+    formatExcelHeader(transactions, 0, 12);
+    boldExcelRow(transactions, transactionTotalRow, 12);
+    formatExcelColumns(
+      transactions,
+      firstRow: 0,
+      rowCount: transactionTotalRow + 1,
+      moneyColumns: [4, 5, 6, 7, 9, 10],
+      percentColumns: [11],
+      dateColumns: [1],
+    );
+    return _encodeReport(workbook, {1: headerRow + 1, 2: 1});
   }
 }
 
@@ -285,68 +522,59 @@ Uint8List _encodeReport(Excel workbook, Map<int, int> frozenRows) {
   }
 }
 
-BigInt _gross(QueryRow line) =>
-    BigInt.from(line.read<int>('quantity')) *
-    BigInt.from(line.read<int>('unit_price'));
+class _RangeBucketPlan {
+  _RangeBucketPlan(this.first, this.last) {
+    final span = last.difference(first).inDays;
+    _unit = span <= 30
+        ? _BucketUnit.day
+        : span <= 183
+        ? _BucketUnit.week
+        : _BucketUnit.month;
+    for (var value = first; !value.isAfter(last); value = next(value)) {
+      starts.add(value);
+    }
+  }
+
+  final DateTime first;
+  final DateTime last;
+  final starts = <DateTime>[];
+  late final _BucketUnit _unit;
+
+  DateTime next(DateTime value) => switch (_unit) {
+    _BucketUnit.day => nextDay(value),
+    _BucketUnit.week => nextDay(value, 7),
+    _BucketUnit.month => DateTime(value.year, value.month + 1),
+  };
+}
+
+enum _BucketUnit { day, week, month }
 
 class _SoldItemBuilder {
-  _SoldItemBuilder(this.name, this.barcode);
+  _SoldItemBuilder(
+    this.name,
+    this.barcode, {
+    required this.quantity,
+    required this.amount,
+    required this.cost,
+    required this.noCostQuantity,
+    required this.admin,
+  });
   final String name;
   final String? barcode;
+  final bool admin;
   final sales = <ItemSale>[];
-  int quantity = 0;
-  int amount = 0;
-  int? cost = 0;
-
-  void add(ItemSale sale, int? unitCost) {
-    sales.add(sale);
-    quantity += sale.quantity;
-    amount += sale.amount;
-    cost = cost == null || unitCost == null
-        ? null
-        : cost! + unitCost * sale.quantity;
-  }
+  final int quantity;
+  final int amount;
+  final int cost;
+  final int noCostQuantity;
 
   SoldItem build() => SoldItem(
     name: name,
     barcode: barcode,
     quantity: quantity,
     amount: amount,
-    cost: cost,
+    cost: admin ? cost : null,
+    noCostQuantity: noCostQuantity,
     sales: List.unmodifiable(sales),
   );
-}
-
-class _BucketTotals {
-  _BucketTotals(DateTime first, DateTime last) {
-    final daily = !last.isAfter(nextDay(first, 30));
-    final weekly =
-        !daily &&
-        last.isBefore(DateTime(first.year, first.month + 6, first.day));
-    for (var day = first; !day.isAfter(last);) {
-      starts.add(day);
-      day = daily || weekly
-          ? nextDay(day, daily ? 1 : 7)
-          : DateTime(day.year, day.month + 1);
-    }
-    totals = List.filled(starts.length, 0);
-    counts = List.filled(starts.length, 0);
-  }
-
-  final starts = <DateTime>[];
-  late final List<int> totals;
-  late final List<int> counts;
-
-  void add(SaleTransaction sale) {
-    final index = starts.lastIndexWhere(
-      (start) => !sale.createdAt.isBefore(start),
-    );
-    totals[index] += sale.total;
-    counts[index]++;
-  }
-
-  List<SalesBucket> build() => [
-    for (final (index, start) in starts.indexed)
-      (start: start, total: totals[index], count: counts[index]),
-  ];
 }

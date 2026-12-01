@@ -23,6 +23,9 @@ CellStyle get excelMoneyStyle =>
 CellStyle get excelDateStyle =>
     CellStyle(numberFormat: NumFormat.custom(formatCode: 'yyyy-mm-dd hh:mm'));
 
+CellStyle get excelPercentStyle =>
+    CellStyle(numberFormat: NumFormat.custom(formatCode: '0.00%'));
+
 void formatExcelHeader(Sheet sheet, int rowIndex, int columnCount) {
   for (var column = 0; column < columnCount; column++) {
     final cell = sheet.cell(
@@ -38,6 +41,7 @@ void formatExcelColumns(
   required int firstRow,
   required int rowCount,
   required Iterable<int> moneyColumns,
+  Iterable<int> percentColumns = const [],
   Iterable<int> dateColumns = const [],
 }) {
   for (var row = firstRow; row < rowCount; row++) {
@@ -47,8 +51,14 @@ void formatExcelColumns(
     for (final column in dateColumns) {
       _styleCell(sheet, row, column, excelDateStyle.numberFormat);
     }
+    for (final column in percentColumns) {
+      _styleCell(sheet, row, column, excelPercentStyle.numberFormat);
+    }
   }
 }
+
+void formatExcelCell(Sheet sheet, int row, int column, NumFormat format) =>
+    _styleCell(sheet, row, column, format);
 
 void boldExcelRow(Sheet sheet, int rowIndex, int columnCount) {
   for (var column = 0; column < columnCount; column++) {

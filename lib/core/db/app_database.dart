@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -49,6 +49,7 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 3) await _addProductArchiveFlag();
         if (from < 4) await _addReceiptSnapshotSchema();
         if (from < 5) await _addStockLogMetadata();
+        if (from < 6) await _addSaleItemCostSnapshots();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -72,6 +73,24 @@ class AppDatabase extends GeneratedDatabase {
     await customStatement(
       'CREATE UNIQUE INDEX stock_logs_reversal ON stock_logs (reversed_log_id) '
       'WHERE reversed_log_id IS NOT NULL',
+    );
+  }
+
+  Future<void> _addSaleItemCostSnapshots() async {
+    await customStatement(
+      'ALTER TABLE sale_items ADD COLUMN unit_cost INTEGER',
+    );
+    await customStatement(
+      'ALTER TABLE sale_items ADD COLUMN is_cost_estimated INTEGER NOT NULL DEFAULT 0 '
+      'CHECK (is_cost_estimated IN (0, 1))',
+    );
+    await customStatement(
+      'UPDATE sale_items SET unit_cost = (SELECT CASE WHEN p.cost > 0 THEN p.cost '
+      'ELSE NULL END FROM products p WHERE p.id = sale_items.product_id), '
+      'is_cost_estimated = 1',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS sale_items_by_product_sale ON sale_items (product_id, sale_id)',
     );
   }
 
@@ -166,6 +185,9 @@ class AppDatabase extends GeneratedDatabase {
     await customStatement(
       'CREATE INDEX sale_items_by_sale ON sale_items (sale_id)',
     );
+    await customStatement(
+      'CREATE INDEX sale_items_by_product_sale ON sale_items (product_id, sale_id)',
+    );
   }
 }
 
@@ -212,7 +234,9 @@ const _schema = [
     product_id INTEGER REFERENCES products (id) ON DELETE SET NULL,
     product_name TEXT NOT NULL,
     quantity INTEGER NOT NULL CHECK (quantity > 0),
-    unit_price INTEGER NOT NULL CHECK (unit_price >= 0)
+    unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
+    unit_cost INTEGER CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    is_cost_estimated INTEGER NOT NULL DEFAULT 0 CHECK (is_cost_estimated IN (0, 1))
   )
   ''',
   '''

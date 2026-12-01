@@ -48,6 +48,7 @@ class SoldItem {
     required this.amount,
     required this.cost,
     required this.sales,
+    this.noCostQuantity = 0,
   });
 
   final String name;
@@ -56,7 +57,10 @@ class SoldItem {
   final int amount;
   final int? cost;
   final List<ItemSale> sales;
+  final int noCostQuantity;
   int? get profit => cost == null ? null : amount - cost!;
+  double? get marginPercent =>
+      profit == null || amount == 0 ? null : profit! * 100 / amount;
 }
 
 class RangeSalesReport {
@@ -68,6 +72,8 @@ class RangeSalesReport {
     required this.buckets,
     required this.total,
     required this.count,
+    this.totalQuantity,
+    this.adminProfit,
   });
 
   final SalesRange range;
@@ -77,6 +83,9 @@ class RangeSalesReport {
   final List<SalesBucket> buckets;
   final int total;
   final int count;
-  int get quantity => items.fold(0, (total, item) => total + item.quantity);
+  final int? totalQuantity;
+  final AdminProfitSummary? adminProfit;
+  int get quantity =>
+      totalQuantity ?? items.fold(0, (total, item) => total + item.quantity);
   String get filePeriod => '${isoDay(start)}_to_${isoDay(range.end)}';
 }

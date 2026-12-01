@@ -51,6 +51,7 @@ enum _Quick {
 enum _Sort {
   quantity('Most sold'),
   amount('Highest sales'),
+  profit('Highest profit'),
   name('A-Z');
 
   const _Sort(this.label);
@@ -72,6 +73,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   _Quick _quick = _Quick.today;
   _Sort _sort = _Sort.quantity;
   bool _items = false;
+  bool _showProfit = false;
   bool _exporting = false;
   String _search = '';
   DateTime? _highlight;
@@ -208,6 +210,51 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
 
+  Future<void> _showProfitHelp() => showPosSheet<void>(
+    context: context,
+    builder: (context) => Padding(
+      padding: PosStyle.page,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Estimated profit', style: PosStyle.section),
+          const SizedBox(height: PosStyle.gap),
+          const Text(
+            'Est. profit = sum of (unit price − unit cost) × quantity, '
+            'minus the full sale discount. Net sales are the amount paid '
+            'after discount; margin is profit ÷ net sales. Voided and '
+            'refunded sales are excluded. A partial refund reduces both '
+            'sales and profit. This estimate ignores rent, salaries and '
+            'other expenses.',
+          ),
+        ],
+      ),
+    ),
+  );
+
+  List<Widget> _noCostNotice(BuildContext context, int count) => count == 0
+      ? const []
+      : [
+          PosSurface(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Icon(Icons.info_outline, color: PosStyle.low),
+                const SizedBox(width: PosStyle.small),
+                Text(
+                  '$count ${count == 1 ? 'item has' : 'items have'} no cost price, profit may be higher than real.',
+                ),
+                TextButton(
+                  onPressed: () => context.go('/inventory'),
+                  child: const Text('Fix in Inventory'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: PosStyle.gap),
+        ];
+
   @override
   Widget build(BuildContext context) {
     final provider = rangeSalesProvider(_range);
@@ -258,18 +305,68 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(_items ? 'Items sold' : 'Net sales'),
+                          const Text('Net sales'),
                           Text(pesos(data.total), style: PosStyle.heroTotal),
-                          Text(
-                            _items
-                                ? '${posCount(data.quantity, 'unit')} · ${posCount(data.items.length, 'product')}'
-                                : posCount(data.count, 'completed transaction'),
-                          ),
+                          Text(posCount(data.count, 'transaction')),
+                          if (_items)
+                            Text(
+                              '${posCount(data.quantity, 'unit')} · ${posCount(data.items.length, 'different product')}',
+                            ),
+                          if (admin)
+                            if (data.adminProfit case final profit?) ...[
+                              const Divider(color: PosStyle.glass, height: 24),
+                              Row(
+                                children: [
+                                  const Expanded(child: Text('Est. profit')),
+                                  IconButton(
+                                    tooltip:
+                                        'How estimated profit is calculated',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: _showProfitHelp,
+                                    icon: const Icon(Icons.info_outline),
+                                    color: PosStyle.white,
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      pesos(profit.profit),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.end,
+                                      style: PosStyle.money.copyWith(
+                                        color: profit.profit < 0
+                                            ? PosStyle.heroLoss
+                                            : PosStyle.heroProfit,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  const Expanded(child: Text('Margin')),
+                                  Flexible(
+                                    child: Text(
+                                      _percent(
+                                        profit.marginPercent(data.total),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.end,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                         ],
                       ),
                     ),
                     const SizedBox(height: PosStyle.roomy),
-                    ...(_items ? _itemsView(data, admin) : _transactions(data)),
+                    if (admin)
+                      if (data.adminProfit case final profit?)
+                        ..._noCostNotice(context, profit.noCostItems),
+                    ...(_items
+                        ? _itemsView(data, admin && data.adminProfit != null)
+                        : _transactions(data, admin)),
                   ],
                 ),
               ),
@@ -432,12 +529,38 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     ),
   );
 
-  List<Widget> _transactions(RangeSalesReport data) => [
+  List<Widget> _transactions(RangeSalesReport data, bool admin) => [
     PosSurface(
-      child: _RangeChart(
-        buckets: data.buckets,
-        selected: _highlight ?? data.buckets.last.start,
-        onSelect: (date) => setState(() => _highlight = date),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (admin && data.adminProfit != null) ...[
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Sales')),
+                  ButtonSegment(value: true, label: Text('Profit')),
+                ],
+                selected: {_showProfit},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) =>
+                    setState(() => _showProfit = selection.single),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, PosStyle.target),
+                ),
+              ),
+            ),
+            const SizedBox(height: PosStyle.gap),
+          ],
+          _RangeChart(
+            buckets: data.buckets,
+            profitBuckets: data.adminProfit?.buckets ?? const [],
+            showProfit: _showProfit && admin && data.adminProfit != null,
+            selected: _highlight ?? data.buckets.last.start,
+            onSelect: (date) => setState(() => _highlight = date),
+          ),
+        ],
       ),
     ),
     const SizedBox(height: PosStyle.roomy),
@@ -451,7 +574,10 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     for (final sale in data.transactions)
       Padding(
         padding: const EdgeInsets.only(bottom: PosStyle.gap),
-        child: SaleCard(sale: sale),
+        child: SaleCard(
+          sale: sale,
+          adminProfit: admin ? data.adminProfit?.transactions[sale.id] : null,
+        ),
       ),
   ];
 
@@ -481,6 +607,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         break;
       case _Sort.amount:
         visible.sort((a, b) => b.amount.compareTo(a.amount));
+      case _Sort.profit:
+        visible.sort(
+          (a, b) =>
+              (b.profit ?? -0x7fffffff).compareTo(a.profit ?? -0x7fffffff),
+        );
       case _Sort.name:
         visible.sort(
           (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
@@ -524,7 +655,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           tooltip: 'Sort items',
           onSelected: (sort) => setState(() => _sort = sort),
           itemBuilder: (_) => [
-            for (final sort in _Sort.values)
+            for (final sort in _Sort.values.where(
+              (sort) => admin || sort != _Sort.profit,
+            ))
               PopupMenuItem(value: sort, child: Text(sort.label)),
           ],
           child: Padding(padding: PosStyle.page, child: Text(_sort.label)),
@@ -554,14 +687,15 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                       Text(posCount(item.quantity, 'unit')),
                       PosLabeledMoney('Sales ', pesos(item.amount)),
                       if (admin) ...[
-                        if (item.cost case final cost?)
-                          PosLabeledMoney('Est. cost ', pesos(cost))
-                        else
-                          const Text('Cost —'),
-                        if (item.profit case final profit?)
-                          PosLabeledMoney('Est. profit ', pesos(profit))
-                        else
-                          const Text('Profit —'),
+                        PosLabeledMoney('Est. cost ', pesos(item.cost ?? 0)),
+                        PosLabeledMoney(
+                          'Est. profit ',
+                          pesos(item.profit ?? item.amount),
+                        ),
+                        PosLabeledMoney(
+                          'Margin ',
+                          _percent(item.marginPercent),
+                        ),
                       ],
                     ],
                   ),
@@ -628,24 +762,28 @@ int _axisStep(int peakCentavos) {
   while (magnitude * 10 < target) {
     magnitude *= 10;
   }
-  return [
-    1,
-    2,
-    5,
-    10,
-  ].map((step) => step * magnitude).firstWhere((step) => step >= target);
+  return [1, 2, 2.5, 5, 10]
+      .map((step) => (step * magnitude).round())
+      .firstWhere((step) => step >= target);
 }
 
 String _wholePesos(int amount) =>
-    'P${amount.toString().replaceAllMapped(RegExp(r'\d(?=(\d{3})+$)'), (digit) => '${digit[0]},')}';
+    '${amount < 0 ? '-P' : 'P'}${amount.abs().toString().replaceAllMapped(RegExp(r'\d(?=(\d{3})+$)'), (digit) => '${digit[0]},')}';
+
+String _percent(double? value) =>
+    value == null ? '—' : '${value.toStringAsFixed(1)}%';
 
 class _RangeChart extends StatelessWidget {
   const _RangeChart({
     required this.buckets,
+    required this.profitBuckets,
+    required this.showProfit,
     required this.selected,
     required this.onSelect,
   });
   final List<SalesBucket> buckets;
+  final List<ProfitBucket> profitBuckets;
+  final bool showProfit;
   final DateTime selected;
   final ValueChanged<DateTime> onSelect;
 
@@ -662,20 +800,47 @@ class _RangeChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final step = _axisStep(
-      buckets.fold<int>(0, (peak, bucket) => math.max(peak, bucket.total)),
+    final points = [
+      for (final bucket in buckets)
+        (
+          start: bucket.start,
+          value: showProfit
+              ? profitBuckets
+                        .where((profit) => profit.start == bucket.start)
+                        .firstOrNull
+                        ?.profit ??
+                    0
+              : bucket.total,
+        ),
+    ];
+    final minValue = points.fold<int>(
+      0,
+      (min, point) => math.min(min, point.value),
     );
-    const divisions = 4;
+    final maxValue = points.fold<int>(
+      0,
+      (max, point) => math.max(max, point.value),
+    );
+    final step = _axisStep(maxValue - minValue);
+    final topPesos = maxValue == 0 && minValue == 0
+        ? step
+        : maxValue <= 0
+        ? 0
+        : (maxValue / 100 / step).ceil() * step;
+    final bottomPesos = minValue >= 0
+        ? 0
+        : (minValue / 100 / step).floor() * step;
+    final plotRange = math.max(step, topPesos - bottomPesos).toDouble();
+    final tickValues = [
+      for (var value = topPesos; value >= bottomPesos; value -= step) value,
+    ];
     const plotHeight = 148.0;
-    final ceiling = step * divisions * 100.0;
     final textScaler = MediaQuery.textScalerOf(context);
     final labelStyle = PosStyle.chartLabel;
     final labelHeight =
         textScaler.scale(labelStyle.fontSize!) * labelStyle.height! +
         PosStyle.ring;
-    final ticks = [
-      for (var tick = divisions; tick >= 0; tick--) _wholePesos(step * tick),
-    ];
+    final ticks = tickValues.map(_wholePesos).toList();
     final tickWidths = [
       for (final tick in ticks) _labelWidth(context, tick, labelStyle),
     ];
@@ -696,10 +861,13 @@ class _RangeChart extends StatelessWidget {
           height: plotHeight + 2 * labelHeight,
           child: Stack(
             children: [
-              for (var tick = 0; tick <= divisions; tick++)
+              for (var tick = 0; tick < ticks.length; tick++)
                 if (tickWidths[tick] <= axisWidth - PosStyle.small)
                   Positioned(
-                    top: labelHeight / 2 + tick * plotHeight / divisions,
+                    top:
+                        labelHeight +
+                        (topPesos - tickValues[tick]) / plotRange * plotHeight -
+                        labelHeight / 2,
                     left: 0,
                     right: PosStyle.small,
                     height: labelHeight,
@@ -714,32 +882,54 @@ class _RangeChart extends StatelessWidget {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final scrolls = buckets.length > 7;
-              final cellWidth = scrolls
-                  ? math.max(72.0, textScaler.scale(68))
-                  : constraints.maxWidth / buckets.length;
+              final minCellWidth = math.max(
+                64.0,
+                points.fold<double>(
+                  0,
+                  (width, point) => math.max(
+                    width,
+                    _labelWidth(
+                          context,
+                          _wholePesos(point.value),
+                          PosStyle.chartMoney,
+                        ) +
+                        PosStyle.gap,
+                  ),
+                ),
+              );
+              final cellWidth = math.max(
+                minCellWidth,
+                constraints.maxWidth / points.length,
+              );
+              final scrolls =
+                  points.length > 7 ||
+                  cellWidth * points.length > constraints.maxWidth;
               final plot = Row(
                 children: [
-                  for (final (index, bucket) in buckets.indexed)
+                  for (final (index, point) in points.indexed)
                     SizedBox(
                       width: cellWidth,
                       child: _bar(
                         context,
-                        bucket: bucket,
+                        start: point.start,
+                        value: point.value,
                         width: cellWidth,
                         plotHeight: plotHeight,
                         labelHeight: labelHeight,
-                        ceiling: ceiling,
-                        divisions: divisions,
+                        topPesos: topPesos,
+                        bottomPesos: bottomPesos,
+                        plotRange: plotRange,
+                        tickCount: tickValues.length,
+                        profit: showProfit,
                         label:
                             index % labelStride == 0 ||
-                                bucket.start == selected ||
-                                index == buckets.length - 1
+                                point.start == selected ||
+                                index == points.length - 1
                             ? daily
-                                  ? '${bucket.start.day}'
+                                  ? '${point.start.day}'
                                   : weekly
-                                  ? '${bucket.start.month}/${bucket.start.day}'
-                                  : _months[bucket.start.month - 1]
+                                  ? '${point.start.month}/${point.start.day}'
+                                  : _months[point.start.month - 1]
                             : '',
                       ),
                     ),
@@ -760,31 +950,41 @@ class _RangeChart extends StatelessWidget {
 
   Widget _bar(
     BuildContext context, {
-    required SalesBucket bucket,
+    required DateTime start,
+    required int value,
     required double width,
     required double plotHeight,
     required double labelHeight,
-    required double ceiling,
-    required int divisions,
+    required int topPesos,
+    required int bottomPesos,
+    required double plotRange,
+    required int tickCount,
+    required bool profit,
     required String label,
   }) {
-    final active = bucket.start == selected;
-    final color = active ? PosStyle.navy : PosStyle.blue;
-    final amount = pesos(bucket.total);
+    final active = start == selected;
+    final color = profit
+        ? value < 0
+              ? PosStyle.error
+              : PosStyle.profit
+        : PosStyle.blue;
+    final amount = _wholePesos((value / 100).round());
     final showAmount =
-        bucket.total > 0 &&
+        value != 0 &&
         _labelWidth(context, amount, PosStyle.chartMoney) <=
             width - PosStyle.ring;
     final showLabel =
         label.isNotEmpty &&
         _labelWidth(context, label, PosStyle.chartLabel) <=
             width - PosStyle.ring;
-    final height = bucket.total == 0
-        ? PosStyle.ring
-        : bucket.total / ceiling * plotHeight;
-    void select() => onSelect(bucket.start);
+    final zeroY = topPesos / plotRange * plotHeight;
+    final height = value == 0
+        ? 3.0
+        : value.abs() / 100 / plotRange * plotHeight;
+    final barTop = value >= 0 ? zeroY - height : zeroY;
+    void select() => onSelect(start);
     return Semantics(
-      label: '${_date(bucket.start)}, $amount',
+      label: '${_date(start)}, ${value == 0 ? pesos(value) : amount}',
       button: true,
       selected: active,
       onTap: select,
@@ -795,9 +995,9 @@ class _RangeChart extends StatelessWidget {
             height: plotHeight + labelHeight * 2,
             child: Stack(
               children: [
-                for (var tick = 0; tick <= divisions; tick++)
+                for (var tick = 0; tick < tickCount; tick++)
                   Positioned(
-                    top: labelHeight + tick * plotHeight / divisions,
+                    top: labelHeight + tick * plotHeight / (tickCount - 1),
                     left: 0,
                     right: 0,
                     child: const ColoredBox(
@@ -808,25 +1008,42 @@ class _RangeChart extends StatelessWidget {
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: labelHeight,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (showAmount)
-                        Text(amount, style: PosStyle.chartMoney, maxLines: 1),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: BorderRadius.circular(PosStyle.ring),
-                        ),
-                        child: SizedBox(
-                          width: bucket.total == 0 ? PosStyle.small : 18,
-                          height: height,
-                        ),
+                  top: labelHeight + barTop,
+                  child: Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: color,
+                        border: active
+                            ? Border.all(color: PosStyle.navy, width: 2)
+                            : null,
+                        borderRadius: BorderRadius.circular(PosStyle.ring),
                       ),
-                    ],
+                      child: SizedBox(width: 18, height: height),
+                    ),
                   ),
                 ),
+                if (showAmount)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: value >= 0
+                        ? math.max(0, labelHeight + barTop - labelHeight)
+                        : math.min(
+                            labelHeight + plotHeight,
+                            labelHeight + zeroY + height,
+                          ),
+                    child: Center(
+                      child: Text(
+                        amount,
+                        style: PosStyle.chartMoney.copyWith(
+                          color: value < 0
+                              ? PosStyle.error
+                              : PosStyle.secondary,
+                        ),
+                        maxLines: 1,
+                      ),
+                    ),
+                  ),
                 if (showLabel)
                   Positioned(
                     left: 0,
@@ -851,8 +1068,9 @@ class _RangeChart extends StatelessWidget {
 }
 
 class SaleCard extends StatelessWidget {
-  const SaleCard({super.key, required this.sale});
+  const SaleCard({super.key, required this.sale, this.adminProfit});
   final SaleTransaction sale;
+  final AdminSaleProfit? adminProfit;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -870,6 +1088,15 @@ class SaleCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('${saleDateTime(context, sale.createdAt)} • ${sale.cashier}'),
+          if (adminProfit != null)
+            Text(
+              'Est. profit ${pesos(adminProfit!.profit)}',
+              style: PosStyle.subtitle.copyWith(
+                color: adminProfit!.profit < 0
+                    ? PosStyle.error
+                    : PosStyle.success,
+              ),
+            ),
           const SizedBox(height: PosStyle.small),
           Wrap(
             spacing: PosStyle.small,

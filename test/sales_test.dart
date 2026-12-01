@@ -69,6 +69,9 @@ void main() {
           [earlier],
         );
         for (final statement in [
+          'DROP INDEX sale_items_by_product_sale',
+          'ALTER TABLE sale_items DROP COLUMN is_cost_estimated',
+          'ALTER TABLE sale_items DROP COLUMN unit_cost',
           'DROP INDEX stock_logs_reversal',
           'ALTER TABLE stock_logs DROP COLUMN note',
           'ALTER TABLE stock_logs DROP COLUMN reversed_log_id',
@@ -120,6 +123,13 @@ void main() {
       expect((await sales.report(SalesPeriod.total, now: day)).count, 2);
       expect((await sales.detail(1)).receipt.items.single.name, 'Filter');
       expect((await sales.detail(1)).receipt.change, 1000);
+      final migratedCost = await db
+          .customSelect(
+            'SELECT unit_cost, is_cost_estimated FROM sale_items WHERE sale_id = 1',
+          )
+          .getSingle();
+      expect(migratedCost.read<int>('unit_cost'), 800);
+      expect(migratedCost.read<int>('is_cost_estimated'), 1);
 
       await expectLater(
         sales.exportExcel(SalesPeriod.total),
@@ -134,6 +144,8 @@ void main() {
         throwsA(isA<SalesException>()),
       );
       session = admin;
+      expect((await sales.detail(1)).adminProfit?.cost, 1600);
+      expect((await sales.detail(1)).adminProfit?.profit, 2400);
       await expectLater(
         sales.reverse(1, SaleReversal.refunded, '8642'),
         throwsA(isA<SalesException>()),
@@ -198,7 +210,7 @@ void main() {
         isA<FormulaCellValue>(),
       );
       expect(
-        excel['Transactions'].rows[1].last?.value,
+        excel['Transactions'].rows[1][8]?.value,
         TextCellValue('Refunded'),
       );
     },

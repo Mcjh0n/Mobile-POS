@@ -63,7 +63,7 @@ void main() {
         [id, created.toUtc().toString().substring(0, 19)],
       );
       await db.customStatement(
-        "INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price) VALUES (?, 1, 'Tire', 2, 151), (?, 2, 'Pad', 1, 198)",
+        "INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price, unit_cost) VALUES (?, 1, 'Tire', 2, 151, 140), (?, 2, 'Pad', 1, 198, 100)",
         [id, id],
       );
       if (reversed) {
@@ -118,9 +118,9 @@ void main() {
       TextCellValue('${isoDay(start)} to ${isoDay(day)}'),
     );
     expect(excel['Items Sold'].rows[1][1]?.value, DoubleCellValue(9.98));
-    expect(excel['Items Sold'].rows[5][3]?.value, DoubleCellValue(6.02));
+    expect(excel['Items Sold'].rows[9][3]?.value, DoubleCellValue(6.02));
     expect(
-      excel['Items Sold'].rows[5][3]?.cellStyle?.numberFormat.formatCode,
+      excel['Items Sold'].rows[9][3]?.cellStyle?.numberFormat.formatCode,
       '#,##0.00',
     );
     expect(excel['Items Sold'].rows.last[3]?.value, isA<FormulaCellValue>());

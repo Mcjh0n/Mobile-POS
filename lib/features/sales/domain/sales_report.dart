@@ -44,6 +44,41 @@ typedef SaleTransaction = ({
 });
 
 typedef SalesBucket = ({DateTime start, int total, int count});
+typedef ProfitBucket = ({DateTime start, int cost, int profit});
+
+class AdminSaleProfit {
+  const AdminSaleProfit({
+    required this.cost,
+    required this.profit,
+    required this.noCostItems,
+  });
+
+  final int cost;
+  final int profit;
+  final int noCostItems;
+  double? marginPercent(int netSales) =>
+      netSales == 0 ? null : profit * 100 / netSales;
+}
+
+class AdminProfitSummary {
+  const AdminProfitSummary({
+    required this.cost,
+    required this.profit,
+    required this.noCostItems,
+    required this.estimatedItems,
+    required this.transactions,
+    required this.buckets,
+  });
+
+  final int cost;
+  final int profit;
+  final int noCostItems;
+  final int estimatedItems;
+  final Map<int, AdminSaleProfit> transactions;
+  final List<ProfitBucket> buckets;
+  double? marginPercent(int netSales) =>
+      netSales == 0 ? null : profit * 100 / netSales;
+}
 
 class SalesReport {
   const SalesReport({
@@ -52,6 +87,7 @@ class SalesReport {
     required this.buckets,
     required this.total,
     required this.count,
+    this.adminProfit,
   });
 
   final SalesPeriod period;
@@ -59,6 +95,11 @@ class SalesReport {
   final List<SalesBucket> buckets;
   final int total;
   final int count;
+  final AdminProfitSummary? adminProfit;
 }
 
-typedef SaleDetail = ({SaleTransaction sale, Receipt receipt});
+typedef SaleDetail = ({
+  SaleTransaction sale,
+  Receipt receipt,
+  AdminSaleProfit? adminProfit,
+});
