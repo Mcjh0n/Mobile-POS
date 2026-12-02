@@ -377,8 +377,8 @@ void main() {
           .data,
       'Today',
     );
-    expect(find.text('Today'), findsWidgets);
-    expect(find.text('Yesterday'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Yesterday'), findsNothing);
     await tester.tap(find.text('Items Sold'));
     await tester.pumpAndSettle();
     expect(
@@ -444,7 +444,7 @@ void main() {
     ]) {
       final finder = find.byKey(ValueKey(key));
       expect(finder, findsOneWidget);
-      expect(tester.getSize(finder), const Size(48, 48));
+      expect(tester.getSize(finder), const Size(56, 56));
       expect(find.byTooltip(label), findsOneWidget);
       expect(find.bySemanticsLabel(label), findsOneWidget);
     }
@@ -462,15 +462,50 @@ void main() {
     for (final (key, label) in [
       ('inventory-action-add', 'Add product'),
       ('inventory-action-receive', 'Receive stock'),
-      ('inventory-action-import', 'Import Excel'),
-      ('inventory-action-export', 'Export Excel'),
     ]) {
       final finder = find.byKey(ValueKey(key));
       expect(finder, findsOneWidget);
-      expect(tester.getSize(finder), const Size(48, 48));
+      expect(tester.getSize(finder), const Size(56, 56));
       expect(find.byTooltip(label), findsOneWidget);
       expect(find.bySemanticsLabel(label), findsOneWidget);
     }
+    expect(find.byKey(const ValueKey('inventory-action-more')), findsOneWidget);
+    expect(find.byKey(const ValueKey('inventory-action-import')), findsNothing);
+    expect(find.byKey(const ValueKey('inventory-action-export')), findsNothing);
+
+    expect(find.text('Oil Filter'), findsOneWidget);
+    expect(find.text('Engine · 001'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText(includePlaceholders: false).trim() ==
+                '2 in stock · LOW',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText(includePlaceholders: false) == 'Min 5',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('P200.00'), findsWidgets);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText(includePlaceholders: false) ==
+                'Cost P90.00',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Add stock'), findsOneWidget);
+    await tester.tap(find.byTooltip('More product actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete or archive'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await _open(
@@ -482,12 +517,20 @@ void main() {
     for (final key in [
       'inventory-action-add',
       'inventory-action-receive',
-      'inventory-action-import',
-      'inventory-action-export',
       'inventory-action-more',
     ]) {
       expect(find.byKey(ValueKey(key)), findsNothing);
     }
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText(includePlaceholders: false) ==
+                'Cost P90.00',
+      ),
+      findsNothing,
+    );
+    expect(find.text('Add stock'), findsNothing);
     expect(find.byTooltip('Export Excel'), findsNothing);
     expect(tester.takeException(), isNull);
     semantics.dispose();

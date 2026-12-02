@@ -372,6 +372,9 @@ void main() {
       find.byKey(const ValueKey('inventory-active-category')),
       findsOneWidget,
     );
+    expect(find.text('Category · 1'), findsOneWidget);
+    expect(find.text('1 product'), findsOneWidget);
+    expect(find.text('Clear all'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

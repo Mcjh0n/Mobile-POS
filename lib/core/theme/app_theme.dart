@@ -138,6 +138,7 @@ abstract final class PosStyle {
   static final heroTotal = grandTotal.copyWith(color: white);
   static final inlineMoney = money.copyWith(fontSize: 15, color: ink);
   static final chipMoney = money.copyWith(fontSize: 14);
+  static final productPrice = money.copyWith(fontSize: 20);
   static final hintText = body.copyWith(color: hint);
   static final fieldLabel = body.copyWith(color: secondary);
   static final errorText = body.copyWith(color: error);
@@ -490,6 +491,7 @@ class PosHeader extends StatelessWidget {
     this.user,
     this.onAlerts,
     this.action,
+    this.bottom,
     this.full = true,
   });
 
@@ -497,6 +499,7 @@ class PosHeader extends StatelessWidget {
   final String? user;
   final VoidCallback? onAlerts;
   final Widget? action;
+  final Widget? bottom;
   final bool full;
 
   @override
@@ -511,69 +514,81 @@ class PosHeader extends StatelessWidget {
           child: Padding(
             padding: full
                 ? PosStyle.page
-                : const EdgeInsets.symmetric(
+                : EdgeInsets.symmetric(
                     horizontal: PosStyle.inset,
-                    vertical: PosStyle.ring,
+                    vertical: bottom == null ? PosStyle.ring : PosStyle.inset,
                   ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                if (full)
-                  Container(
-                    width: PosStyle.target,
-                    height: PosStyle.target,
-                    decoration: const BoxDecoration(
-                      color: PosStyle.glass,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      shop.trim().isEmpty
-                          ? 'P'
-                          : shop.trim().characters.first.toUpperCase(),
-                      maxLines: 1,
-                      style: PosStyle.cardTitle.copyWith(color: PosStyle.white),
-                    ),
-                  ),
-                if (full) const SizedBox(width: PosStyle.gap),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        user == null
-                            ? shop
-                            : full
-                            ? 'Hi, $user!'
-                            : 'Hi, $user! · $shop',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: (full ? PosStyle.greeting : PosStyle.rowTitle)
-                            .copyWith(color: PosStyle.white),
-                      ),
-                      if (user != null && full)
-                        Text(
-                          shop,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: PosStyle.body.copyWith(
-                            color: PosStyle.headerText,
+                Row(
+                  children: [
+                    if (full)
+                      Container(
+                        width: PosStyle.target,
+                        height: PosStyle.target,
+                        decoration: const BoxDecoration(
+                          color: PosStyle.glass,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          shop.trim().isEmpty
+                              ? 'P'
+                              : shop.trim().characters.first.toUpperCase(),
+                          maxLines: 1,
+                          style: PosStyle.cardTitle.copyWith(
+                            color: PosStyle.white,
                           ),
                         ),
-                    ],
-                  ),
-                ),
-                if (onAlerts != null)
-                  IconButton(
-                    tooltip: 'Low stock alerts',
-                    onPressed: onAlerts,
-                    style: IconButton.styleFrom(
-                      backgroundColor: PosStyle.glass,
-                      foregroundColor: PosStyle.white,
-                      minimumSize: const Size.square(PosStyle.target),
+                      ),
+                    if (full) const SizedBox(width: PosStyle.gap),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user == null
+                                ? shop
+                                : full
+                                ? 'Hi, $user!'
+                                : 'Hi, $user! · $shop',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                (full ? PosStyle.greeting : PosStyle.rowTitle)
+                                    .copyWith(color: PosStyle.white),
+                          ),
+                          if (user != null && full)
+                            Text(
+                              shop,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: PosStyle.body.copyWith(
+                                color: PosStyle.headerText,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                    icon: const Icon(Icons.notifications_none_outlined),
-                  ),
-                ?action,
+                    if (onAlerts != null)
+                      IconButton(
+                        tooltip: 'Low stock alerts',
+                        onPressed: onAlerts,
+                        style: IconButton.styleFrom(
+                          backgroundColor: PosStyle.glass,
+                          foregroundColor: PosStyle.white,
+                          minimumSize: const Size.square(PosStyle.target),
+                        ),
+                        icon: const Icon(Icons.notifications_none_outlined),
+                      ),
+                    ?action,
+                  ],
+                ),
+                if (bottom != null) ...[
+                  const SizedBox(height: PosStyle.gap),
+                  bottom!,
+                ],
               ],
             ),
           ),
@@ -662,12 +677,18 @@ class PosIconAction extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.filled = false,
+    this.size = PosStyle.target,
+    this.shape = const CircleBorder(),
+    this.outlineColor,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
   final bool filled;
+  final double size;
+  final OutlinedBorder shape;
+  final Color? outlineColor;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -677,18 +698,18 @@ class PosIconAction extends StatelessWidget {
     enabled: onPressed != null,
     child: ExcludeSemantics(
       child: SizedBox.square(
-        dimension: PosStyle.target,
+        dimension: size,
         child: IconButton(
           tooltip: label,
           onPressed: onPressed,
           style: IconButton.styleFrom(
-            minimumSize: const Size(PosStyle.target, PosStyle.target),
-            fixedSize: const Size(PosStyle.target, PosStyle.target),
+            minimumSize: Size.square(size),
+            fixedSize: Size.square(size),
             padding: EdgeInsets.zero,
-            shape: const CircleBorder(),
+            shape: shape,
             foregroundColor: filled ? PosStyle.white : PosStyle.blue,
             backgroundColor: filled ? PosStyle.blue : PosStyle.white,
-            side: BorderSide(color: PosStyle.blue, width: 1),
+            side: BorderSide(color: outlineColor ?? PosStyle.blue, width: 1),
           ),
           icon: Icon(icon, size: 24),
         ),

@@ -59,6 +59,77 @@ enum _Sort {
   final String label;
 }
 
+final salesItemsViewProvider = NotifierProvider<SalesItemsViewController, bool>(
+  SalesItemsViewController.new,
+);
+
+class SalesItemsViewController extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void selectItems(bool items) => state = items;
+}
+
+class SalesViewSegmentedControl extends ConsumerWidget {
+  const SalesViewSegmentedControl({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(salesItemsViewProvider);
+    return Container(
+      key: const ValueKey('sales-view-segmented-control'),
+      height: PosStyle.target,
+      padding: const EdgeInsets.all(PosStyle.ring),
+      decoration: const BoxDecoration(
+        color: PosStyle.glass,
+        borderRadius: PosStyle.pill,
+      ),
+      child: Row(
+        children: [
+          _segment(ref, 'Transactions', selected: !items, value: false),
+          _segment(ref, 'Items Sold', selected: items, value: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _segment(
+    WidgetRef ref,
+    String label, {
+    required bool selected,
+    required bool value,
+  }) => Expanded(
+    child: Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: PosStyle.pill,
+          onTap: () =>
+              ref.read(salesItemsViewProvider.notifier).selectItems(value),
+          child: Container(
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? PosStyle.white : Colors.transparent,
+              borderRadius: PosStyle.pill,
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PosStyle.button.copyWith(
+                color: selected ? PosStyle.blue : PosStyle.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class SalesScreen extends ConsumerStatefulWidget {
   const SalesScreen({super.key});
   @override
@@ -69,7 +140,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   late SalesRange _range;
   _Quick _quick = _Quick.today;
   _Sort _sort = _Sort.quantity;
-  bool _items = false;
   bool _showProfit = false;
   bool _exporting = false;
   String _search = '';
@@ -208,7 +278,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   Future<void> _export(RangeSalesReport report) async {
     setState(() => _exporting = true);
-    final items = _items;
+    final items = ref.read(salesItemsViewProvider);
     try {
       final bytes = await ref
           .read(salesRepositoryProvider)
@@ -285,6 +355,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final provider = rangeSalesProvider(_range);
     final report = ref.watch(provider);
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
+    final itemsView = ref.watch(salesItemsViewProvider);
     final start = _range.start ?? report.asData?.value.start;
     final end = _range.end;
     final period = start == null
@@ -331,7 +402,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                           const Text('Net sales'),
                           Text(pesos(data.total), style: PosStyle.heroTotal),
                           Text(posCount(data.count, 'transaction')),
-                          if (_items)
+                          if (itemsView)
                             Text(
                               '${posCount(data.quantity, 'unit')} · ${posCount(data.items.length, 'different product')}',
                             ),
@@ -387,7 +458,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                     if (admin)
                       if (data.adminProfit case final profit?)
                         ..._noCostNotice(context, profit.noCostItems),
-                    ...(_items
+                    ...(itemsView
                         ? _itemsView(data, admin && data.adminProfit != null)
                         : _transactions(data, admin)),
                   ],
@@ -406,7 +477,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     RangeSalesReport? data,
   ) => SizedBox(
     key: const ValueKey('sales-filter-header'),
-    height: 168,
+    height: 126,
     child: ColoredBox(
       color: PosStyle.background,
       child: Padding(
@@ -417,26 +488,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         child: Column(
           children: [
             SizedBox(
-              key: const ValueKey('sales-view-segmented-control'),
-              height: PosStyle.target,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: PosStyle.white,
-                  border: Border.all(color: PosStyle.blue),
-                  borderRadius: PosStyle.pill,
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Row(
-                  children: [
-                    _viewSegment('Transactions', selected: !_items),
-                    _viewSegment('Items Sold', selected: _items),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: PosStyle.ring),
-            SizedBox(
-              height: PosStyle.target,
+              height: 56,
               child: Row(
                 children: [
                   Expanded(
@@ -481,20 +533,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: PosStyle.small),
-                  PosFilter(
-                    'Today',
-                    compact: true,
-                    selected: _quick == _Quick.today,
-                    onTap: () => _select(_Quick.today),
-                  ),
-                  const SizedBox(width: PosStyle.small),
-                  PosFilter(
-                    'Yesterday',
-                    compact: true,
-                    selected: _quick == _Quick.yesterday,
-                    onTap: () => _select(_Quick.yesterday),
-                  ),
                   if (admin) ...[
                     const SizedBox(width: PosStyle.small),
                     PosIconAction(
@@ -504,6 +542,11 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                       onPressed: data == null || _exporting
                           ? null
                           : () => _export(data),
+                      size: 56,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      outlineColor: PosStyle.border,
                     ),
                   ],
                 ],
@@ -531,33 +574,6 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   bool get _periodHighlighted =>
       _quick != _Quick.today && _quick != _Quick.yesterday;
-
-  Widget _viewSegment(String label, {required bool selected}) => Expanded(
-    child: Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: selected ? PosStyle.blue : PosStyle.white,
-        child: InkWell(
-          onTap: () => setState(() => _items = label == 'Items Sold'),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: PosStyle.ring),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: PosStyle.button.copyWith(
-                  color: selected ? PosStyle.white : PosStyle.filterInk,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 
   String _periodButtonLabel(String period) => switch (_quick) {
     _Quick.today => _Quick.today.label,
@@ -778,10 +794,10 @@ class _SalesFilterHeader extends SliverPersistentHeaderDelegate {
   final Widget child;
 
   @override
-  double get minExtent => 168;
+  double get minExtent => 126;
 
   @override
-  double get maxExtent => 168;
+  double get maxExtent => 126;
 
   @override
   Widget build(

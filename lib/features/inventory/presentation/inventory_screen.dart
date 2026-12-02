@@ -159,16 +159,57 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           ),
           sliver: SliverList.list(
             children: [
-              const Text('Inventory', style: PosStyle.greeting),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text('Inventory', style: PosStyle.greeting),
+                  ),
+                  if (admin) ...[
+                    _inventoryMoreMenu(context),
+                    const SizedBox(width: PosStyle.small),
+                    PosIconAction(
+                      key: const ValueKey('inventory-action-add'),
+                      label: 'Add product',
+                      icon: Icons.add,
+                      filled: true,
+                      size: 56,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      onPressed: () => context.push('/inventory/add'),
+                    ),
+                  ],
+                ],
+              ),
               const SizedBox(height: PosStyle.gap),
-              TextField(
-                controller: _searchController,
-                decoration: const InputDecoration(
-                  labelText: 'Search name or barcode',
-                  prefixIcon: Icon(Icons.search_outlined),
-                ),
-                onChanged: (value) =>
-                    setState(() => _search = value.trim().toLowerCase()),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      decoration: const InputDecoration(
+                        hintText: 'Search name or barcode',
+                        prefixIcon: Icon(Icons.search_outlined),
+                      ),
+                      onChanged: (value) =>
+                          setState(() => _search = value.trim().toLowerCase()),
+                    ),
+                  ),
+                  if (admin) ...[
+                    const SizedBox(width: PosStyle.small),
+                    PosIconAction(
+                      key: const ValueKey('inventory-action-receive'),
+                      label: 'Receive stock',
+                      icon: Icons.qr_code_scanner_outlined,
+                      size: 56,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      outlineColor: PosStyle.border,
+                      onPressed: () => context.push('/inventory/receive'),
+                    ),
+                  ],
+                ],
               ),
               const SizedBox(height: PosStyle.gap),
               Wrap(
@@ -176,104 +217,77 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 runSpacing: PosStyle.small,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  OutlinedButton.icon(
+                  PosFilter(
+                    'All',
+                    compact: true,
+                    selected: !_lowOnly,
+                    onTap: () => setState(() => _lowOnly = false),
+                  ),
+                  PosFilter(
+                    'Low stock',
+                    compact: true,
+                    selected: _lowOnly,
+                    onTap: () => setState(() => _lowOnly = true),
+                  ),
+                  OutlinedButton(
                     key: const ValueKey('inventory-category-filter'),
                     onPressed: categoriesState.isLoading
                         ? null
                         : () => _chooseCategory(categories, admin: admin),
-                    icon: const Icon(Icons.filter_list_outlined),
-                    label: const Text('Category'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, PosStyle.target),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: PosStyle.inset,
+                      ),
+                      backgroundColor: selectedCategory == null
+                          ? PosStyle.white
+                          : PosStyle.blueTint,
+                      foregroundColor: selectedCategory == null
+                          ? PosStyle.ink
+                          : PosStyle.blue,
+                      side: BorderSide(
+                        color: selectedCategory == null
+                            ? PosStyle.border
+                            : PosStyle.blue,
+                      ),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          selectedCategory == null
+                              ? 'Category'
+                              : 'Category · 1',
+                        ),
+                        const SizedBox(width: PosStyle.small),
+                        const Icon(Icons.keyboard_arrow_down, size: 20),
+                      ],
+                    ),
                   ),
-                  if (selectedCategory != null)
-                    InputChip(
-                      key: const ValueKey('inventory-active-category'),
-                      label: Text(selectedCategory.name),
-                      onDeleted: () => setState(() => _categoryFilterId = null),
-                    ),
-                  if (_categoryFilterId != null ||
-                      _lowOnly ||
-                      _search.isNotEmpty)
-                    TextButton.icon(
-                      key: const ValueKey('inventory-clear-filters'),
-                      onPressed: () => setState(() {
-                        _categoryFilterId = null;
-                        _lowOnly = false;
-                        _search = '';
-                        _searchController.clear();
-                      }),
-                      icon: const Icon(Icons.clear_all),
-                      label: const Text('Clear all'),
-                    ),
                 ],
               ),
-              const SizedBox(height: PosStyle.gap),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final compact =
-                      constraints.maxWidth < 440 ||
-                      MediaQuery.textScalerOf(context).scale(16) > 16;
-                  return Row(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            PosFilter(
-                              'All',
-                              compact: true,
-                              selected: !_lowOnly,
-                              onTap: () => setState(() => _lowOnly = false),
-                            ),
-                            const SizedBox(width: PosStyle.ring),
-                            PosFilter(
-                              'Low stock',
-                              compact: true,
-                              selected: _lowOnly,
-                              onTap: () => setState(() => _lowOnly = true),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (admin) ...[
-                        const SizedBox(width: PosStyle.small),
-                        PosIconAction(
-                          key: const ValueKey('inventory-action-add'),
-                          label: 'Add product',
-                          icon: Icons.add,
-                          filled: true,
-                          onPressed: () => context.push('/inventory/add'),
-                        ),
-                        const SizedBox(width: PosStyle.small),
-                        PosIconAction(
-                          key: const ValueKey('inventory-action-receive'),
-                          label: 'Receive stock',
-                          icon: Icons.qr_code_scanner_outlined,
-                          onPressed: () => context.push('/inventory/receive'),
-                        ),
-                        if (compact) ...[
-                          const SizedBox(width: PosStyle.small),
-                          _inventoryMoreMenu(context),
-                        ] else ...[
-                          const SizedBox(width: PosStyle.small),
-                          PosIconAction(
-                            key: const ValueKey('inventory-action-import'),
-                            label: 'Import Excel',
-                            icon: Icons.upload_file_outlined,
-                            onPressed: () => context.push('/inventory/import'),
-                          ),
-                          const SizedBox(width: PosStyle.small),
-                          PosIconAction(
-                            key: const ValueKey('inventory-action-export'),
-                            label: 'Export Excel',
-                            icon: Icons.file_download_outlined,
-                            onPressed: _exporting ? null : _export,
-                          ),
-                        ],
-                      ],
-                    ],
-                  );
-                },
-              ),
+              if (selectedCategory != null) ...[
+                const SizedBox(height: PosStyle.small),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    key: const ValueKey('inventory-active-category'),
+                    label: Text(selectedCategory.name),
+                    labelStyle: PosStyle.subtitle.copyWith(
+                      color: PosStyle.blue,
+                    ),
+                    deleteIcon: const Icon(
+                      Icons.close,
+                      size: 20,
+                      color: PosStyle.blue,
+                    ),
+                    backgroundColor: PosStyle.blueTint,
+                    side: BorderSide.none,
+                    onDeleted: () => setState(() => _categoryFilterId = null),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -319,25 +333,55 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 itemCount: filtered.isEmpty ? 2 : filtered.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
-                    return Row(
-                      children: [
-                        Expanded(child: Text('${filtered.length} products')),
-                        PopupMenuButton<_InventorySort>(
-                          tooltip: 'Sort products',
-                          onSelected: (sort) => setState(() => _sort = sort),
-                          itemBuilder: (_) => [
-                            for (final sort in _InventorySort.values)
-                              PopupMenuItem(
-                                value: sort,
-                                child: Text(sort.label),
-                              ),
-                          ],
-                          child: Padding(
-                            padding: PosStyle.page,
-                            child: Text(_sort.label),
+                    final hasFilters =
+                        _categoryFilterId != null ||
+                        _lowOnly ||
+                        _search.isNotEmpty;
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: PosStyle.rowHeight,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(posCount(filtered.length, 'product')),
                           ),
-                        ),
-                      ],
+                          if (hasFilters)
+                            TextButton(
+                              key: const ValueKey('inventory-clear-filters'),
+                              onPressed: () => setState(() {
+                                _categoryFilterId = null;
+                                _lowOnly = false;
+                                _search = '';
+                                _searchController.clear();
+                              }),
+                              child: const Text('Clear all'),
+                            ),
+                          PopupMenuButton<_InventorySort>(
+                            tooltip: 'Sort products',
+                            onSelected: (sort) => setState(() => _sort = sort),
+                            itemBuilder: (_) => [
+                              for (final sort in _InventorySort.values)
+                                PopupMenuItem(
+                                  value: sort,
+                                  child: Text(sort.label),
+                                ),
+                            ],
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                left: PosStyle.small,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text('Sort: ${_sort.label}'),
+                                  const Icon(Icons.arrow_drop_down),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     );
                   }
                   if (filtered.isEmpty) {
@@ -478,14 +522,19 @@ class ProductSummary extends StatelessWidget {
                   icon: const Icon(Icons.edit_outlined),
                 ),
               if (onEdit != null)
-                IconButton(
-                  tooltip: 'Delete or archive product',
-                  onPressed: onRemove,
+                PopupMenuButton<int>(
+                  key: ValueKey('inventory-product-more-${product.id}'),
+                  tooltip: 'More product actions',
+                  enabled: onRemove != null,
+                  onSelected: (_) => onRemove?.call(),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 0, child: Text('Delete or archive')),
+                  ],
+                  icon: const Icon(Icons.more_horiz),
                   constraints: const BoxConstraints.tightFor(
                     width: PosStyle.target,
                     height: PosStyle.target,
                   ),
-                  icon: const Icon(Icons.delete_outline, color: PosStyle.error),
                 ),
             ],
           ),
@@ -493,61 +542,86 @@ class ProductSummary extends StatelessWidget {
             '${product.category} · ${product.barcode.isEmpty ? 'No barcode' : product.barcode}',
             style: PosStyle.subtitle,
           ),
-          const SizedBox(height: PosStyle.small),
-          Wrap(
-            spacing: PosStyle.small,
-            runSpacing: PosStyle.small,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          const SizedBox(height: PosStyle.gap),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (product.stock == 0)
-                const PosChip(
-                  'Out of stock',
-                  tone: PosTone.error,
-                  uppercase: false,
-                )
-              else if (product.isLow)
-                PosChip(
-                  '${product.stock} in stock · LOW',
-                  icon: Icons.warning_amber_outlined,
-                  tone: PosTone.low,
-                  uppercase: false,
-                )
-              else
-                PosChip(
-                  '${product.stock} in stock',
-                  icon: Icons.check_circle_outline,
-                  tone: PosTone.success,
-                  uppercase: false,
+              Expanded(
+                child: Wrap(
+                  spacing: PosStyle.small,
+                  runSpacing: PosStyle.small,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (product.stock == 0)
+                      const PosChip(
+                        'Out of stock',
+                        tone: PosTone.error,
+                        uppercase: false,
+                      )
+                    else if (product.isLow)
+                      PosChip(
+                        '${product.stock} in stock · LOW',
+                        icon: Icons.warning_amber_outlined,
+                        tone: PosTone.low,
+                        uppercase: false,
+                      )
+                    else
+                      PosChip(
+                        '${product.stock} in stock',
+                        icon: Icons.check_circle_outline,
+                        tone: PosTone.success,
+                        uppercase: false,
+                      ),
+                    PosChip('Min ${product.lowStockLevel}', uppercase: false),
+                  ],
                 ),
-              PosChip('Min ${product.lowStockLevel}', uppercase: false),
-              Text(pesos(product.price), style: PosStyle.money),
+              ),
+              const SizedBox(width: PosStyle.small),
+              Text(
+                pesos(product.price),
+                style: PosStyle.productPrice,
+                textAlign: TextAlign.end,
+              ),
             ],
           ),
-          if (onAddStock != null)
-            Padding(
-              padding: const EdgeInsets.only(top: PosStyle.gap),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: onAddStock,
-                  icon: const Icon(Icons.add_box_outlined),
-                  label: const Text('Add stock'),
-                ),
-              ),
+          if (admin) ...[
+            const Padding(
+              padding: EdgeInsets.only(top: PosStyle.gap),
+              child: Divider(height: 1, color: PosStyle.border),
             ),
-          if (admin && product.cost != null) ...[
-            const SizedBox(height: PosStyle.small),
-            Text.rich(
-              TextSpan(
-                children: [
-                  const TextSpan(text: 'Cost '),
-                  TextSpan(
-                    text: pesos(product.cost!),
-                    style: PosStyle.inlineMoney,
+            const SizedBox(height: PosStyle.gap),
+            Row(
+              children: [
+                Expanded(
+                  child: product.cost == null
+                      ? const SizedBox.shrink()
+                      : Text.rich(
+                          TextSpan(
+                            children: [
+                              const TextSpan(text: 'Cost '),
+                              TextSpan(
+                                text: pesos(product.cost!),
+                                style: PosStyle.inlineMoney,
+                              ),
+                            ],
+                          ),
+                          style: PosStyle.subtitle,
+                        ),
+                ),
+                if (onAddStock != null)
+                  OutlinedButton.icon(
+                    key: ValueKey('inventory-add-stock-${product.id}'),
+                    onPressed: onAddStock,
+                    icon: const Icon(Icons.add_box_outlined),
+                    label: const Text('Add stock'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, PosStyle.target),
+                      foregroundColor: PosStyle.blue,
+                      side: const BorderSide(color: PosStyle.blue),
+                      shape: const StadiumBorder(),
+                    ),
                   ),
-                ],
-              ),
-              style: PosStyle.subtitle,
+              ],
             ),
           ],
         ],

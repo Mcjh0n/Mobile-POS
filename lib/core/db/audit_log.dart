@@ -82,44 +82,26 @@ class AuditLogRepository {
     int? userId,
     String? action,
     String? search,
+    int limit = 50,
+    int offset = 0,
   }) async {
-    final session = _session();
-    if (session == null || !session.isAdmin) {
-      throw const AuditLogException(
-        'Only an administrator can view the audit log.',
-      );
+    if (limit < 1 || limit > 100 || offset < 0) {
+      throw ArgumentError('Audit log page size or offset is invalid.');
     }
-    final clauses = <String>[];
-    final variables = <Variable<Object>>[];
-    if (start != null) {
-      clauses.add('datetime(created_at) >= datetime(?)');
-      variables.add(Variable(start.toUtc().toIso8601String()));
-    }
-    if (endExclusive != null) {
-      clauses.add('datetime(created_at) < datetime(?)');
-      variables.add(Variable(endExclusive.toUtc().toIso8601String()));
-    }
-    if (userId != null) {
-      clauses.add('actor_user_id = ?');
-      variables.add(Variable(userId));
-    }
-    if (action != null && action.isNotEmpty) {
-      clauses.add('action = ?');
-      variables.add(Variable(action));
-    }
-    final query = search?.trim().toLowerCase() ?? '';
-    if (query.isNotEmpty) {
-      clauses.add(
-        '(lower(actor_name) LIKE ? OR lower(target) LIKE ? OR lower(details) LIKE ?)',
-      );
-      final pattern = Variable('%$query%');
-      variables.addAll([pattern, pattern, pattern]);
-    }
+    final session = _requireAdmin();
+    final query = _auditQuery(
+      start: start,
+      endExclusive: endExclusive,
+      userId: userId,
+      action: action,
+      search: search,
+    );
+    final variables = [...query.variables, Variable(limit), Variable(offset)];
     final rows = await _db
         .customSelect(
           'SELECT id, created_at, actor_name, action, target, details '
-          'FROM audit_logs ${clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}'} '
-          'ORDER BY id DESC LIMIT 500',
+          'FROM audit_logs ${query.whereClause} '
+          'ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?',
           variables: variables,
         )
         .get();
@@ -138,6 +120,43 @@ class AuditLogRepository {
           details: row.read<String>('details'),
         ),
     ];
+  }
+
+  Future<int> count({
+    DateTime? start,
+    DateTime? endExclusive,
+    int? userId,
+    String? action,
+    String? search,
+  }) async {
+    final session = _requireAdmin();
+    final query = _auditQuery(
+      start: start,
+      endExclusive: endExclusive,
+      userId: userId,
+      action: action,
+      search: search,
+    );
+    final row = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS count FROM audit_logs ${query.whereClause}',
+          variables: query.variables,
+        )
+        .getSingle();
+    if (!identical(_session(), session)) {
+      throw const AuditLogException('Your session changed.');
+    }
+    return row.read<int>('count');
+  }
+
+  Session _requireAdmin() {
+    final session = _session();
+    if (session == null || !session.isAdmin) {
+      throw const AuditLogException(
+        'Only an administrator can view the audit log.',
+      );
+    }
+    return session;
   }
 
   Future<List<(int, String)>> users() async {
@@ -170,6 +189,59 @@ class AuditLogRepository {
         .get();
     return [for (final row in rows) row.read<String>('action')];
   }
+}
+
+class _AuditQuery {
+  const _AuditQuery(this.clauses, this.variables);
+
+  final List<String> clauses;
+  final List<Variable<Object>> variables;
+
+  String get whereClause =>
+      clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+}
+
+_AuditQuery _auditQuery({
+  DateTime? start,
+  DateTime? endExclusive,
+  int? userId,
+  String? action,
+  String? search,
+}) {
+  final clauses = <String>[];
+  final variables = <Variable<Object>>[];
+  if (start != null) {
+    clauses.add('created_at >= ?');
+    variables.add(Variable(_auditSqlDate(start)));
+  }
+  if (endExclusive != null) {
+    clauses.add('created_at < ?');
+    variables.add(Variable(_auditSqlDate(endExclusive)));
+  }
+  if (userId != null) {
+    clauses.add('actor_user_id = ?');
+    variables.add(Variable(userId));
+  }
+  if (action != null && action.isNotEmpty) {
+    clauses.add('action = ?');
+    variables.add(Variable(action));
+  }
+  final query = search?.trim().toLowerCase() ?? '';
+  if (query.isNotEmpty) {
+    clauses.add(
+      '(lower(actor_name) LIKE ? OR lower(action) LIKE ? OR lower(target) LIKE ? OR lower(details) LIKE ?)',
+    );
+    final pattern = Variable('%$query%');
+    variables.addAll([pattern, pattern, pattern, pattern]);
+  }
+  return _AuditQuery(clauses, variables);
+}
+
+String _auditSqlDate(DateTime date) {
+  final value = date.toUtc();
+  String twoDigits(int number) => number.toString().padLeft(2, '0');
+  return '${value.year}-${twoDigits(value.month)}-${twoDigits(value.day)} '
+      '${twoDigits(value.hour)}:${twoDigits(value.minute)}:${twoDigits(value.second)}';
 }
 
 class AuditLogException implements Exception {
