@@ -98,7 +98,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
             const Text('Auto-lock', style: PosStyle.section),
             const SizedBox(height: PosStyle.small),
             const Text(
-              'Lock the register after it is idle. The cart stays on this device and the same user must sign in again.',
+              'Lock after the selected time with no touches in the app. Switching apps for under two minutes keeps this screen and cart open.',
               style: PosStyle.body,
             ),
             const SizedBox(height: PosStyle.small),
@@ -114,9 +114,9 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
                 decoration: const InputDecoration(labelText: 'Lock after idle'),
                 items: const [
                   DropdownMenuItem(value: 0, child: Text('Off')),
-                  DropdownMenuItem(value: 1, child: Text('1 minute')),
                   DropdownMenuItem(value: 5, child: Text('5 minutes')),
                   DropdownMenuItem(value: 15, child: Text('15 minutes')),
+                  DropdownMenuItem(value: 30, child: Text('30 minutes')),
                 ],
                 onChanged: _busy
                     ? null

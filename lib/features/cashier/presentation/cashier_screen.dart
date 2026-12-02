@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
+import '../../../core/auth/auto_lock_activity.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
@@ -266,26 +267,28 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
         ref.read(shopNameProvider).asData?.value ?? defaultShopName;
     Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute(
-        builder: (_) => _CashierScanner(
-          shopName: shopName,
-          onBarcode: (barcode) async {
-            final product = await ref
-                .read(inventoryRepositoryProvider)
-                .findCashierBarcode(barcode);
-            if (!mounted) {
-              return (message: 'Scanner closed.', added: false);
-            }
-            if (product != null) return _add(product);
-            final isAdmin = ref.read(sessionProvider)?.isAdmin == true;
-            return (
-              message: isAdmin
-                  ? 'Barcode $barcode not found'
-                  : 'Barcode $barcode not found',
-              added: false,
-            );
-          },
-          isAdmin: ref.read(sessionProvider)?.isAdmin == true,
-          onAddProduct: () => context.push('/inventory/add'),
+        builder: (_) => AutoLockPause(
+          child: _CashierScanner(
+            shopName: shopName,
+            onBarcode: (barcode) async {
+              final product = await ref
+                  .read(inventoryRepositoryProvider)
+                  .findCashierBarcode(barcode);
+              if (!mounted) {
+                return (message: 'Scanner closed.', added: false);
+              }
+              if (product != null) return _add(product);
+              final isAdmin = ref.read(sessionProvider)?.isAdmin == true;
+              return (
+                message: isAdmin
+                    ? 'Barcode $barcode not found'
+                    : 'Barcode $barcode not found',
+                added: false,
+              );
+            },
+            isAdmin: ref.read(sessionProvider)?.isAdmin == true,
+            onAddProduct: () => context.push('/inventory/add'),
+          ),
         ),
       ),
     );
@@ -343,7 +346,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     showPosSheet<({int cash, String? customer, String? vehicle})?>(
       context: context,
-      builder: (context) => _PaySheet(total: total),
+      builder: (context) => AutoLockPause(child: _PaySheet(total: total)),
     ).then((payment) {
       if (payment != null && mounted) {
         _doCheckout(
@@ -366,6 +369,8 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _paying = true);
     _updateCartActivity();
+    final autoLockActivity = ref.read(autoLockActivityProvider);
+    final activityToken = autoLockActivity.begin();
     try {
       final session = ref.read(sessionProvider);
       final needsPin = discount > 0 && session?.isAdmin != true;
@@ -412,6 +417,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     } catch (_) {
       if (mounted) _showToast('Could not save the sale. Please try again.');
     } finally {
+      autoLockActivity.end(activityToken);
       if (mounted) {
         setState(() => _paying = false);
         _updateCartActivity();

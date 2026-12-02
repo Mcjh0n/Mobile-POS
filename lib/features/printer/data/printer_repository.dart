@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
+import '../../../core/auth/auto_lock_activity.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
@@ -16,9 +17,11 @@ import 'esc_pos_receipt.dart';
 const _platform = MethodChannel('pos_mobile/printer');
 
 final printerRepositoryProvider = Provider<PrinterRepository>((ref) {
+  final autoLockActivity = ref.read(autoLockActivityProvider);
   return PrinterRepository(
     ref.watch(databaseProvider),
     () => ref.read(sessionProvider),
+    autoLockActivity: autoLockActivity,
   );
 });
 
@@ -38,10 +41,11 @@ final printerAutoPrintProvider = FutureProvider.autoDispose<bool>((ref) {
 });
 
 class PrinterRepository {
-  PrinterRepository(this._db, this._session);
+  PrinterRepository(this._db, this._session, {this.autoLockActivity});
 
   final AppDatabase _db;
   final Session? Function() _session;
+  final AutoLockActivityController? autoLockActivity;
   bool _busy = false;
 
   bool get supported => !kIsWeb && Platform.isAndroid;
@@ -225,24 +229,29 @@ class PrinterRepository {
   Future<void> printRecoveryCode(String shopName, String code) =>
       _print(() => recoveryCodeBytes(shopName, code));
 
-  Future<void> _print(Future<List<int>> Function() buildBytes) {
-    final session = _authorize();
-    return _exclusive(() async {
-      await _requireBluetooth(requestPermission: false);
-      if (!await PrintBluetoothThermal.connectionStatus) {
-        throw const PrinterException('Connect a Bluetooth printer first.');
-      }
-      final bytes = await buildBytes();
-      if (!identical(session, _authorize())) {
-        throw const PrinterException('Your session changed.');
-      }
-      if (!await PrintBluetoothThermal.writeBytes(bytes)) {
-        await PrintBluetoothThermal.disconnect;
-        throw const PrinterException(
-          'Could not send the print job. Reconnect the printer and retry.',
-        );
-      }
-    });
+  Future<void> _print(Future<List<int>> Function() buildBytes) async {
+    final activityToken = autoLockActivity?.begin();
+    try {
+      final session = _authorize();
+      await _exclusive(() async {
+        await _requireBluetooth(requestPermission: false);
+        if (!await PrintBluetoothThermal.connectionStatus) {
+          throw const PrinterException('Connect a Bluetooth printer first.');
+        }
+        final bytes = await buildBytes();
+        if (!identical(session, _authorize())) {
+          throw const PrinterException('Your session changed.');
+        }
+        if (!await PrintBluetoothThermal.writeBytes(bytes)) {
+          await PrintBluetoothThermal.disconnect;
+          throw const PrinterException(
+            'Could not send the print job. Reconnect the printer and retry.',
+          );
+        }
+      });
+    } finally {
+      if (activityToken != null) autoLockActivity?.end(activityToken);
+    }
   }
 }
 

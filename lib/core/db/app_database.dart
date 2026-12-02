@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -57,11 +57,8 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 8) await _addSecuritySchema();
         if (from < 9) {
           await _addRecoveryReminderSchema();
-          await customStatement(
-            'UPDATE settings SET auto_lock_minutes = 15 '
-            'WHERE auto_lock_minutes = 5',
-          );
         }
+        if (from < 10) await _resetAutoLockSettings();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -180,8 +177,8 @@ class AppDatabase extends GeneratedDatabase {
       await customStatement('ALTER TABLE users ADD COLUMN $name $definition');
     }
     await customStatement(
-      'ALTER TABLE settings ADD COLUMN auto_lock_minutes INTEGER NOT NULL DEFAULT 15 '
-      'CHECK (auto_lock_minutes IN (0, 1, 5, 15))',
+      'ALTER TABLE settings ADD COLUMN auto_lock_minutes INTEGER NOT NULL DEFAULT 0 '
+      'CHECK (auto_lock_minutes IN (0, 5, 15, 30))',
     );
     await customStatement('''
       CREATE TABLE auth_lockouts (
@@ -219,6 +216,45 @@ class AppDatabase extends GeneratedDatabase {
     'ALTER TABLE users ADD COLUMN recovery_reminder_used INTEGER NOT NULL DEFAULT 0 '
     'CHECK (recovery_reminder_used IN (0, 1))',
   );
+
+  Future<void> _resetAutoLockSettings() async {
+    await customStatement('''
+      CREATE TABLE settings_new (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        shop_name TEXT NOT NULL,
+        address TEXT NOT NULL DEFAULT '',
+        receipt_footer TEXT NOT NULL DEFAULT '',
+        printer TEXT,
+        auto_print INTEGER NOT NULL DEFAULT 0 CHECK (auto_print IN (0, 1)),
+        auto_lock_minutes INTEGER NOT NULL DEFAULT 0
+          CHECK (auto_lock_minutes IN (0, 5, 15, 30)),
+        phone TEXT NOT NULL DEFAULT '',
+        tin TEXT NOT NULL DEFAULT '',
+        return_policy TEXT NOT NULL DEFAULT '',
+        paper_width INTEGER NOT NULL DEFAULT 58,
+        receipt_copies INTEGER NOT NULL DEFAULT 1,
+        show_cashier INTEGER NOT NULL DEFAULT 1,
+        show_customer INTEGER NOT NULL DEFAULT 1,
+        show_barcode INTEGER NOT NULL DEFAULT 1,
+        show_disclaimer INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await customStatement('''
+      INSERT INTO settings_new (
+        id, shop_name, address, receipt_footer, printer, auto_print,
+        auto_lock_minutes, phone, tin, return_policy, paper_width,
+        receipt_copies, show_cashier, show_customer, show_barcode,
+        show_disclaimer
+      )
+      SELECT
+        id, shop_name, address, receipt_footer, printer, auto_print,
+        0, phone, tin, return_policy, paper_width, receipt_copies,
+        show_cashier, show_customer, show_barcode, show_disclaimer
+      FROM settings
+    ''');
+    await customStatement('DROP TABLE settings');
+    await customStatement('ALTER TABLE settings_new RENAME TO settings');
+  }
 
   Future<void> _seedDefaultCategories() async {
     for (final (index, name) in defaultProductCategories.indexed) {

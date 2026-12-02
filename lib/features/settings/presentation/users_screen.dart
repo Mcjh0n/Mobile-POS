@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/admin_pin_dialog.dart';
-import '../../../core/auth/secure_screen.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
@@ -107,60 +106,58 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   Future<void> _showTemporaryPin(String name, String pin) async {
     await showPosDialog<void>(
       context: context,
-      builder: (dialogContext) => SecretScreen(
-        child: AlertDialog(
-          title: const Text('Temporary PIN'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '$name must change this PIN after signing in. It expires in 24 hours.',
-              ),
-              const SizedBox(height: PosStyle.gap),
-              SelectableText(
-                pin,
-                textAlign: TextAlign.center,
-                style: PosStyle.greeting.copyWith(fontSize: 28),
-              ),
-              const SizedBox(height: PosStyle.gap),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: PosStyle.small,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: pin));
-                      if (dialogContext.mounted) Navigator.pop(dialogContext);
-                    },
-                    icon: const Icon(Icons.copy_outlined),
-                    label: const Text('Copy'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      await SharePlus.instance.share(
-                        ShareParams(
-                          subject: 'Temporary PIN for $name',
-                          text:
-                              'Temporary POS PIN: $pin. Change it after signing in.',
-                        ),
-                      );
-                      if (dialogContext.mounted) Navigator.pop(dialogContext);
-                    },
-                    icon: const Icon(Icons.share_outlined),
-                    label: const Text('Share'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Done'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Temporary PIN'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '$name must change this PIN after signing in. It expires in 24 hours.',
+            ),
+            const SizedBox(height: PosStyle.gap),
+            SelectableText(
+              pin,
+              textAlign: TextAlign.center,
+              style: PosStyle.greeting.copyWith(fontSize: 28),
+            ),
+            const SizedBox(height: PosStyle.gap),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: PosStyle.small,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: pin));
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  },
+                  icon: const Icon(Icons.copy_outlined),
+                  label: const Text('Copy'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await SharePlus.instance.share(
+                      ShareParams(
+                        subject: 'Temporary PIN for $name',
+                        text:
+                            'Temporary POS PIN: $pin. Change it after signing in.',
+                      ),
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  },
+                  icon: const Icon(Icons.share_outlined),
+                  label: const Text('Share'),
+                ),
+              ],
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Done'),
+          ),
+        ],
       ),
     );
   }

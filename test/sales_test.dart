@@ -117,6 +117,13 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       addTearDown(db.close);
+      final settings = await db
+          .customSelect(
+            'SELECT shop_name, auto_lock_minutes FROM settings WHERE id = 1',
+          )
+          .getSingle();
+      expect(settings.read<String>('shop_name'), 'Motor Parts POS');
+      expect(settings.read<int>('auto_lock_minutes'), 0);
       var updates = 0;
       final sales = SalesRepository(db, () => session, () => updates++);
       final daily = await sales.report(SalesPeriod.daily, now: day);

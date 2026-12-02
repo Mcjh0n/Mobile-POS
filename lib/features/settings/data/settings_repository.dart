@@ -163,8 +163,8 @@ class SettingsRepository {
   }
 
   Future<void> saveAutoLockMinutes(int minutes) => _write(() async {
-    if (![0, 1, 5, 15].contains(minutes)) {
-      throw const SettingsException('Choose Off, 1, 5, or 15 minutes.');
+    if (![0, 5, 15, 30].contains(minutes)) {
+      throw const SettingsException('Choose Off, 5, 15, or 30 minutes.');
     }
     await _db.customStatement(
       'UPDATE settings SET auto_lock_minutes = ? WHERE id = 1',

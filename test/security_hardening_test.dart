@@ -338,7 +338,7 @@ void main() {
     );
   });
 
-  testWidgets('secret screens do not enable screenshot blocking in debug', (
+  testWidgets('recovery code alone enables screenshot blocking', (
     tester,
   ) async {
     const channel = MethodChannel('pos_mobile/security');
@@ -353,12 +353,40 @@ void main() {
           .setMockMethodCallHandler(channel, null),
     );
     await tester.pumpWidget(
-      const MaterialApp(home: SecretScreen(child: Text('Temporary PIN'))),
+      const MaterialApp(home: SecretScreen(child: Text('Recovery code'))),
     );
-    expect(calls, isEmpty);
+    await tester.pump();
+    expect(calls.map((call) => call.arguments), [true]);
     await tester.pumpWidget(const SizedBox.shrink());
-    expect(calls, isEmpty);
+    await tester.pump();
+    expect(calls.map((call) => call.arguments), [true, false]);
+    await tester.pumpWidget(const MaterialApp(home: Text('Cashier')));
+    await tester.pump();
+    expect(calls.map((call) => call.arguments), [true, false]);
   });
+
+  test(
+    'auto-lock defaults off and accepts only Off, 5, 15, and 30 minutes',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      const admin = Session(
+        user: LoginUser(1, 'Admin'),
+        role: UserRole.admin,
+        mustChangePin: false,
+      );
+      final settings = SettingsRepository(db, () => admin, () {});
+      expect(await settings.autoLockMinutes(), 0);
+      await expectLater(
+        settings.saveAutoLockMinutes(1),
+        throwsA(isA<SettingsException>()),
+      );
+      for (final minutes in [5, 15, 30, 0]) {
+        await settings.saveAutoLockMinutes(minutes);
+        expect(await settings.autoLockMinutes(), minutes);
+      }
+    },
+  );
 
   test('recovery code saves atomically, survives session restart, and recovers once', () async {
     final db = AppDatabase(NativeDatabase.memory());

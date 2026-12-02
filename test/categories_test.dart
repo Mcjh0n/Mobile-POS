@@ -45,15 +45,43 @@ void main() {
       'CREATE TABLE products (id INTEGER PRIMARY KEY, category TEXT NOT NULL)',
     );
     // Keep the legacy fixture structurally complete through schema v6 so
-    // later version-8 security migration steps have the old account/settings
-    // tables to extend.
+    // later settings/security migrations can preserve shop and receipt values.
     legacy.execute('CREATE TABLE users (id INTEGER PRIMARY KEY)');
-    legacy.execute('CREATE TABLE settings (id INTEGER PRIMARY KEY)');
+    legacy.execute('''
+      CREATE TABLE settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        shop_name TEXT NOT NULL,
+        address TEXT NOT NULL DEFAULT '',
+        receipt_footer TEXT NOT NULL DEFAULT '',
+        printer TEXT,
+        auto_print INTEGER NOT NULL DEFAULT 0 CHECK (auto_print IN (0, 1)),
+        phone TEXT NOT NULL DEFAULT '',
+        tin TEXT NOT NULL DEFAULT '',
+        return_policy TEXT NOT NULL DEFAULT '',
+        paper_width INTEGER NOT NULL DEFAULT 58,
+        receipt_copies INTEGER NOT NULL DEFAULT 1,
+        show_cashier INTEGER NOT NULL DEFAULT 1,
+        show_customer INTEGER NOT NULL DEFAULT 1,
+        show_barcode INTEGER NOT NULL DEFAULT 1,
+        show_disclaimer INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    legacy.execute(
+      "INSERT INTO settings (id, shop_name) VALUES (1, 'Legacy shop')",
+    );
     legacy.execute("INSERT INTO products VALUES (1, ' tire ')");
     legacy.execute("INSERT INTO products VALUES (2, 'Tires')");
     legacy.execute("INSERT INTO products VALUES (3, 'Clutch Linings')");
     final db = AppDatabase(NativeDatabase.opened(legacy));
     addTearDown(db.close);
+
+    final settings = await db
+        .customSelect(
+          'SELECT shop_name, auto_lock_minutes FROM settings WHERE id = 1',
+        )
+        .getSingle();
+    expect(settings.read<String>('shop_name'), 'Legacy shop');
+    expect(settings.read<int>('auto_lock_minutes'), 0);
 
     final products = await db
         .customSelect(
