@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +41,8 @@ const _tables = [
   'sale_items',
   'stock_logs',
   'sale_reversals',
+  'expense_categories',
+  'expenses',
 ];
 const _backupMagic = [0x4A, 0x52, 0x54, 0x42, 0x4B, 0x50]; // JRTBKP
 const _backupFormatVersion = 1;
@@ -162,28 +163,48 @@ class BackupRepository {
     try {
       await _db.transaction(() async {
         _checkSession(session);
-        for (final table in _tables) {
-          final definitions = await _db
-              .customSelect(
-                "SELECT sql FROM main.sqlite_schema WHERE type = 'table' AND name = ? "
-                "UNION ALL SELECT sql FROM backup_source.sqlite_schema WHERE type = 'table' AND name = ?",
-                variables: [Variable(table), Variable(table)],
-              )
-              .get();
-          if (definitions.length != 2 ||
-              definitions.first.read<String>('sql') !=
-                  definitions.last.read<String>('sql')) {
-            throw const BackupException(
-              'The backup schema does not match this app.',
-            );
-          }
-        }
         for (final table in _tables.reversed) {
           await _db.customStatement('DELETE FROM main.$table');
         }
         for (final table in _tables) {
+          Future<Set<String>> columns(String schema) async {
+            final rows = await _db
+                .customSelect('PRAGMA $schema.table_info($table)')
+                .get();
+            return rows.map((row) => row.read<String>('name')).toSet();
+          }
+
+          final destination = await columns('main');
+          final source = await columns('backup_source');
+          if (source.length != destination.length ||
+              !source.containsAll(destination)) {
+            throw const BackupException(
+              'The backup columns do not match this app.',
+            );
+          }
+          if (source.isEmpty && table == 'expense_categories') {
+            const categories = [
+              'Rent',
+              'Electricity and Water',
+              'Salary',
+              'Transportation and Fuel',
+              'Supplies',
+              'Repairs',
+              'Load and Internet',
+              'Others',
+            ];
+            for (final (index, name) in categories.indexed) {
+              await _db.customStatement(
+                'INSERT INTO main.expense_categories(name,sort_order) VALUES (?,?)',
+                [name, index],
+              );
+            }
+            continue;
+          }
+          if (source.isEmpty && table == 'expenses') continue;
+          final names = destination.map((name) => '"$name"').join(', ');
           await _db.customStatement(
-            'INSERT INTO main.$table SELECT * FROM backup_source.$table',
+            'INSERT INTO main.$table ($names) SELECT $names FROM backup_source.$table',
           );
         }
         _checkSession(session);
@@ -320,16 +341,24 @@ int _validateBackup((String, int) input) {
       'categories',
       'category_migration_log',
     ];
+    const expenseTables = ['expenses', 'expense_categories'];
     final required = version == 1
         ? legacyTables.take(6)
         : version < 7
         ? legacyTables
         : version < 8
         ? categoryTables
-        : _tables;
-    if (tables.length != required.length ||
+        : _tables.where((name) => !expenseTables.contains(name)).toList();
+    final requiredPresent = [
+      ...required,
+      ...expenseTables.where(
+        (name) => tables.any((row) => row['name'] == name),
+      ),
+    ];
+    if (tables.length != requiredPresent.length ||
         tables.any(
-          (row) => row['type'] != 'table' || !required.contains(row['name']),
+          (row) =>
+              row['type'] != 'table' || !requiredPresent.contains(row['name']),
         )) {
       throw const BackupException('This file is not a Motor Parts POS backup.');
     }

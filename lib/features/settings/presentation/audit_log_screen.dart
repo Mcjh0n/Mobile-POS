@@ -39,6 +39,8 @@ const auditKnownActionTitles = <String, String>{
   'sale_voided': 'Sale voided',
   'sale_refunded': 'Sale refunded',
   'discount_applied': 'Discount applied',
+  'item_discount_applied': 'Item discount applied',
+  'item_discount_limit_changed': 'Cashier item discount limit changed',
   'receipt_reprinted': 'Receipt reprinted',
   'excel_import': 'Excel file imported',
   'excel_export': 'Excel file exported',

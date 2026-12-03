@@ -48,6 +48,8 @@ final saleDetailProvider = FutureProvider.autoDispose.family<SaleDetail, int>((
 const _salesQuery = '''
   SELECT s.id, s.created_at, s.total, s.discount, s.cash_received,
          u.name AS cashier, r.kind AS reversal,
+         COALESCE((SELECT SUM(i.discount_centavos) FROM sale_items i WHERE i.sale_id = s.id),0) AS item_discount,
+         COALESCE((SELECT SUM(i.quantity * i.unit_price) FROM sale_items i WHERE i.sale_id = s.id),0) AS gross,
          COALESCE((SELECT SUM(i.quantity) FROM sale_items i WHERE i.sale_id = s.id), 0) AS quantity
   FROM sales s
   JOIN users u ON u.id = s.user_id
@@ -459,9 +461,32 @@ class SalesRepository {
       TextCellValue('Completed transactions'),
       IntCellValue(report.count),
     ]);
+    final today = localDay(DateTime.now());
+    final periodStart = period == SalesPeriod.total
+        ? DateTime(2000)
+        : period.start(today);
+    final expenseRow = await _db
+        .customSelect(
+          'SELECT COALESCE(SUM(amount_centavos),0) total FROM expenses '
+          'WHERE voided_at IS NULL AND expense_date>=? AND expense_date<?',
+          variables: [
+            Variable(periodStart.toUtc().toIso8601String()),
+            Variable(nextDay(today).toUtc().toIso8601String()),
+          ],
+        )
+        .getSingle();
+    final expenseTotal = expenseRow.read<int>('total');
+    summary.appendRow([
+      TextCellValue('Expenses (PHP)'),
+      excelPesos(expenseTotal),
+    ]);
+    summary.appendRow([
+      TextCellValue('Net after expenses (PHP)'),
+      excelPesos(profit.profit - expenseTotal),
+    ]);
     summary.appendRow([]);
-    const summaryHeaderRow = 8;
-    const summaryFirstDataRow = 9;
+    const summaryHeaderRow = 9;
+    const summaryFirstDataRow = 10;
     summary.appendRow([
       TextCellValue('Chart period start'),
       TextCellValue('Amount (PHP)'),
@@ -522,6 +547,9 @@ class SalesRepository {
         'Cost (PHP)',
         'Profit (PHP)',
         'Margin (%)',
+        'Gross (PHP)',
+        'Item discount (PHP)',
+        'Net (PHP)',
       ])
         TextCellValue(header),
     ]);
@@ -543,6 +571,9 @@ class SalesRepository {
               ? 0
               : (profit.transactions[sale.id]?.profit ?? 0) / sale.total,
         ),
+        excelPesos(sale.gross),
+        excelPesos(sale.itemDiscount),
+        excelPesos(sale.total),
       ]);
     }
     final transactionTotalRow =
@@ -568,14 +599,20 @@ class SalesRepository {
       FormulaCellValue(
         'IFERROR(K${transactionTotalRow + 1}/E${transactionTotalRow + 1},0)',
       ),
+      for (final column in ['M', 'N', 'O'])
+        report.transactions.isEmpty
+            ? FormulaCellValue('SUM(0)')
+            : FormulaCellValue(
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Completed",$column$firstExcelRow:$column$transactionTotalRow)',
+              ),
     ]);
-    formatExcelHeader(transactions, transactionHeaderRow, 12);
-    boldExcelRow(transactions, transactionTotalRow, 12);
+    formatExcelHeader(transactions, transactionHeaderRow, 15);
+    boldExcelRow(transactions, transactionTotalRow, 15);
     formatExcelColumns(
       transactions,
       firstRow: transactionFirstRow,
       rowCount: transactionTotalRow + 1,
-      moneyColumns: [4, 5, 6, 7, 9, 10],
+      moneyColumns: [4, 5, 6, 7, 9, 10, 12, 13, 14],
       percentColumns: [11],
       dateColumns: [1],
     );
@@ -606,6 +643,8 @@ SaleTransaction _sale(QueryRow row) {
     cashier: row.read<String>('cashier'),
     total: row.read<int>('total'),
     discount: row.read<int>('discount'),
+    gross: row.read<int>('gross'),
+    itemDiscount: row.read<int>('item_discount'),
     cash: row.read<int>('cash_received'),
     quantity: row.read<int>('quantity'),
     reversal: reversal == null ? null : SaleReversal.values.byName(reversal),

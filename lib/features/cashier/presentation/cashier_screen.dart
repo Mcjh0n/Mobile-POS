@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:math';
+
+import '../domain/item_discount.dart';
+import 'item_discount_sheet.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +39,61 @@ class CashierScreen extends ConsumerStatefulWidget {
 class _CashierScreenState extends ConsumerState<CashierScreen> {
   // ── Cart state ──────────────────────────────────────────────────────────
   final _cart = <int, ({Product product, int quantity})>{};
+  final _itemDiscounts = <int, ApprovedItemDiscount>{};
+  static String _newRequestId() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  String _requestId = _newRequestId();
+
+  Future<void> _editItemDiscount(int id) async {
+    final line = _cart[id]!;
+    final result = await showPosSheet<ItemDiscount>(
+      context: context,
+      builder: (_) => ItemDiscountSheet(
+        product: line.product,
+        quantity: line.quantity,
+        admin: ref.read(sessionProvider)?.isAdmin == true,
+        current: _itemDiscounts[id]?.discount,
+      ),
+    );
+    if (!mounted || result == null) return;
+    if (result.value == 0) {
+      setState(() => _itemDiscounts.remove(id));
+      return;
+    }
+    final cartLine = (
+      id: id,
+      barcode: line.product.barcode,
+      price: line.product.price,
+      quantity: line.quantity,
+    );
+    final repo = ref.read(checkoutRepositoryProvider);
+    try {
+      late ApprovedItemDiscount applied;
+      try {
+        applied = await repo.approveItemDiscount(cartLine, result, _requestId);
+      } on DiscountPinRequired {
+        if (!mounted) return;
+        final pin = await requestAdminPin(context, title: 'Approve discount');
+        if (!mounted || pin == null) return;
+        applied = await repo.approveItemDiscount(
+          cartLine,
+          result,
+          _requestId,
+          adminPin: pin,
+        );
+      }
+      if (mounted) setState(() => _itemDiscounts[id] = applied);
+    } on CheckoutException catch (error) {
+      if (mounted) _showToast(error.message);
+    }
+  }
+
   final _cartOrder = <int>[]; // newest first
   String _discount = '';
   bool _percentageDiscount = false;
@@ -103,6 +162,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
 
   void _remove(int id) {
     final removed = _cart.remove(id);
+    final discount = _itemDiscounts.remove(id);
     _cartOrder.remove(id);
     setState(() {});
     _updateCartActivity();
@@ -117,6 +177,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
               onPressed: () {
                 setState(() {
                   _cart[id] = removed;
+                  if (discount != null) _itemDiscounts[id] = discount;
                   _cartOrder.insert(0, id);
                 });
                 _updateCartActivity();
@@ -154,6 +215,8 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
       if (confirmed == true && mounted) {
         setState(() {
           _cart.clear();
+          _itemDiscounts.clear();
+          _requestId = _newRequestId();
           _cartOrder.clear();
           _appliedDiscountCents = null;
           _appliedDiscountLabel = '';
@@ -394,12 +457,16 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
             discount: discount,
             cash: cash,
             adminPin: pin,
+            requestId: _requestId,
+            itemDiscounts: _itemDiscounts,
             customer: customer,
             vehicle: vehicle,
           );
       if (!mounted) return;
       setState(() {
         _cart.clear();
+        _itemDiscounts.clear();
+        _requestId = _newRequestId();
         _cartOrder.clear();
         _discount = '';
         _percentageDiscount = false;
@@ -428,12 +495,24 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
   // ── Totals calculation ─────────────────────────────────────────────────
 
   ({int? subtotal, int? discount, int? total}) _calcTotals() {
-    final subtotal = _cart.values.fold(
-      BigInt.zero,
-      (sum, line) =>
-          sum + BigInt.from(line.product.price) * BigInt.from(line.quantity),
-    );
+    final subtotal = _cart.values.fold(BigInt.zero, (sum, line) {
+      final gross =
+          BigInt.from(line.product.price) * BigInt.from(line.quantity);
+      final d = _itemDiscounts[line.product.id]?.discount;
+      return sum +
+          gross -
+          BigInt.from(gross.isValidInt ? d?.amount(gross.toInt()) ?? 0 : 0);
+    });
     final cents = subtotal.isValidInt ? subtotal.toInt() : null;
+    if (_cart.values.any(
+      (l) =>
+          _itemDiscounts[l.product.id]?.discount.valid(
+            l.product.price * l.quantity,
+          ) ==
+          false,
+    )) {
+      return (subtotal: null, discount: null, total: null);
+    }
     if (cents == null) return (subtotal: null, discount: null, total: null);
 
     final enteredDiscount = _amount(_discount);
@@ -566,6 +645,10 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
               product: line.product,
               quantity: line.quantity,
               maxStock: line.product.stock,
+              discount: _itemDiscounts[id]?.discount,
+              admin: ref.read(sessionProvider)?.isAdmin == true,
+              editDiscount: () => _editItemDiscount(id),
+              removeDiscount: () => setState(() => _itemDiscounts.remove(id)),
               paying: _paying,
               onDecrease: line.quantity > 1
                   ? () => _setQuantity(id, line.quantity - 1)
@@ -767,6 +850,10 @@ class _CartItemCard extends StatelessWidget {
     required this.product,
     required this.quantity,
     required this.maxStock,
+    required this.discount,
+    required this.admin,
+    required this.editDiscount,
+    required this.removeDiscount,
     required this.paying,
     this.onDecrease,
     this.onIncrease,
@@ -777,6 +864,9 @@ class _CartItemCard extends StatelessWidget {
   final Product product;
   final int quantity;
   final int maxStock;
+  final ItemDiscount? discount;
+  final bool admin;
+  final VoidCallback editDiscount, removeDiscount;
   final bool paying;
   final VoidCallback? onDecrease;
   final VoidCallback? onIncrease;
@@ -821,7 +911,22 @@ class _CartItemCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(pesos(lineTotal), style: PosStyle.money),
+                  if (discount != null)
+                    Text(
+                      pesos(lineTotal),
+                      style: PosStyle.subtitle.copyWith(
+                        decoration: TextDecoration.lineThrough,
+                      ),
+                    ),
+                  Text(
+                    pesos(
+                      (lineTotal - (discount?.amount(lineTotal) ?? 0)).clamp(
+                        0,
+                        lineTotal < 0 ? 0 : lineTotal,
+                      ),
+                    ),
+                    style: PosStyle.money,
+                  ),
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
                     tooltip: 'Remove item',
@@ -829,13 +934,28 @@ class _CartItemCard extends StatelessWidget {
                     iconSize: 20,
                     constraints: const BoxConstraints.tightFor(
                       width: PosStyle.target,
-                      height: 32,
+                      height: 48,
                     ),
                   ),
                 ],
               ),
             ],
           ),
+          InputChip(
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            label: Text(
+              discount == null ? '% Discount' : '-${discount!.label}',
+            ),
+            onPressed: paying ? null : editDiscount,
+            onDeleted: paying || discount == null ? null : removeDiscount,
+          ),
+          if (discount != null && !discount!.valid(lineTotal))
+            Text('Discount too large', style: PosStyle.errorText)
+          else if (discount != null &&
+              admin &&
+              lineTotal - discount!.amount(lineTotal) <
+                  (product.cost ?? 0) * quantity)
+            const Text('Net unit price is below cost.', style: PosStyle.body),
           const SizedBox(height: PosStyle.small),
           Row(
             children: [

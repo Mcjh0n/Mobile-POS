@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 12;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -44,6 +44,8 @@ class AppDatabase extends GeneratedDatabase {
           [defaultShopName],
         );
         await _addReceiptSnapshotSchema();
+        await _addItemDiscounts();
+        await _addExpenseSchema();
       });
     },
     onUpgrade: (_, from, to) async {
@@ -59,10 +61,67 @@ class AppDatabase extends GeneratedDatabase {
           await _addRecoveryReminderSchema();
         }
         if (from < 10) await _resetAutoLockSettings();
+        if (from < 11) await _addItemDiscounts();
+        if (from < 12) await _addExpenseSchema();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  Future<void> _addItemDiscounts() async {
+    for (final sql in [
+      'ALTER TABLE settings ADD COLUMN item_discount_limit INTEGER NOT NULL DEFAULT 0 CHECK(item_discount_limit BETWEEN 0 AND 100)',
+      'ALTER TABLE sales ADD COLUMN request_id TEXT',
+      'ALTER TABLE sales ADD COLUMN request_payload TEXT',
+      'CREATE UNIQUE INDEX sales_request ON sales(request_id)',
+      'ALTER TABLE sale_items ADD COLUMN discount_centavos INTEGER NOT NULL DEFAULT 0',
+      "ALTER TABLE sale_items ADD COLUMN discount_type TEXT NOT NULL DEFAULT 'none' CHECK(discount_type IN ('none','fixed','percent'))",
+      'ALTER TABLE sale_items ADD COLUMN discount_percent REAL',
+      'ALTER TABLE sale_items ADD COLUMN discount_reason TEXT',
+      'ALTER TABLE sale_items ADD COLUMN line_net INTEGER',
+      'ALTER TABLE sale_items ADD COLUMN cart_discount_share INTEGER',
+      'UPDATE sale_items SET line_net = unit_price * quantity',
+    ]) {
+      await customStatement(sql);
+    }
+  }
+
+  Future<void> _addExpenseSchema() async {
+    await customStatement('''CREATE TABLE expense_categories (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)))''');
+    const categories = [
+      'Rent',
+      'Electricity and Water',
+      'Salary',
+      'Transportation and Fuel',
+      'Supplies',
+      'Repairs',
+      'Load and Internet',
+      'Others',
+    ];
+    for (final (index, name) in categories.indexed) {
+      await customStatement(
+        'INSERT INTO expense_categories(name,sort_order) VALUES (?,?)',
+        [name, index],
+      );
+    }
+    await customStatement('''CREATE TABLE expenses (
+      id INTEGER PRIMARY KEY, expense_date TEXT NOT NULL,
+      amount_centavos INTEGER NOT NULL CHECK(amount_centavos > 0),
+      category_id INTEGER NOT NULL REFERENCES expense_categories(id),
+      note TEXT NOT NULL DEFAULT '' CHECK(length(note)<=200),
+      created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      voided_at TEXT, voided_by INTEGER REFERENCES users(id), void_reason TEXT,
+      client_request_id TEXT NOT NULL UNIQUE)''');
+    await customStatement(
+      'CREATE INDEX expenses_by_date ON expenses(expense_date,id)',
+    );
+    await customStatement(
+      'CREATE INDEX expenses_by_category ON expenses(category_id)',
+    );
+  }
 
   Future<void> _addProductArchiveFlag() => customStatement(
     'ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))',

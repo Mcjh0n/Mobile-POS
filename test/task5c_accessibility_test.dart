@@ -9,6 +9,8 @@ import 'package:pos_mobile/core/widgets/settings_row.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
 import 'package:pos_mobile/features/auth/data/recovery_repository.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
+import 'package:pos_mobile/features/expenses/data/expense_repository.dart';
+import 'package:pos_mobile/features/expenses/domain/expense.dart';
 import 'package:pos_mobile/features/inventory/data/category_repository.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
@@ -31,6 +33,8 @@ final SaleTransaction _sale = (
   discount: 1000,
   quantity: 1,
   reversal: null,
+  gross: 19000,
+  itemDiscount: 0,
 );
 final _item = SoldItem(
   name: 'Brake Pad',
@@ -63,6 +67,7 @@ void main() {
     ('Cashier', '/cashier'),
     ('Inventory', '/inventory'),
     ('Sales', '/sales'),
+    ('Expenses', '/expenses'),
     ('Settings', '/settings'),
     ('Login', '/login'),
   ]) {
@@ -123,6 +128,22 @@ void main() {
         await tester.tap(find.text('One date'));
         await tester.pumpAndSettle();
         expect(find.byType(DatePickerDialog), findsOneWidget);
+        await _guidelines(tester);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('sales-view-segmented-control')),
+            matching: find.text('Expenses'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'Inventory purchases are not expenses. Their cost is counted when the items are sold.',
+          ),
+          findsOneWidget,
+        );
         await _guidelines(tester);
       }
       if (name == 'Settings') {
@@ -649,6 +670,26 @@ Future<void> _open(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        expenseTotalProvider.overrideWith((ref, range) async => 100),
+        expensesProvider.overrideWith(
+          (ref, range) async => ExpensePage(
+            5000,
+            1,
+            [
+              ExpenseEntry(
+                1,
+                DateTime.now(),
+                5000,
+                1,
+                'Supplies',
+                'Ice',
+                'Cashier',
+                false,
+              ),
+            ],
+            byCategory: [ExpenseCategoryTotal('Supplies', 5000)],
+          ),
+        ),
         sessionProvider.overrideWith(cashier ? _Cashier.new : _Admin.new),
         printerRepositoryProvider.overrideWithValue(_DisconnectedPrinter()),
         printerStartupProvider.overrideWith((ref) async {}),
@@ -666,6 +707,7 @@ Future<void> _open(
           (ref) async =>
               (name: 'Parts Shop', address: 'Manila', phone: '', tin: ''),
         ),
+        itemDiscountLimitProvider.overrideWith((ref) async => 0),
         receiptOptionsProvider.overrideWith(
           (ref) async => (
             paperWidth: 58,
@@ -732,6 +774,8 @@ Future<void> _open(
             cash: _sale.cash,
             quantity: _sale.quantity,
             reversal: _sale.reversal,
+            gross: total,
+            itemDiscount: 0,
           );
           final profit = total - 9000;
           return RangeSalesReport(

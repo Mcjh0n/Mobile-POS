@@ -4,6 +4,8 @@ import '../../inventory/domain/product.dart' show pesos;
 
 typedef CartLine = ({int id, String barcode, int price, int quantity});
 
+typedef ReceiptDiscount = ({String description, int amount});
+
 typedef ReceiptLine = ({String name, int price, int quantity});
 
 class Receipt {
@@ -15,6 +17,7 @@ class Receipt {
     required this.address,
     required this.footer,
     required this.items,
+    this.itemDiscounts = const {},
     required this.total,
     required this.discount,
     required this.cash,
@@ -54,6 +57,13 @@ class Receipt {
   final bool showDisclaimer;
   final bool duplicate;
   final bool voided;
+  final Map<int, ReceiptDiscount> itemDiscounts;
+  String? discountText(int index) {
+    final discount = itemDiscounts[index];
+    if (discount == null) return null;
+    return '${discount.description}  -${pesos(discount.amount)}';
+  }
+
   final List<ReceiptLine> items;
   final int total;
   final int discount;
@@ -85,6 +95,7 @@ class Receipt {
     duplicate: duplicate ?? this.duplicate,
     voided: voided ?? this.voided,
     items: items,
+    itemDiscounts: itemDiscounts,
     total: total,
     discount: discount,
     cash: cash,
@@ -109,6 +120,14 @@ class Receipt {
     'showCustomer': showCustomer,
     'showBarcode': showBarcode,
     'showDisclaimer': showDisclaimer,
+    if (itemDiscounts.isNotEmpty)
+      'itemDiscounts': {
+        for (final entry in itemDiscounts.entries)
+          entry.key.toString(): {
+            'description': entry.value.description,
+            'amount': entry.value.amount,
+          },
+      },
     'items': [
       for (final item in items)
         {'name': item.name, 'price': item.price, 'quantity': item.quantity},
@@ -139,6 +158,14 @@ class Receipt {
       showCustomer: json['showCustomer'] as bool? ?? true,
       showBarcode: json['showBarcode'] as bool? ?? true,
       showDisclaimer: json['showDisclaimer'] as bool? ?? false,
+      itemDiscounts: {
+        for (final entry
+            in (json['itemDiscounts'] as Map<String, dynamic>? ?? {}).entries)
+          int.parse(entry.key): (
+            description: entry.value['description'] as String,
+            amount: entry.value['amount'] as int,
+          ),
+      },
       items: [
         for (final item in json['items'] as List<dynamic>)
           (
@@ -160,12 +187,14 @@ class ReceiptPrintLine {
     this.center = false,
     this.bold = false,
     this.doubleHeight = false,
+    this.preserveSpacing = false,
   });
 
   final String text;
   final bool center;
   final bool bold;
   final bool doubleHeight;
+  final bool preserveSpacing;
 }
 
 int receiptColumns(int paperWidth) => paperWidth == 80 ? 48 : 32;
@@ -252,7 +281,7 @@ List<ReceiptPrintLine> receiptPrintLines(
   }
   if (receipt.vehicle?.isNotEmpty == true) add('Vehicle: ${receipt.vehicle}');
   rule();
-  for (final item in receipt.items) {
+  for (final (index, item) in receipt.items.indexed) {
     add(item.name, maxLines: 2);
     output.add(
       ReceiptPrintLine(
@@ -262,6 +291,14 @@ List<ReceiptPrintLine> receiptPrintLines(
         ),
       ),
     );
+    if (receipt.discountText(index) case final text?) {
+      final lines = text.length <= columns - 2
+          ? [text]
+          : wrapReceiptText(text, columns - 2);
+      for (final line in lines) {
+        output.add(ReceiptPrintLine('  $line', preserveSpacing: true));
+      }
+    }
   }
   rule();
   add(pair('Subtotal', pesos(receipt.total + receipt.discount)));

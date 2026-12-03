@@ -70,6 +70,21 @@ void main() {
           [earlier],
         );
         for (final statement in [
+          'DROP TABLE expenses',
+          'DROP TABLE expense_categories',
+          'DROP INDEX sales_request',
+          'ALTER TABLE sales DROP COLUMN request_id',
+          'ALTER TABLE sales DROP COLUMN request_payload',
+          'ALTER TABLE settings DROP COLUMN item_discount_limit',
+          for (final name in [
+            'discount_centavos',
+            'discount_type',
+            'discount_percent',
+            'discount_reason',
+            'line_net',
+            'cart_discount_share',
+          ])
+            'ALTER TABLE sale_items DROP COLUMN $name',
           'DROP INDEX sale_items_by_product_sale',
           'ALTER TABLE sale_items DROP COLUMN is_cost_estimated',
           'ALTER TABLE sale_items DROP COLUMN unit_cost',

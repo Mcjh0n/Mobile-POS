@@ -56,6 +56,7 @@ extension SalesDateReporting on SalesRepository {
                 buckets: List.unmodifiable(buckets.profit),
               )
             : null,
+        expenseBuckets: List.unmodifiable(buckets.expenses),
       );
     });
     _checkSession(session);
@@ -143,7 +144,14 @@ extension SalesDateReporting on SalesRepository {
     );
   }
 
-  Future<({List<SalesBucket> sales, List<ProfitBucket> profit})> _rangeBuckets(
+  Future<
+    ({
+      List<SalesBucket> sales,
+      List<ProfitBucket> profit,
+      List<SalesBucket> expenses,
+    })
+  >
+  _rangeBuckets(
     DateTime first,
     DateTime last, {
     required bool admin,
@@ -183,6 +191,7 @@ extension SalesDateReporting on SalesRepository {
     final counts = List<int>.filled(plan.starts.length, 0);
     final profits = List<int>.filled(plan.starts.length, 0);
     final costs = List<int>.filled(plan.starts.length, 0);
+    final expenses = List<int>.filled(plan.starts.length, 0);
     for (final row in rows) {
       final index = row.read<int>('bucket_index');
       if (index < 0 || index >= plan.starts.length) continue;
@@ -193,6 +202,37 @@ extension SalesDateReporting on SalesRepository {
         profits[index] = row.read<int>('profit');
       }
     }
+    if (admin) {
+      final expenseCaseSql = [
+        for (var index = 0; index < plan.starts.length; index++)
+          'WHEN e.expense_date >= ? AND e.expense_date < ? THEN $index',
+      ].join(' ');
+      final expenseBoundaryArgs = <Variable<Object>>[];
+      for (final start in plan.starts) {
+        expenseBoundaryArgs
+          ..add(Variable(start.toUtc().toIso8601String()))
+          ..add(Variable(plan.next(start).toUtc().toIso8601String()));
+      }
+      final expenseRows = await _db
+          .customSelect(
+            'SELECT CASE $expenseCaseSql ELSE -1 END AS bucket_index, '
+            'COALESCE(SUM(e.amount_centavos),0) AS total '
+            'FROM expenses e WHERE e.voided_at IS NULL AND '
+            'e.expense_date >= ? AND e.expense_date < ? GROUP BY bucket_index',
+            variables: [
+              ...expenseBoundaryArgs,
+              Variable(filterStart.toUtc().toIso8601String()),
+              Variable(filterEnd.toUtc().toIso8601String()),
+            ],
+          )
+          .get();
+      for (final row in expenseRows) {
+        final index = row.read<int>('bucket_index');
+        if (index >= 0 && index < expenses.length) {
+          expenses[index] = row.read<int>('total');
+        }
+      }
+    }
     return (
       sales: [
         for (final (index, start) in plan.starts.indexed)
@@ -201,6 +241,10 @@ extension SalesDateReporting on SalesRepository {
       profit: [
         for (final (index, start) in plan.starts.indexed)
           (start: start, cost: costs[index], profit: profits[index]),
+      ],
+      expenses: [
+        for (final (index, start) in plan.starts.indexed)
+          (start: start, total: expenses[index], count: 0),
       ],
     );
   }
@@ -221,22 +265,27 @@ extension SalesDateReporting on SalesRepository {
           i.unit_price, s.created_at, s.total, u.name AS cashier,
           p.name AS current_name, p.barcode,
           ${admin ? 'i.unit_cost, i.is_cost_estimated,' : ''}
-          (i.unit_price * i.quantity) AS gross,
-          SUM(i.unit_price * i.quantity) OVER (PARTITION BY i.sale_id) AS sale_gross,
-          SUM(i.unit_price * i.quantity) OVER (
+          i.discount_centavos, i.cart_discount_share, s.discount AS cart_discount,
+          (i.unit_price * i.quantity) AS gross_amount,
+          COALESCE(i.line_net, i.unit_price * i.quantity) AS line_net,
+          SUM(COALESCE(i.line_net, i.unit_price * i.quantity)) OVER (PARTITION BY i.sale_id) AS subtotal,
+          SUM(COALESCE(i.line_net, i.unit_price * i.quantity)) OVER (
             PARTITION BY i.sale_id ORDER BY i.id
             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-          ) AS cumulative_gross
+          ) AS cumulative_net
         FROM sale_items i JOIN sales s ON s.id = i.sale_id
         JOIN users u ON u.id = s.user_id
         LEFT JOIN sale_reversals r ON r.sale_id = s.id
         LEFT JOIN products p ON p.id = i.product_id
         WHERE r.sale_id IS NULL AND $filter
       ), allocated AS (
-        SELECT *, CASE WHEN sale_gross = 0 THEN 0 ELSE
-          CAST(cumulative_gross * total / sale_gross AS INTEGER) -
-          CAST((cumulative_gross - gross) * total / sale_gross AS INTEGER)
-          END AS net_amount
+        SELECT *, CASE
+          WHEN cart_discount_share IS NOT NULL AND subtotal - cart_discount = total
+            THEN line_net - cart_discount_share
+          WHEN subtotal = 0 THEN 0
+          ELSE CAST(cumulative_net * total / subtotal AS INTEGER) -
+               CAST((cumulative_net - line_net) * total / subtotal AS INTEGER)
+        END AS net_amount
         FROM line_amounts
       )
       ''';
@@ -245,7 +294,7 @@ extension SalesDateReporting on SalesRepository {
         ELSE 'id:' || product_id END AS item_key,
         product_name, MAX(current_name) AS current_name,
         MAX(barcode) AS barcode, SUM(quantity) AS item_quantity,
-        SUM(net_amount) AS item_amount, $costColumns
+        SUM(gross_amount) AS original_gross, SUM(discount_centavos) AS item_discount, SUM(net_amount) AS item_amount, $costColumns
       FROM allocated
       GROUP BY item_key
       ORDER BY item_key
@@ -258,6 +307,8 @@ extension SalesDateReporting on SalesRepository {
         row.readNullable<String>('current_name') ?? name,
         row.readNullable<String>('barcode'),
         quantity: row.read<int>('item_quantity'),
+        gross: row.read<int>('original_gross'),
+        itemDiscount: row.read<int>('item_discount'),
         amount: row.read<int>('item_amount'),
         cost: row.read<int>('item_cost'),
         noCostQuantity: row.read<int>('no_cost_quantity'),
@@ -295,6 +346,16 @@ extension SalesDateReporting on SalesRepository {
     final report = await rangeReport(range);
     _checkSession(session);
     final profit = report.adminProfit!;
+    final expenseRow = await _db
+        .customSelect(
+          'SELECT COALESCE(SUM(amount_centavos),0) total FROM expenses WHERE voided_at IS NULL AND expense_date>=? AND expense_date<?',
+          variables: [
+            Variable((range.start ?? DateTime(2000)).toUtc().toIso8601String()),
+            Variable(range.endExclusive.toUtc().toIso8601String()),
+          ],
+        )
+        .getSingle();
+    final expenseTotal = expenseRow.read<int>('total');
     final workbook = Excel.createExcel();
     final name = items ? 'Items Sold' : 'Summary';
     workbook.rename('Sheet1', name);
@@ -345,6 +406,9 @@ extension SalesDateReporting on SalesRepository {
           'Cost (PHP)',
           'Profit (PHP)',
           'Margin (%)',
+          'Gross (PHP)',
+          'Item discount (PHP)',
+          'Net (PHP)',
         ]),
       );
       for (final item in report.items) {
@@ -357,6 +421,9 @@ extension SalesDateReporting on SalesRepository {
           excelPesos(item.cost ?? 0),
           excelPesos(itemProfit),
           DoubleCellValue(item.amount == 0 ? 0 : itemProfit / item.amount),
+          excelPesos(item.gross),
+          excelPesos(item.itemDiscount),
+          excelPesos(item.amount),
         ]);
       }
       final totalRow = firstDataRow + report.items.length;
@@ -368,14 +435,16 @@ extension SalesDateReporting on SalesRepository {
         excelSum(4, firstDataRow, totalRow - 1),
         excelSum(5, firstDataRow, totalRow - 1),
         FormulaCellValue('IFERROR(F${totalRow + 1}/D${totalRow + 1},0)'),
+        for (final column in [7, 8, 9])
+          excelSum(column, firstDataRow, totalRow - 1),
       ]);
-      formatExcelHeader(sheet, headerRow, 7);
-      boldExcelRow(sheet, totalRow, 7);
+      formatExcelHeader(sheet, headerRow, 10);
+      boldExcelRow(sheet, totalRow, 10);
       formatExcelColumns(
         sheet,
         firstRow: 1,
         rowCount: totalRow + 1,
-        moneyColumns: [1, 3, 4, 5],
+        moneyColumns: [1, 3, 4, 5, 7, 8, 9],
         percentColumns: [6],
       );
       formatExcelCell(sheet, 5, 1, excelPercentStyle.numberFormat);
@@ -390,11 +459,19 @@ extension SalesDateReporting on SalesRepository {
       return bytes;
     }
 
-    const headerRow = 6;
-    const firstDataRow = 7;
+    const headerRow = 9;
+    const firstDataRow = 10;
     sheet.appendRow([
       TextCellValue('Completed transactions'),
       IntCellValue(report.count),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Expenses (PHP)'),
+      excelPesos(expenseTotal),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Net after expenses (PHP)'),
+      excelPesos(profit.profit - expenseTotal),
     ]);
     sheet.appendRow([]);
     sheet.appendRow(
@@ -458,6 +535,9 @@ extension SalesDateReporting on SalesRepository {
         'Cost (PHP)',
         'Profit (PHP)',
         'Margin (%)',
+        'Gross (PHP)',
+        'Item discount (PHP)',
+        'Net (PHP)',
       ]),
     );
     for (final sale in report.transactions) {
@@ -478,6 +558,9 @@ extension SalesDateReporting on SalesRepository {
         DoubleCellValue(
           sale.total == 0 ? 0 : (saleProfit?.profit ?? 0) / sale.total,
         ),
+        excelPesos(sale.gross),
+        excelPesos(sale.itemDiscount),
+        excelPesos(sale.total),
       ]);
       transactions.cell(CellIndex.indexByString('L$rowNumber')).value =
           FormulaCellValue('IFERROR(K$rowNumber/E$rowNumber,0)');
@@ -504,14 +587,20 @@ extension SalesDateReporting on SalesRepository {
       FormulaCellValue(
         'IFERROR(K${transactionTotalRow + 1}/E${transactionTotalRow + 1},0)',
       ),
+      for (final column in ['M', 'N', 'O'])
+        report.transactions.isEmpty
+            ? FormulaCellValue('SUM(0)')
+            : FormulaCellValue(
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Paid",$column$firstExcelRow:$column$transactionTotalRow)',
+              ),
     ]);
-    formatExcelHeader(transactions, 0, 12);
-    boldExcelRow(transactions, transactionTotalRow, 12);
+    formatExcelHeader(transactions, 0, 15);
+    boldExcelRow(transactions, transactionTotalRow, 15);
     formatExcelColumns(
       transactions,
       firstRow: 0,
       rowCount: transactionTotalRow + 1,
-      moneyColumns: [4, 5, 6, 7, 9, 10],
+      moneyColumns: [4, 5, 6, 7, 9, 10, 12, 13, 14],
       percentColumns: [11],
       dateColumns: [1],
     );
@@ -573,6 +662,8 @@ class _SoldItemBuilder {
     required this.amount,
     required this.cost,
     required this.noCostQuantity,
+    required this.gross,
+    required this.itemDiscount,
     required this.admin,
   });
   final String name;
@@ -583,12 +674,15 @@ class _SoldItemBuilder {
   final int amount;
   final int cost;
   final int noCostQuantity;
+  final int gross, itemDiscount;
 
   SoldItem build() => SoldItem(
     name: name,
     barcode: barcode,
     quantity: quantity,
     amount: amount,
+    gross: gross,
+    itemDiscount: itemDiscount,
     cost: admin ? cost : null,
     noCostQuantity: noCostQuantity,
     sales: List.unmodifiable(sales),

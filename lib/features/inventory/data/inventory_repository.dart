@@ -133,7 +133,7 @@ class InventoryRepository {
     final rows = await _db
         .customSelect(
           'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
-          'p.category_id, p.price, p.stock, p.low_stock_level '
+          'p.category_id, ${session.isAdmin ? "p.cost" : "NULL"} AS cost, p.price, p.stock, p.low_stock_level '
           'FROM products p LEFT JOIN categories c ON c.id = p.category_id '
           'WHERE p.archived = 0 AND '
           '(instr(lower(p.name), lower(?)) > 0 OR '
@@ -209,7 +209,7 @@ class InventoryRepository {
     final row = await _db
         .customSelect(
           'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
-          'p.category_id, p.price, p.stock, p.low_stock_level '
+          'p.category_id, ${session.isAdmin ? "p.cost" : "NULL"} AS cost, p.price, p.stock, p.low_stock_level '
           'FROM products p LEFT JOIN categories c ON c.id = p.category_id '
           'WHERE p.barcode = ? AND p.archived = 0 LIMIT 1',
           variables: [Variable(barcode)],
@@ -227,6 +227,7 @@ class InventoryRepository {
     barcode: row.read<String>('barcode'),
     category: row.read<String>('category'),
     categoryId: row.read<int?>('category_id'),
+    cost: row.readNullable<int>('cost'),
     price: row.read<int>('price'),
     stock: row.read<int>('stock'),
     lowStockLevel: row.read<int>('low_stock_level'),

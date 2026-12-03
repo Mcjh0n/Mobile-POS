@@ -139,7 +139,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
               const Text('Sale summary', style: PosStyle.cardTitle),
               const SizedBox(height: PosStyle.small),
               for (final (index, item) in receipt.items.indexed)
-                if (_itemsExpanded || index < 3)
+                if (_itemsExpanded || index < 3) ...[
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       vertical: PosStyle.ring,
@@ -161,6 +161,12 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                       ],
                     ),
                   ),
+                  if (receipt.discountText(index) case final text?)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: Text(text, style: PosStyle.body),
+                    ),
+                ],
               if (receipt.items.length > 3)
                 TextButton(
                   onPressed: () =>
@@ -329,7 +335,7 @@ class ReceiptPreview extends StatelessWidget {
         if (receipt.vehicle?.isNotEmpty == true)
           Text('Vehicle: ${receipt.vehicle}'),
         const Divider(height: PosStyle.roomy),
-        for (final item in receipt.items) ...[
+        for (final (index, item) in receipt.items.indexed) ...[
           Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           Row(
             children: [
@@ -342,6 +348,11 @@ class ReceiptPreview extends StatelessWidget {
               Text(pesos(item.quantity * item.price), style: PosStyle.money),
             ],
           ),
+          if (receipt.discountText(index) case final text?)
+            Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Text(text, style: PosStyle.body),
+            ),
         ],
         const Divider(height: PosStyle.roomy),
         for (final line in receiptPrintLines(

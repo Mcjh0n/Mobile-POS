@@ -1,4 +1,4 @@
-PRAGMA user_version = 9;
+PRAGMA user_version = 10;
 BEGIN TRANSACTION;
 CREATE TABLE audit_logs (
         id INTEGER PRIMARY KEY,
@@ -218,7 +218,7 @@ CREATE TABLE settings (
     receipt_footer TEXT NOT NULL DEFAULT '',
     printer TEXT,
     auto_print INTEGER NOT NULL DEFAULT 0 CHECK (auto_print IN (0, 1))
-  , auto_lock_minutes INTEGER NOT NULL DEFAULT 15 CHECK (auto_lock_minutes IN (0, 1, 5, 15)), phone TEXT NOT NULL DEFAULT '', tin TEXT NOT NULL DEFAULT '', return_policy TEXT NOT NULL DEFAULT '', paper_width INTEGER NOT NULL DEFAULT 58, receipt_copies INTEGER NOT NULL DEFAULT 1, show_cashier INTEGER NOT NULL DEFAULT 1, show_customer INTEGER NOT NULL DEFAULT 1, show_barcode INTEGER NOT NULL DEFAULT 1, show_disclaimer INTEGER NOT NULL DEFAULT 0);
+  , auto_lock_minutes INTEGER NOT NULL DEFAULT 0 CHECK (auto_lock_minutes IN (0, 5, 15, 30)), phone TEXT NOT NULL DEFAULT '', tin TEXT NOT NULL DEFAULT '', return_policy TEXT NOT NULL DEFAULT '', paper_width INTEGER NOT NULL DEFAULT 58, receipt_copies INTEGER NOT NULL DEFAULT 1, show_cashier INTEGER NOT NULL DEFAULT 1, show_customer INTEGER NOT NULL DEFAULT 1, show_barcode INTEGER NOT NULL DEFAULT 1, show_disclaimer INTEGER NOT NULL DEFAULT 0);
 INSERT INTO "settings" VALUES(1,'JRT Sales Demo','Sample shop · Philippines','Salamat po! Balik po kayo!',NULL,0,15,'09170000000','000-000-000-000','Sample items only. Keep your receipt.',58,1,1,1,1,0);
 CREATE TABLE stock_logs (
     id INTEGER PRIMARY KEY,

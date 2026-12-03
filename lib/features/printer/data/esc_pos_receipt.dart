@@ -20,6 +20,7 @@ Future<List<int>> receiptBytes(Receipt receipt) async {
           center: line.center,
           bold: line.bold,
           doubleHeight: line.doubleHeight,
+          preserveSpacing: line.preserveSpacing,
         ),
       );
     }
@@ -71,8 +72,9 @@ List<int> _text(
   bool center = false,
   bool bold = false,
   bool doubleHeight = false,
+  bool preserveSpacing = false,
 }) {
-  final lines = wrapReceiptText(value, columns);
+  final lines = preserveSpacing ? [value] : wrapReceiptText(value, columns);
   return [
     for (final line in lines)
       ...generator.textEncoded(

@@ -10,6 +10,7 @@ import '../../inventory/presentation/quick_add_stock_sheet.dart';
 import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sales_report.dart';
 import '../../sales/presentation/sales_screen.dart';
+import '../../expenses/data/expense_repository.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -44,6 +45,26 @@ class HomeScreen extends ConsumerWidget {
                   Text(
                     'Est. profit today ${pesos(report.adminProfit!.profit)}',
                   ),
+                if (admin)
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final date = DateTime(
+                        DateTime.now().year,
+                        DateTime.now().month,
+                        DateTime.now().day,
+                      );
+                      final expenses = ref.watch(
+                        expenseTotalProvider((start: date, end: date)),
+                      );
+                      return expenses.maybeWhen(
+                        data: (amount) => Text(
+                          'Expenses today ${pesos(amount)}',
+                          style: PosStyle.subtitle,
+                        ),
+                        orElse: () => const SizedBox.shrink(),
+                      );
+                    },
+                  ),
                 const SizedBox(height: PosStyle.gap),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
@@ -53,6 +74,16 @@ class HomeScreen extends ConsumerWidget {
                   onPressed: () => context.go('/cashier'),
                   icon: const Icon(Icons.add_shopping_cart_outlined),
                   label: const Text('New Sale'),
+                ),
+                const SizedBox(height: PosStyle.small),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: PosStyle.blue,
+                    foregroundColor: PosStyle.white,
+                  ),
+                  onPressed: () => context.push('/expenses'),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add expense'),
                 ),
               ],
             ),

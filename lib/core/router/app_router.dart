@@ -10,6 +10,7 @@ import '../../features/auth/presentation/recovery_code_screen.dart';
 import '../../features/backup/presentation/backup_screen.dart';
 import '../../features/cashier/presentation/cashier_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
+import '../../features/expenses/presentation/expenses_screen.dart';
 import '../../features/inventory/presentation/inventory_import.dart';
 import '../../features/inventory/presentation/categories_screen.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
@@ -87,6 +88,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/settings/receipt',
         builder: (_, _) => const ReceiptSettingsScreen(),
       ),
+      GoRoute(path: '/expenses', builder: (_, _) => const ExpensesScreen()),
       GoRoute(
         path: '/sales/:id',
         builder: (_, state) => SaleDetailScreen(

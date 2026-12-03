@@ -51,6 +51,23 @@ void main() {
       discount: 0,
       cash: 20000,
     );
+    await db.customStatement(
+      'INSERT INTO expenses(expense_date,amount_centavos,category_id,note,created_by,client_request_id) '
+      'VALUES(?,?,?,?,?,?)',
+      [
+        now.toUtc().toIso8601String(),
+        1234,
+        (await db
+                .customSelect(
+                  "SELECT id FROM expense_categories WHERE name='Supplies'",
+                )
+                .getSingle())
+            .read<int>('id'),
+        'sample expense',
+        1,
+        'profit-expense-sample',
+      ],
+    );
     expect(discounted.total, 35000);
     expect(loss.total, 20000);
 
@@ -59,6 +76,10 @@ void main() {
     expect(report.count, 2);
     expect(report.adminProfit?.cost, 50000);
     expect(report.adminProfit?.profit, 5000);
+    expect(
+      report.expenseBuckets.fold<int>(0, (sum, row) => sum + row.total),
+      1234,
+    );
     expect(report.adminProfit?.marginPercent(report.total), closeTo(9.09, .01));
     expect(report.adminProfit?.transactions[discounted.id]?.profit, 15000);
     expect(report.adminProfit?.transactions[loss.id]?.profit, -10000);
@@ -89,6 +110,8 @@ void main() {
     expect(_number(salesExcel['Summary'].rows[1][1]?.value), 550);
     expect(_number(salesExcel['Summary'].rows[3][1]?.value), 500);
     expect(_number(salesExcel['Summary'].rows[4][1]?.value), 50);
+    expect(_number(salesExcel['Summary'].rows[7][1]?.value), 12.34);
+    expect(_number(salesExcel['Summary'].rows[8][1]?.value), 37.66);
     expect(salesExcel['Summary'].rows.last[4]?.value, isA<FormulaCellValue>());
     expect(_number(salesExcel['Transactions'].rows[2][9]?.value), 200);
     expect(_number(salesExcel['Transactions'].rows[2][10]?.value), 150);

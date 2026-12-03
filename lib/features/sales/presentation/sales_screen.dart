@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
+import '../../expenses/presentation/expenses_screen.dart';
+import '../../expenses/data/expense_repository.dart';
 import '../../inventory/domain/product.dart';
 import '../data/sales_repository.dart';
 import '../domain/sales_range.dart';
@@ -59,15 +61,15 @@ enum _Sort {
   final String label;
 }
 
-final salesItemsViewProvider = NotifierProvider<SalesItemsViewController, bool>(
+final salesItemsViewProvider = NotifierProvider<SalesItemsViewController, int>(
   SalesItemsViewController.new,
 );
 
-class SalesItemsViewController extends Notifier<bool> {
+class SalesItemsViewController extends Notifier<int> {
   @override
-  bool build() => false;
+  int build() => 0;
 
-  void selectItems(bool items) => state = items;
+  void selectItems(int view) => state = view;
 }
 
 class SalesViewSegmentedControl extends ConsumerWidget {
@@ -75,7 +77,7 @@ class SalesViewSegmentedControl extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(salesItemsViewProvider);
+    final view = ref.watch(salesItemsViewProvider);
     return Container(
       key: const ValueKey('sales-view-segmented-control'),
       height: PosStyle.target,
@@ -86,8 +88,9 @@ class SalesViewSegmentedControl extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          _segment(ref, 'Transactions', selected: !items, value: false),
-          _segment(ref, 'Items Sold', selected: items, value: true),
+          _segment(ref, 'Transactions', selected: view == 0, value: 0),
+          _segment(ref, 'Items Sold', selected: view == 1, value: 1),
+          _segment(ref, 'Expenses', selected: view == 2, value: 2),
         ],
       ),
     );
@@ -97,7 +100,7 @@ class SalesViewSegmentedControl extends ConsumerWidget {
     WidgetRef ref,
     String label, {
     required bool selected,
-    required bool value,
+    required int value,
   }) => Expanded(
     child: Semantics(
       button: true,
@@ -140,7 +143,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   late SalesRange _range;
   _Quick _quick = _Quick.today;
   _Sort _sort = _Sort.quantity;
-  bool _showProfit = false;
+  int _chartMode = 0;
   bool _exporting = false;
   String _search = '';
   DateTime? _highlight;
@@ -278,20 +281,34 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   Future<void> _export(RangeSalesReport report) async {
     setState(() => _exporting = true);
-    final items = ref.read(salesItemsViewProvider);
+    final items = ref.read(salesItemsViewProvider) == 1;
     try {
-      final bytes = await ref
-          .read(salesRepositoryProvider)
-          .exportRange(report.range, items: items);
+      final view = ref.read(salesItemsViewProvider);
+      final bytes = view == 2
+          ? await ref.read(expenseRepositoryProvider).export(report.range)
+          : await ref
+                .read(salesRepositoryProvider)
+                .exportRange(report.range, items: items);
       if (!mounted) return;
       final path = await FilePicker.saveFile(
-        fileName: '${items ? 'items-sold' : 'sales'}_${report.filePeriod}.xlsx',
+        fileName:
+            '${ref.read(salesItemsViewProvider) == 2
+                ? 'expenses'
+                : items
+                ? 'items-sold'
+                : 'sales'}_${report.filePeriod}.xlsx',
         bytes: bytes,
         mimeType:
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         dialogTitle: 'Save sales report',
       );
-      if (mounted && path != null) _message('Sales report saved.');
+      if (mounted && path != null) {
+        _message(
+          ref.read(salesItemsViewProvider) == 2
+              ? 'Expenses report saved.'
+              : 'Sales report saved.',
+        );
+      }
     } on SalesException catch (error) {
       if (mounted) _message(error.message);
     } catch (_) {
@@ -321,7 +338,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             'after discount; margin is profit ÷ net sales. Voided and '
             'refunded sales are excluded. A partial refund reduces both '
             'sales and profit. This estimate ignores rent, salaries and '
-            'other expenses.',
+            'other expenses. Net after expenses = estimated profit minus expenses. It is an estimate, not accounting. Inventory purchases are not expenses because their cost is counted when the items are sold.',
           ),
         ],
       ),
@@ -355,7 +372,9 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     final provider = rangeSalesProvider(_range);
     final report = ref.watch(provider);
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
-    final itemsView = ref.watch(salesItemsViewProvider);
+    final view = ref.watch(salesItemsViewProvider);
+    if (view == 2) return ExpensesScreen(range: _range, embedded: true);
+    final itemsView = view == 1;
     final start = _range.start ?? report.asData?.value.start;
     final end = _range.end;
     final period = start == null
@@ -449,6 +468,49 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                                     ),
                                   ),
                                 ],
+                              ),
+                              Consumer(
+                                builder: (context, ref, _) {
+                                  final start = _range.start ?? DateTime(2000);
+                                  final expenses = ref.watch(
+                                    expenseTotalProvider((
+                                      start: start,
+                                      end: _range.end,
+                                    )),
+                                  );
+                                  return expenses.when(
+                                    loading: () => const SizedBox.shrink(),
+                                    error: (_, _) => const SizedBox.shrink(),
+                                    data: (amount) => Column(
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Expanded(
+                                              child: Text('Expenses'),
+                                            ),
+                                            Text(pesos(amount)),
+                                          ],
+                                        ),
+                                        Row(
+                                          children: [
+                                            const Expanded(
+                                              child: Text('Net after expenses'),
+                                            ),
+                                            Text(
+                                              pesos(profit.profit - amount),
+                                              style: PosStyle.money.copyWith(
+                                                color:
+                                                    profit.profit - amount < 0
+                                                    ? PosStyle.heroLoss
+                                                    : PosStyle.heroProfit,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
                               ),
                             ],
                         ],
@@ -592,15 +654,16 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           if (admin && data.adminProfit != null) ...[
             SizedBox(
               width: double.infinity,
-              child: SegmentedButton<bool>(
+              child: SegmentedButton<int>(
                 segments: const [
-                  ButtonSegment(value: false, label: Text('Sales')),
-                  ButtonSegment(value: true, label: Text('Profit')),
+                  ButtonSegment(value: 0, label: Text('Sales')),
+                  ButtonSegment(value: 1, label: Text('Profit')),
+                  ButtonSegment(value: 2, label: Text('Expenses')),
                 ],
-                selected: {_showProfit},
+                selected: {_chartMode},
                 showSelectedIcon: false,
                 onSelectionChanged: (selection) =>
-                    setState(() => _showProfit = selection.single),
+                    setState(() => _chartMode = selection.single),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, PosStyle.target),
                 ),
@@ -611,7 +674,8 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
           _RangeChart(
             buckets: data.buckets,
             profitBuckets: data.adminProfit?.buckets ?? const [],
-            showProfit: _showProfit && admin && data.adminProfit != null,
+            expenseBuckets: data.expenseBuckets,
+            chartMode: _chartMode,
             selected: _highlight ?? data.buckets.last.start,
             onSelect: (date) => setState(() => _highlight = date),
           ),
@@ -740,7 +804,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                     runSpacing: PosStyle.small,
                     children: [
                       Text(posCount(item.quantity, 'unit')),
-                      PosLabeledMoney('Sales ', pesos(item.amount)),
+                      PosLabeledMoney('Gross ', pesos(item.gross)),
+                      PosLabeledMoney(
+                        'Discount ',
+                        pesos(item.gross - item.amount),
+                      ),
+                      PosLabeledMoney('Net ', pesos(item.amount)),
                       if (admin) ...[
                         PosLabeledMoney('Est. cost ', pesos(item.cost ?? 0)),
                         PosLabeledMoney(
@@ -832,13 +901,15 @@ class _RangeChart extends StatelessWidget {
   const _RangeChart({
     required this.buckets,
     required this.profitBuckets,
-    required this.showProfit,
+    required this.expenseBuckets,
+    required this.chartMode,
     required this.selected,
     required this.onSelect,
   });
   final List<SalesBucket> buckets;
   final List<ProfitBucket> profitBuckets;
-  final bool showProfit;
+  final List<SalesBucket> expenseBuckets;
+  final int chartMode;
   final DateTime selected;
   final ValueChanged<DateTime> onSelect;
 
@@ -859,13 +930,21 @@ class _RangeChart extends StatelessWidget {
       for (final bucket in buckets)
         (
           start: bucket.start,
-          value: showProfit
-              ? profitBuckets
-                        .where((profit) => profit.start == bucket.start)
-                        .firstOrNull
-                        ?.profit ??
-                    0
-              : bucket.total,
+          value: switch (chartMode) {
+            1 =>
+              profitBuckets
+                      .where((profit) => profit.start == bucket.start)
+                      .firstOrNull
+                      ?.profit ??
+                  0,
+            2 =>
+              expenseBuckets
+                      .where((expense) => expense.start == bucket.start)
+                      .firstOrNull
+                      ?.total ??
+                  0,
+            _ => bucket.total,
+          },
         ),
     ];
     final minValue = points.fold<int>(
@@ -975,7 +1054,7 @@ class _RangeChart extends StatelessWidget {
                         bottomPesos: bottomPesos,
                         plotRange: plotRange,
                         tickCount: tickValues.length,
-                        profit: showProfit,
+                        chartMode: chartMode,
                         label:
                             index % labelStride == 0 ||
                                 point.start == selected ||
@@ -1014,14 +1093,16 @@ class _RangeChart extends StatelessWidget {
     required int bottomPesos,
     required double plotRange,
     required int tickCount,
-    required bool profit,
+    required int chartMode,
     required String label,
   }) {
     final active = start == selected;
-    final color = profit
+    final color = chartMode == 1
         ? value < 0
               ? PosStyle.error
               : PosStyle.profit
+        : chartMode == 2
+        ? PosStyle.low
         : PosStyle.blue;
     final amount = _wholePesos((value / 100).round());
     final showAmount =

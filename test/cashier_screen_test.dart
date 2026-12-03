@@ -1,3 +1,6 @@
+import 'package:drift/native.dart';
+import 'package:pos_mobile/core/db/database_provider.dart';
+import 'package:pos_mobile/features/cashier/presentation/cashier_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +29,58 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Roboto-Variable.ttf'));
     await loader.load();
   });
+  testWidgets('admin applies ten percent in two taps and removes it', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(_SignedInAdmin.new),
+          databaseProvider.overrideWithValue(db),
+          cashierSearchProvider.overrideWith(
+            (ref, query) async => const [
+              Product(
+                id: 1,
+                name: 'Pad',
+                barcode: '001',
+                category: 'Engine',
+                cost: 7500,
+                price: 8000,
+                stock: 2,
+                lowStockLevel: 0,
+              ),
+            ],
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: CashierScreen())),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'Pad');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add Pad'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('% Discount'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10%'));
+    await tester.pumpAndSettle();
+    expect(find.text('-10%'), findsOneWidget);
+    expect(find.text('P72.00'), findsWidgets);
+    expect(find.text('Net unit price is below cost.'), findsOneWidget);
+    await tester.tap(find.text('-10%'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('% Discount'), findsOneWidget);
+    expect(find.text('Net unit price is below cost.'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('main screens fit a 360px display with enlarged text', (
     tester,
   ) async {
@@ -733,6 +788,15 @@ void main() {
       },
     );
   });
+}
+
+class _SignedInAdmin extends SessionController {
+  @override
+  Session build() => const Session(
+    user: LoginUser(1, 'Admin'),
+    role: UserRole.admin,
+    mustChangePin: false,
+  );
 }
 
 class _SignedInCashier extends SessionController {

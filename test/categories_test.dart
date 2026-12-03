@@ -41,6 +41,10 @@ void main() {
   test('version 6 category migration maps aliases and preserves unknown names', () async {
     final legacy = sqlite.sqlite3.openInMemory();
     legacy.execute('PRAGMA user_version = 6');
+    legacy.execute('CREATE TABLE sales(id INTEGER PRIMARY KEY)');
+    legacy.execute(
+      'CREATE TABLE sale_items(id INTEGER PRIMARY KEY,unit_price INTEGER,quantity INTEGER)',
+    );
     legacy.execute(
       'CREATE TABLE products (id INTEGER PRIMARY KEY, category TEXT NOT NULL)',
     );

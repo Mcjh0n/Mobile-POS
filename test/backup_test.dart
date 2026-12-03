@@ -78,6 +78,23 @@ void main() {
       await db.customStatement(
         "INSERT INTO stock_logs (user_id, product_id, product_name, previous_stock, new_stock, reason) VALUES (2, 1, 'Filter', 3, 2, 'Sale #1')",
       );
+      await db.customStatement(
+        'INSERT INTO expenses(expense_date,amount_centavos,category_id,note,created_by,client_request_id) '
+        'VALUES(?,?,?,?,?,?)',
+        [
+          DateTime.now().toUtc().toIso8601String(),
+          25000,
+          (await db
+                  .customSelect(
+                    "SELECT id FROM expense_categories WHERE name='Supplies'",
+                  )
+                  .getSingle())
+              .read<int>('id'),
+          'ice',
+          2,
+          'backup-expense-1',
+        ],
+      );
 
       final snapshot = await backup.createBackup();
       session = cashier;
@@ -94,7 +111,13 @@ void main() {
       session = admin;
       await settings.deactivateCashier(2);
       expect((await settings.cashiers()).single.active, isFalse);
-      for (final table in ['stock_logs', 'sale_items', 'sales', 'products']) {
+      for (final table in [
+        'stock_logs',
+        'sale_items',
+        'sales',
+        'products',
+        'expenses',
+      ]) {
         await db.customStatement('DELETE FROM $table');
       }
       await settings.saveShop((
@@ -119,12 +142,23 @@ void main() {
       final restored = (await settings.cashiers()).single;
       expect(restored.name, 'Ana Cruz');
       expect(restored.active, isTrue);
-      for (final table in ['stock_logs', 'sale_items', 'sales', 'products']) {
+      for (final table in [
+        'stock_logs',
+        'sale_items',
+        'sales',
+        'products',
+        'expenses',
+      ]) {
         final restored = await db
             .customSelect('SELECT COUNT(*) AS count FROM $table')
             .getSingle();
         expect(restored.read<int>('count'), 1, reason: table);
       }
+      final expense = await db
+          .customSelect('SELECT amount_centavos,note FROM expenses')
+          .getSingle();
+      expect(expense.read<int>('amount_centavos'), 25000);
+      expect(expense.read<String>('note'), 'ice');
     },
   );
 }

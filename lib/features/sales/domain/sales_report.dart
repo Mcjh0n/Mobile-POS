@@ -38,6 +38,8 @@ typedef SaleTransaction = ({
   String cashier,
   int total,
   int discount,
+  int gross,
+  int itemDiscount,
   int cash,
   int quantity,
   SaleReversal? reversal,

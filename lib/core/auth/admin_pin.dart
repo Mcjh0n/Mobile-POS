@@ -10,10 +10,12 @@ class PinCheckResult {
   const PinCheckResult({
     required this.accepted,
     this.message,
+    this.approverId,
     this.lockout = Duration.zero,
   });
 
   final bool accepted;
+  final int? approverId;
   final String? message;
   final Duration lockout;
 }
@@ -52,7 +54,7 @@ Future<PinCheckResult> verifyAdminPin(
       action: 'admin_pin_approved',
       target: 'Protected action',
     );
-    return const PinCheckResult(accepted: true);
+    return PinCheckResult(accepted: true, approverId: admin.read<int>('id'));
   }
   final failed = await lockouts.failed(scope, 0);
   await writeAuditLog(
