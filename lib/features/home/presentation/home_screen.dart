@@ -6,9 +6,12 @@ import '../../../core/theme/app_theme.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/domain/product.dart';
+import '../../inventory/domain/inventory_value.dart';
+import '../../settings/data/settings_repository.dart';
 import '../../inventory/presentation/quick_add_stock_sheet.dart';
 import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sales_report.dart';
+import '../../sales/domain/sales_range.dart';
 import '../../sales/presentation/sales_screen.dart';
 import '../../expenses/data/expense_repository.dart';
 
@@ -17,77 +20,114 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final today = ref.watch(salesReportProvider(SalesPeriod.daily));
-    final recent = ref.watch(salesReportProvider(SalesPeriod.total));
     final products = ref.watch(inventoryProductsProvider);
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
+    final today = admin
+        ? ref.watch(salesReportProvider(SalesPeriod.daily))
+        : null;
+    final day = localDay(DateTime.now());
+    final cashierRecent = cashierSalesProvider(
+      SalesRange(nextDay(day, -6), day),
+    );
+    final adminRecent = salesReportProvider(SalesPeriod.total);
+    final recent = admin
+        ? ref.watch(adminRecent).whenData((report) => report.transactions)
+        : ref.watch(cashierRecent).whenData((report) => report.transactions);
     return ListView(
       padding: posPagePadding(context),
       children: [
-        today.when(
-          loading: PosSkeleton.new,
-          error: (_, _) => PosState(
-            'Could not load today’s sales.',
-            Icons.error_outline,
-            onRetry: () =>
-                ref.invalidate(salesReportProvider(SalesPeriod.daily)),
-          ),
-          data: (report) => PosSurface(
-            hero: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Sales today'),
-                Text(pesos(report.total), style: PosStyle.heroTotal),
-                const SizedBox(height: PosStyle.small),
-                Text(posCount(report.count, 'transaction')),
-                if (admin && report.adminProfit != null)
-                  Text(
-                    'Est. profit today ${pesos(report.adminProfit!.profit)}',
-                  ),
-                if (admin)
-                  Consumer(
-                    builder: (context, ref, _) {
-                      final date = DateTime(
-                        DateTime.now().year,
-                        DateTime.now().month,
-                        DateTime.now().day,
-                      );
-                      final expenses = ref.watch(
-                        expenseTotalProvider((start: date, end: date)),
-                      );
-                      return expenses.maybeWhen(
-                        data: (amount) => Text(
-                          'Expenses today ${pesos(amount)}',
-                          style: PosStyle.subtitle,
-                        ),
-                        orElse: () => const SizedBox.shrink(),
-                      );
-                    },
-                  ),
-                const SizedBox(height: PosStyle.gap),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: PosStyle.white,
-                    foregroundColor: PosStyle.blue,
-                  ),
-                  onPressed: () => context.go('/cashier'),
-                  icon: const Icon(Icons.add_shopping_cart_outlined),
-                  label: const Text('New Sale'),
-                ),
-                const SizedBox(height: PosStyle.small),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: PosStyle.blue,
-                    foregroundColor: PosStyle.white,
-                  ),
-                  onPressed: () => context.push('/expenses'),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add expense'),
-                ),
-              ],
+        if (today != null)
+          today.when(
+            loading: PosSkeleton.new,
+            error: (_, _) => PosState(
+              'Could not load today’s sales.',
+              Icons.error_outline,
+              onRetry: () =>
+                  ref.invalidate(salesReportProvider(SalesPeriod.daily)),
+            ),
+            data: (report) => PosSurface(
+              hero: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Sales today'),
+                  Text(pesos(report.total), style: PosStyle.heroTotal),
+                  const SizedBox(height: PosStyle.small),
+                  Text(posCount(report.count, 'transaction')),
+                  if (admin && report.adminProfit != null)
+                    Text(
+                      'Est. profit today ${pesos(report.adminProfit!.profit)}',
+                      style: PosStyle.body.copyWith(
+                        color: const Color(0xFFE5E7EB),
+                      ),
+                    ),
+                  if (admin &&
+                      ref.watch(inventoryDisplayProvider).value?.showOnHome ==
+                          true)
+                    if (ref
+                            .watch(inventoryValueProvider(allInventoryValue))
+                            .asData
+                            ?.value
+                        case final inventory?)
+                      Text(
+                        'Inventory value ${pesos(inventory.cost)}',
+                        style: PosStyle.body.copyWith(color: PosStyle.white),
+                      ),
+                  if (admin)
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final date = DateTime(
+                          DateTime.now().year,
+                          DateTime.now().month,
+                          DateTime.now().day,
+                        );
+                        final expenses = ref.watch(
+                          expenseTotalProvider((start: date, end: date)),
+                        );
+                        return expenses.maybeWhen(
+                          data: (amount) => Text(
+                            'Expenses today ${pesos(amount)}',
+                            style: PosStyle.body.copyWith(
+                              color: const Color(0xFFE5E7EB),
+                            ),
+                          ),
+                          orElse: () => const SizedBox.shrink(),
+                        );
+                      },
+                    ),
+                ],
+              ),
             ),
           ),
+        const SizedBox(height: PosStyle.gap),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: PosStyle.blue,
+                  foregroundColor: PosStyle.white,
+                  minimumSize: const Size.fromHeight(PosStyle.target),
+                ),
+                onPressed: () => context.go('/cashier'),
+                icon: const Icon(Icons.add_shopping_cart_outlined),
+                label: const Text('New sale'),
+              ),
+            ),
+            const SizedBox(width: PosStyle.gap),
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: PosStyle.white,
+                  foregroundColor: PosStyle.ink,
+                  minimumSize: const Size.fromHeight(PosStyle.target),
+                ),
+                onPressed: () => context.push('/expenses'),
+                icon: const Icon(Icons.add),
+                label: const Text('Add expense'),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: PosStyle.gap),
         _Section('Low Stock', onMore: () => showLowStockAlerts(context)),
@@ -128,14 +168,19 @@ class HomeScreen extends ConsumerWidget {
           error: (_, _) => PosState(
             'Could not load recent sales.',
             Icons.error_outline,
-            onRetry: () =>
-                ref.invalidate(salesReportProvider(SalesPeriod.total)),
+            onRetry: () {
+              if (admin) {
+                ref.invalidate(adminRecent);
+              } else {
+                ref.invalidate(cashierRecent);
+              }
+            },
           ),
-          data: (report) => report.transactions.isEmpty
+          data: (receipts) => receipts.isEmpty
               ? const PosState('No sales yet.', Icons.receipt_long_outlined)
               : Column(
                   children: [
-                    for (final sale in report.transactions.take(4))
+                    for (final sale in receipts.take(4))
                       Padding(
                         padding: const EdgeInsets.only(bottom: PosStyle.small),
                         child: SaleCard(sale: sale),
@@ -148,9 +193,9 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-void showLowStockAlerts(BuildContext context) {
+Future<void> showLowStockAlerts(BuildContext context) async {
   final pageContext = context;
-  showPosSheet<void>(
+  final destination = await showPosSheet<String>(
     context: context,
     builder: (context) => Consumer(
       builder: (context, ref, _) {
@@ -160,10 +205,7 @@ void showLowStockAlerts(BuildContext context) {
         final low =
             products.asData?.value.where((item) => item.isLow).toList() ??
             const <Product>[];
-        void open(String path) {
-          Navigator.pop(context);
-          if (pageContext.mounted) pageContext.push(path);
-        }
+        void open(String path) => Navigator.pop(context, path);
 
         return SafeArea(
           top: false,
@@ -222,6 +264,11 @@ void showLowStockAlerts(BuildContext context) {
       },
     ),
   );
+  if (destination != null && pageContext.mounted) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (pageContext.mounted) pageContext.push(destination);
+    });
+  }
 }
 
 class _Section extends StatelessWidget {

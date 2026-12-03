@@ -18,20 +18,23 @@ Future<void> openQuickAddStock(
     builder: (_) => QuickAddStockSheet(product: product),
   );
   if (change == null || !context.mounted) return;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 8),
-        content: Text(
-          'Added ${change.quantity} to ${change.productName} (now ${change.stock})',
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text(
+            'Added ${change.quantity} to ${change.productName} (now ${change.stock})',
+          ),
+          action: SnackBarAction(
+            label: 'UNDO',
+            onPressed: () => _undoRestock(context, ref, change.logId),
+          ),
         ),
-        action: SnackBarAction(
-          label: 'UNDO',
-          onPressed: () => _undoRestock(context, ref, change.logId),
-        ),
-      ),
-    );
+      );
+  });
 }
 
 Future<void> _undoRestock(

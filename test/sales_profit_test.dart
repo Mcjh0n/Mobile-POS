@@ -160,18 +160,28 @@ void main() {
     expect(report.adminProfit?.profit, 10000);
 
     session = cashier;
-    final cashierReport = await sales.rangeReport(range);
-    expect(cashierReport.adminProfit, isNull);
+    await expectLater(sales.rangeReport(range), throwsA(isA<SalesException>()));
+    await expectLater(
+      sales.report(SalesPeriod.daily),
+      throwsA(isA<SalesException>()),
+    );
+    final wideRequest = SalesRange(null, day);
+    expect((await sales.cashierSales(wideRequest)).transactions, hasLength(2));
+    expect((await sales.receiptForReprint(discounted.id)).duplicate, isTrue);
+    final outsideWindow = nextDay(day, -7);
+    await db.customStatement('UPDATE sales SET created_at = ? WHERE id = ?', [
+      outsideWindow.toUtc().toString().substring(0, 19),
+      loss.id,
+    ]);
     expect(
-      cashierReport.items.every(
-        (item) => item.cost == null && item.profit == null,
-      ),
-      isTrue,
+      (await sales.cashierSales(wideRequest)).transactions.single.id,
+      discounted.id,
     );
     expect(
-      (await sales.report(SalesPeriod.daily, now: now)).adminProfit,
-      isNull,
+      (await sales.cashierSales(SalesRange(null, outsideWindow))).transactions,
+      isEmpty,
     );
+    await expectLater(sales.detail(loss.id), throwsA(isA<SalesException>()));
     expect((await sales.detail(discounted.id)).adminProfit, isNull);
     await expectLater(
       sales.exportRange(range, items: true),
@@ -181,6 +191,16 @@ void main() {
       sales.exportExcel(SalesPeriod.daily),
       throwsA(isA<SalesException>()),
     );
+    await expectLater(
+      sales.reverse(discounted.id, SaleReversal.voided, '8642'),
+      throwsA(isA<SalesException>()),
+    );
+    await sales.reverse(discounted.id, SaleReversal.voided, '2468');
+    expect(
+      (await sales.detail(discounted.id)).sale.reversal,
+      SaleReversal.voided,
+    );
+    expect((await sales.cashierSales(wideRequest)).items, isEmpty);
   });
 
   test('missing unit costs are counted for the admin notice', () async {

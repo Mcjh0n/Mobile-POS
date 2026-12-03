@@ -11,6 +11,7 @@ import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/presentation/product_editor.dart';
 import 'package:pos_mobile/features/sales/data/sales_repository.dart';
 import 'package:pos_mobile/features/sales/domain/sales_report.dart';
+import 'package:pos_mobile/features/sales/domain/sales_range.dart';
 import 'package:pos_mobile/features/settings/data/settings_repository.dart';
 import 'package:pos_mobile/main.dart' as app;
 
@@ -204,7 +205,11 @@ void main() {
     );
     expect(sale.total, 2325);
     expect(sale.change, 175);
-    expect((await sales.report(SalesPeriod.total)).count, 1);
+    expect(
+      (await sales.cashierSales(SalesRange(null, DateTime.now()))).transactions
+          .where((sale) => sale.reversal == null),
+      hasLength(1),
+    );
   }, timeout: const Timeout(Duration(minutes: 6)));
 }
 

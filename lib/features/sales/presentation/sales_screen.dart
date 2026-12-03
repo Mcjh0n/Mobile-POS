@@ -13,6 +13,7 @@ import '../../inventory/domain/product.dart';
 import '../data/sales_repository.dart';
 import '../domain/sales_range.dart';
 import '../domain/sales_report.dart';
+import 'sales_period_picker.dart';
 
 const _months = [
   'Jan',
@@ -43,13 +44,11 @@ enum _Quick {
   week('Last 7 days'),
   month('This month'),
   all('All time'),
-  custom('Pick date or range...');
+  custom('Pick date');
 
   const _Quick(this.label);
   final String label;
 }
-
-enum _CalendarMode { single, range }
 
 enum _Sort {
   quantity('Most sold'),
@@ -77,6 +76,9 @@ class SalesViewSegmentedControl extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(sessionProvider)?.isAdmin != true) {
+      return const SizedBox.shrink();
+    }
     final view = ref.watch(salesItemsViewProvider);
     return Container(
       key: const ValueKey('sales-view-segmented-control'),
@@ -144,6 +146,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   _Quick _quick = _Quick.today;
   _Sort _sort = _Sort.quantity;
   int _chartMode = 0;
+  bool _cashierItems = false;
+  bool _cashierSortByName = false;
+  String _receiptSearch = '';
+  String _productSearch = '';
+  SalesRange? _cashierRange;
+  String _cashierPeriod = 'Today';
   bool _exporting = false;
   String _search = '';
   DateTime? _highlight;
@@ -155,120 +163,21 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     _range = SalesRange(today, today);
   }
 
-  Future<void> _select(_Quick quick) async {
-    if (quick == _Quick.custom) {
-      await _pickCustomDate();
-      return;
-    }
-    _applyPreset(quick);
-  }
-
-  void _applyPreset(_Quick quick) {
-    final now = localDay(DateTime.now());
-    final start = switch (quick) {
-      _Quick.today => now,
-      _Quick.yesterday => nextDay(now, -1),
-      _Quick.week => nextDay(now, -6),
-      _Quick.month => DateTime(now.year, now.month),
-      _ => null,
-    };
-    _update(quick, SalesRange(start, quick == _Quick.yesterday ? start! : now));
-  }
-
   Future<void> _showPeriodOptions() async {
-    final quick = await showPosSheet<_Quick>(
+    final selection = await showSalesPeriodPicker(
       context: context,
-      builder: (sheetContext) => ListView(
-        shrinkWrap: true,
-        padding: PosStyle.page,
-        children: [
-          Text('Select period', style: PosStyle.section),
-          const SizedBox(height: PosStyle.gap),
-          RadioGroup<_Quick>(
-            groupValue: _quick,
-            onChanged: (value) {
-              if (value != null) Navigator.pop(sheetContext, value);
-            },
-            child: Column(
-              children: [
-                for (final option in _Quick.values)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 56),
-                    child: RadioListTile<_Quick>(
-                      key: ValueKey('sales-period-option-${option.name}'),
-                      value: option,
-                      title: Text(option.label, style: PosStyle.body),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: PosStyle.small,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      current: _range,
     );
-    if (quick != null && mounted) await _select(quick);
-  }
-
-  Future<void> _pickCustomDate() async {
-    final mode = await showPosSheet<_CalendarMode>(
-      context: context,
-      builder: (sheetContext) => ListView(
-        shrinkWrap: true,
-        padding: PosStyle.page,
-        children: [
-          Text('Pick date or range', style: PosStyle.section),
-          const SizedBox(height: PosStyle.gap),
-          ListTile(
-            leading: const Icon(Icons.event_outlined),
-            minTileHeight: 56,
-            title: const Text('One date', style: PosStyle.body),
-            onTap: () => Navigator.pop(sheetContext, _CalendarMode.single),
-          ),
-          ListTile(
-            leading: const Icon(Icons.date_range_outlined),
-            minTileHeight: 56,
-            title: const Text('Date range', style: PosStyle.body),
-            onTap: () => Navigator.pop(sheetContext, _CalendarMode.range),
-          ),
-        ],
-      ),
-    );
-    if (mode == null || !mounted) return;
-    final now = localDay(DateTime.now());
-    final earliest = DateTime(1970);
-    if (mode == _CalendarMode.single) {
-      final date = await showDatePicker(
-        context: context,
-        useRootNavigator: true,
-        firstDate: earliest,
-        lastDate: now,
-        initialDate: _range.end,
-        confirmText: 'Apply',
-        cancelText: 'Cancel',
-      );
-      if (date != null && mounted) {
-        _update(_Quick.custom, SalesRange(date, date));
-      }
-      return;
-    }
-    final dates = await showDateRangePicker(
-      context: context,
-      useRootNavigator: true,
-      firstDate: earliest,
-      lastDate: now,
-      initialDateRange: DateTimeRange(
-        start: _range.start ?? _range.end,
-        end: _range.end,
-      ),
-      confirmText: 'Apply',
-      cancelText: 'Cancel',
-    );
-    if (dates != null && mounted) {
-      _update(_Quick.custom, SalesRange(dates.start, dates.end));
-    }
+    if (selection == null || !mounted) return;
+    final quick = switch (selection.label) {
+      'Today' => _Quick.today,
+      'Yesterday' => _Quick.yesterday,
+      'Last 7 days' => _Quick.week,
+      'This month' => _Quick.month,
+      'All time' => _Quick.all,
+      _ => _Quick.custom,
+    };
+    _update(quick, selection.range);
   }
 
   void _update(_Quick quick, SalesRange range) {
@@ -369,9 +278,10 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final admin = ref.watch(sessionProvider)?.isAdmin == true;
+    if (!admin) return _cashierView();
     final provider = rangeSalesProvider(_range);
     final report = ref.watch(provider);
-    final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final view = ref.watch(salesItemsViewProvider);
     if (view == 2) return ExpensesScreen(range: _range, embedded: true);
     final itemsView = view == 1;
@@ -531,6 +441,152 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         ],
       ),
     );
+  }
+
+  Widget _cashierView() {
+    final today = localDay(DateTime.now());
+    final range = _cashierRange ?? SalesRange(today, today);
+    final data = ref.watch(cashierSalesProvider(range));
+    return ListView(
+      padding: posPagePadding(context),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _cashierItems
+                  ? OutlinedButton(
+                      onPressed: () => setState(() => _cashierItems = false),
+                      child: const Text('Transactions'),
+                    )
+                  : FilledButton(
+                      onPressed: () {},
+                      child: const Text('Transactions'),
+                    ),
+            ),
+            const SizedBox(width: PosStyle.small),
+            Expanded(
+              child: !_cashierItems
+                  ? OutlinedButton(
+                      onPressed: () => setState(() => _cashierItems = true),
+                      child: const Text('Items Sold'),
+                    )
+                  : FilledButton(
+                      onPressed: () {},
+                      child: const Text('Items Sold'),
+                    ),
+            ),
+          ],
+        ),
+        const SizedBox(height: PosStyle.gap),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final selected = await showSalesPeriodPicker(
+              context: context,
+              current: range,
+              cashier: true,
+            );
+            if (!mounted || selected == null) return;
+            setState(() {
+              _cashierPeriod = selected.label;
+              _cashierRange = selected.range;
+            });
+          },
+          icon: const Icon(Icons.calendar_today_outlined),
+          label: Text(_cashierPeriod),
+        ),
+        const SizedBox(height: PosStyle.gap),
+        TextFormField(
+          key: ValueKey(_cashierItems),
+          initialValue: _cashierItems ? _productSearch : _receiptSearch,
+          keyboardType: _cashierItems
+              ? TextInputType.text
+              : TextInputType.number,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            labelText: _cashierItems
+                ? 'Search name or barcode'
+                : 'Search receipt number',
+          ),
+          onChanged: (value) => setState(() {
+            if (_cashierItems) {
+              _productSearch = value;
+            } else {
+              _receiptSearch = value;
+            }
+          }),
+        ),
+        if (_cashierItems)
+          Align(
+            alignment: Alignment.centerRight,
+            child: PopupMenuButton<bool>(
+              tooltip: 'Sort items',
+              onSelected: (value) => setState(() => _cashierSortByName = value),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: false, child: Text('Most sold')),
+                PopupMenuItem(value: true, child: Text('A-Z')),
+              ],
+              child: Padding(
+                padding: PosStyle.page,
+                child: Text(_cashierSortByName ? 'A-Z' : 'Most sold'),
+              ),
+            ),
+          ),
+        const SizedBox(height: PosStyle.gap),
+        ...data.when(
+          loading: () => [const PosSkeleton()],
+          error: (_, _) => [
+            PosState(
+              'Could not load sales.',
+              Icons.error_outline,
+              onRetry: () => ref.invalidate(cashierSalesProvider(range)),
+            ),
+          ],
+          data: (sales) => _cashierItems
+              ? _cashierItemRows(sales.items)
+              : _cashierReceiptRows(sales.transactions),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _cashierReceiptRows(List<SaleTransaction> transactions) {
+    final search = _receiptSearch.trim().replaceFirst(RegExp(r'^#'), '');
+    final results = transactions.where(
+      (sale) => sale.id.toString().contains(search),
+    );
+    return [
+      if (results.isEmpty)
+        const PosState('No matching receipts', Icons.receipt_long_outlined),
+      for (final sale in results) SaleCard(sale: sale),
+    ];
+  }
+
+  List<Widget> _cashierItemRows(List<CashierSoldItem> items) {
+    final search = _productSearch.trim().toLowerCase();
+    final results = items
+        .where(
+          (item) =>
+              item.name.toLowerCase().contains(search) ||
+              (item.barcode?.toLowerCase().contains(search) ?? false),
+        )
+        .toList();
+    if (_cashierSortByName) {
+      results.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+    }
+    return [
+      if (results.isEmpty)
+        const PosState('No matching items', Icons.inventory_2_outlined),
+      for (final item in results)
+        Card(
+          child: ListTile(
+            title: Text(item.name),
+            subtitle: Text(item.category),
+            trailing: Text(posCount(item.quantity, 'unit')),
+          ),
+        ),
+    ];
   }
 
   Widget _filters(
@@ -833,28 +889,32 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     ];
   }
 
-  void _details(SoldItem item) => showPosSheet<void>(
-    context: context,
-    builder: (context) => ListView(
-      shrinkWrap: true,
-      padding: PosStyle.page,
-      children: [
-        Text(item.name, style: PosStyle.section),
-        for (final sale in item.sales)
-          ListTile(
-            title: Text(saleDateTime(context, sale.date)),
-            subtitle: PosLabeledMoney(
-              '${sale.cashier} · ${posCount(sale.quantity, 'unit')} · ',
-              pesos(sale.amount),
+  Future<void> _details(SoldItem item) async {
+    final receiptId = await showPosSheet<int>(
+      context: context,
+      builder: (sheetContext) => ListView(
+        shrinkWrap: true,
+        padding: PosStyle.page,
+        children: [
+          Text(item.name, style: PosStyle.section),
+          for (final sale in item.sales)
+            ListTile(
+              title: Text(saleDateTime(sheetContext, sale.date)),
+              subtitle: PosLabeledMoney(
+                '${sale.cashier} · ${posCount(sale.quantity, 'unit')} · ',
+                pesos(sale.amount),
+              ),
+              onTap: () => Navigator.pop(sheetContext, sale.receiptId),
             ),
-            onTap: () {
-              Navigator.pop(context);
-              this.context.push('/sales/${sale.receiptId}');
-            },
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+    if (receiptId != null && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.push('/sales/$receiptId');
+      });
+    }
+  }
 }
 
 class _SalesFilterHeader extends SliverPersistentHeaderDelegate {

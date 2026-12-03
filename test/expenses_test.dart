@@ -1,6 +1,11 @@
 import 'package:drift/native.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pos_mobile/core/db/database_provider.dart';
+import 'package:pos_mobile/features/auth/data/authentication.dart';
+import 'package:pos_mobile/features/sales/data/sales_repository.dart';
+import 'package:pos_mobile/features/sales/domain/sales_report.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/expenses/data/expense_repository.dart';
@@ -82,16 +87,17 @@ void main() {
         ),
         throwsA(isA<ExpenseException>()),
       );
-      expect(
-        (await repo.list(
-          start: DateTime(2000),
-          end: DateTime(
-            today.year,
-            today.month,
-            today.day,
-          ).subtract(const Duration(days: 1)),
-        )).total,
-        15000,
+      await expectLater(
+        repo.list(start: DateTime(2000), end: today),
+        throwsA(isA<ExpenseException>()),
+      );
+      await expectLater(
+        repo.total(start: DateTime(2000), end: today),
+        throwsA(isA<ExpenseException>()),
+      );
+      await expectLater(
+        repo.export(SalesRange(null, today)),
+        throwsA(isA<ExpenseException>()),
       );
       await expectLater(
         repo.edit(
@@ -139,8 +145,41 @@ void main() {
         ).subtract(const Duration(days: 1)),
       );
       current = cashier;
-      final cashierView = await repo.list(start: DateTime(2000), end: today);
-      expect(cashierView.entries.map((expense) => expense.note), ['ice']);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          sessionProvider.overrideWith(() => _CashierSession(cashier)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final deniedSales = throwsA(isA<SalesException>());
+      final deniedExpenses = throwsA(isA<ExpenseException>());
+      await expectLater(
+        container.read(rangeSalesProvider(SalesRange(null, today)).future),
+        deniedSales,
+      );
+      await expectLater(
+        container.read(salesReportProvider(SalesPeriod.daily).future),
+        deniedSales,
+      );
+      await expectLater(
+        container.read(
+          expensesProvider((start: today, end: today, page: 0)).future,
+        ),
+        deniedExpenses,
+      );
+      await expectLater(
+        container.read(expenseTotalProvider((start: today, end: today)).future),
+        deniedExpenses,
+      );
+      expect(
+        (await container.read(ownExpensesTodayProvider(0).future))
+            .map((row) => row.note),
+        ['ice'],
+      );
+      final cashierView = await repo.ownToday();
+      expect(cashierView.map((expense) => expense.note), ['ice']);
       current = admin;
       await expectLater(
         adminRepo.save(
@@ -240,4 +279,12 @@ void main() {
       );
     },
   );
+}
+
+class _CashierSession extends SessionController {
+  _CashierSession(this.session);
+  final Session session;
+
+  @override
+  Session build() => session;
 }

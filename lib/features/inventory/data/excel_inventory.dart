@@ -4,6 +4,7 @@ import 'package:excel/excel.dart';
 
 import '../../../core/utils/excel_utils.dart';
 import '../domain/product.dart';
+import '../domain/inventory_value.dart';
 
 const inventoryColumns = [
   'name',
@@ -101,6 +102,7 @@ List<ImportRow> previewWorkbook(Uint8List bytes) {
 Uint8List exportInventoryWorkbook(
   List<Product> products, {
   List<({String name, bool active})>? categories,
+  InventoryValue? totals,
 }) {
   final workbook = Excel.createExcel();
   final sheet = workbook['Sheet1'];
@@ -115,8 +117,8 @@ Uint8List exportInventoryWorkbook(
       'Low stock alert at',
       'Unit price (PHP)',
       'Cost (PHP)',
-      'Stock cost value (PHP)',
-      'Potential sales value (PHP)',
+      'Total cost (PHP)',
+      'Retail value (PHP)',
     ].map(TextCellValue.new).toList(),
   );
   for (var index = 0; index < products.length; index++) {
@@ -129,9 +131,9 @@ Uint8List exportInventoryWorkbook(
       IntCellValue(product.stock),
       IntCellValue(product.lowStockLevel),
       excelPesos(product.price),
-      excelPesos(product.cost!),
-      FormulaCellValue('D$excelRow*G$excelRow'),
-      FormulaCellValue('D$excelRow*F$excelRow'),
+      excelPesos(product.cost ?? 0),
+      FormulaCellValue('MAX(D$excelRow,0)*G$excelRow'),
+      FormulaCellValue('MAX(D$excelRow,0)*F$excelRow'),
     ]);
   }
   final totalRow = firstDataRow + products.length;
@@ -139,7 +141,9 @@ Uint8List exportInventoryWorkbook(
     TextCellValue('TOTAL'),
     null,
     null,
-    excelSum(3, firstDataRow, totalRow - 1),
+    products.isEmpty
+        ? FormulaCellValue('SUM(0)')
+        : FormulaCellValue('SUMIF(D2:D$totalRow,">0")'),
     null,
     null,
     null,
@@ -176,6 +180,46 @@ Uint8List exportInventoryWorkbook(
     rowCount: reference.length + 1,
     moneyColumns: const [],
   );
+  if (totals != null) {
+    final summary = workbook['Summary'];
+    summary.appendRow([
+      for (final label in [
+        'Category',
+        'Products',
+        'Units',
+        'Total cost (PHP)',
+        'Retail value (PHP)',
+        'Potential profit (PHP)',
+      ])
+        TextCellValue(label),
+    ]);
+    summary.appendRow([
+      TextCellValue('All products'),
+      IntCellValue(totals.products),
+      IntCellValue(totals.units),
+      excelPesos(totals.cost),
+      excelPesos(totals.retail),
+      excelPesos(totals.potentialProfit),
+    ]);
+    for (final category in totals.categories) {
+      summary.appendRow([
+        safeExcelText(category.name),
+        IntCellValue(category.products),
+        IntCellValue(category.units),
+        excelPesos(category.cost),
+        excelPesos(category.retail),
+        excelPesos(category.retail - category.cost),
+      ]);
+    }
+    formatExcelHeader(summary, 0, 6);
+    boldExcelRow(summary, 1, 6);
+    formatExcelColumns(
+      summary,
+      firstRow: 1,
+      rowCount: summary.maxRows,
+      moneyColumns: [3, 4, 5],
+    );
+  }
   return encodeExcel(workbook, frozenRows: const {1: 1});
 }
 

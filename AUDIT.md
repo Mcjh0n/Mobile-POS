@@ -4,16 +4,34 @@
 
 **Decision:** Pilot one shop, one register and products sold by the piece. The checkout transaction, integer money and historical receipts are sound foundations. Do not promise shared stock, customer credit or weighted quantities on the present model.
 
+## Project handoff
+
+JRT Sales is an Android-first, offline POS written in Flutter. Riverpod provides session and feature state, go_router handles navigation, and Drift runs the local SQLite database. Feature folders under lib/features contain screens, domain types and repositories. Shared authentication, database, routing and theme code live in lib/core. This audit describes the local working tree, including uncommitted changes. It does not identify what is installed on a particular phone.
+
+| Workflow | Code to read first |
+|---|---|
+| Startup and access | lib/main.dart, lib/core/router/app_router.dart, lib/core/auth/route_access.dart and lib/features/auth/data/authentication.dart connect startup, session and role checks. |
+| Checkout to receipt | cashier_screen.dart passes the cart, discounts, payment and request ID to checkout_repository.dart. The repository validates the sale, commits stock changes through stock_repository.dart, then returns the stored receipt. receipt_screen.dart and printer_repository.dart handle sharing and printing. |
+| Products and stock | inventory_repository.dart owns product edits. category_repository.dart handles category management. stock_repository.dart applies stock changes and writes stock logs. Inventory valuation has separate domain and presentation files under inventory. |
+| Sales and expenses | sales_repository.dart and range_reports.dart handle reporting, receipt lookup and reversals. expense_repository.dart handles expenses, categories, voids and exports. |
+| Backup and upgrade | lib/core/db/app_database.dart defines tables, indexes and schema upgrades. backup_repository.dart validates and restores SQLite backups. RELEASE.md documents Android signing and updates. |
+
+### Using this audit with Claude
+
+Share this file and AGENTS.md for architecture discussions. For implementation, provide the relevant repository, screen, schema and test files, or give Claude access to the repository at the intended revision. For example, include test/checkout_test.dart for checkout or test/backup_test.dart and test/demo_restore_test.dart for restore. File names above are repository search terms. Live shop databases and signing credentials are unnecessary for this handoff.
+
+> Summarize the current checkout, stock and reporting flow. Distinguish implemented behavior from proposals in the audit. For each change you propose, identify the source and tests you need to inspect. Treat the code at the supplied revision as authoritative.
+
 ## 1. Retail data model — Needs work · large
 
-lib/core/db/app_database.dart defines schema 10. Local integer keys join users, products, categories, sales, lines, reversals and stock logs. Money is integer centavos; quantities, minimums and stock changes are whole integers. Products have name, barcode, category, price, cost and stock. No required engine or vehicle-fitment fields. Category ID coexists with legacy category text. Archiving products, hiding categories and deactivating users preserve some references, but physical deletion is still possible. Event creation dates are not a general updated_at, deleted_at or revision scheme.
+lib/core/db/app_database.dart defines schema 13. Local integer keys join users, products, categories, sales, lines, reversals and stock logs. Money is integer centavos; quantities, minimums and stock changes are whole integers. Products have name, barcode, category, price, cost and stock. No required engine or vehicle-fitment fields. Category ID coexists with legacy category text. Archiving products, hiding categories and deactivating users preserve some references, but physical deletion is still possible. Event creation dates are not a general updated_at, deleted_at or revision scheme.
 
 | Capability | Current blocker and proposed model | Effort |
 |---|---|---|
 | Units and packs | lib/features/inventory/domain/product.dart and lib/features/cashier/domain/receipt.dart assume integral counts. Add a base unit, fixed quantity scale, pack conversions and line rounding. Snapshot unit sold on receipts and refunds. | Large |
 | Variants | One SKU has one barcode, balance and cost. Separate products work today. Add variant attributes and parent product while keeping each sellable SKU independent. | Medium |
 | Utang | Receipt customer text cannot reconcile balances. Add customer identity, credit charges, repayments, split tender and a receivables ledger. | Large |
-| Expenses | No expense postings or categories. Keep operating expenses distinct from gross profit. | Medium |
+| Expenses | Expense entries and categories exist, including voids and reporting. Cash drawer reconciliation and a full accounting ledger remain separate work. | Small to retain, large to extend |
 | Cash drawer | Tender and change on sales cannot explain the opening float, paid-outs or counted close. Add register shifts and cash movements. | Large |
 | Expiry | No received lots, expiry dates or lot-level depletion and returns. | Large |
 | Branches | One settings row and one balance per product. Add location-specific balances, transfers, register identity and scoped permissions. | Large |
@@ -31,7 +49,7 @@ lib/core/db/app_database.dart, lib/core/db/stock_repository.dart and lib/feature
 
 **Ready locally:** CheckoutRepository.checkout rereads product price and available stock, rejects duplicate lines and guards subtotal overflow. The sale, lines with unit-cost snapshots, StockRepository deductions/logs and encoded receipt commit in one transaction. Printing and sharing run afterward. Reprint from the snapshot. Legacy cost backfills are estimates; missing costs can overstate gross profit. See lib/features/sales/data/range_reports.dart and lib/features/cashier/domain/receipt.dart.
 
-**Gaps:** No durable checkout request ID distinguishes a retry after commit from a second purchase. A lost success response or failed post-commit refresh can encourage duplicate sales despite atomic writes. lib/features/sales/data/sales_repository.dart reverse() restores stock and records a single reversal atomically. A missing legacy product blocks the reversal. The public command reverses an entire sale. Report arithmetic accommodating a lowered net total does not implement partial returns of selected units. Specify refunded units, restockability, allocated discount and original cost. Local transactions do not arbitrate disconnected devices. lib/features/backup/data/backup_repository.dart records restore audit after applying data, so a subsequent audit error can obscure successful replacement.
+**Gaps:** The cashier supplies a request ID. A unique database index and payload check let checkout return the saved receipt when the same request is retried. The ID lives in screen state and the repository argument is optional. Verify recovery across process death and callers without a request ID. lib/features/sales/data/sales_repository.dart reverse() restores stock and records a single reversal atomically. A missing legacy product blocks the reversal. The public command reverses an entire sale. Report arithmetic accommodating a lowered net total does not implement partial returns of selected units. Specify refunded units, restockability, allocated discount and original cost. Local transactions do not arbitrate disconnected devices. lib/features/backup/data/backup_repository.dart records restore audit after applying data, so a subsequent audit error can obscure successful replacement.
 
 ## 4. Business text, money and language — Needs work · medium
 
@@ -52,7 +70,7 @@ Page headers by (created_at,id); separate aggregate queries from list and on-tap
 
 lib/core/auth/route_access.dart and lib/core/router/app_router.dart guard navigation. Inventory excludes cost from cashier projections; Sales omits admin-profit data; checkout reads cost internally to snapshot it. Repository session checks protect stock, accounts, backup and export. The trusted local process can access lib/core/db/database_provider.dart directly; none of these checks substitute for future server-side tenant authorization.
 
-**High priority:** lib/core/auth/admin_pin.dart writes failed attempts and lockout audit through the supplied database. checkout_repository.dart (cashier discount) and sales_repository.dart (reversal) call it inside their business transaction and throw on rejection. The rollback can discard failure accounting too. This is a throttling gap on a cashier-reachable path, not evidence that a wrong PIN approves a sale. Test persisted failures through the full command; commit authentication accounting independently and recheck authorization at commit.
+The earlier approval rollback finding has been addressed in the paths reviewed. Checkout completes the PIN check transaction before throwing on rejection, and sale reversal checks approval before its write transaction. Verify persistence across restart and session changes. Admin range reports require admin access. The dedicated cashier report is limited to a recent seven-day window and does not filter by cashier ID. Confirm whether store-wide recent activity matches the intended access policy. Cashiers can also enter expenses and view their own entries for today. Admins control expense management and exports.
 
 lib/core/auth/pin_hash.dart, lockout.dart and secure_store.dart protect local credentials. Four-digit PINs have a small offline guessing space. Plain backups and the main SQLite file contain commercially sensitive data. Password-protected backup is optional. Do not upload PIN/recovery hashes, backup passwords or lockout state in ordinary retail sync. Local audit history is not independently tamper-evident.
 
@@ -60,11 +78,11 @@ lib/core/auth/pin_hash.dart, lockout.dart and secure_store.dart protect local cr
 
 test/checkout_test.dart, inventory_test.dart, categories_test.dart, sales_test.dart, sales_profit_test.dart and items_sold_test.dart cover money, stock, permissions, reversals and reporting. backup_test.dart and demo_restore_test.dart cover backup operations and current demo restore. security_hardening_test.dart, auto_lock_guard_test.dart and pin_keypad_test.dart exercise authentication. printer_test.dart, save_refresh_test.dart, cashier_screen_test.dart and accessibility tests cover receipt/rendering and interaction. integration_test/pos_flow_test.dart supplies a device flow.
 
-Missing evidence includes failed approval persistence through checkout rollback, ambiguous payment retry, two devices, disk exhaustion, every deployed schema, 50k histories and physical printer disconnect during a committed sale. No particular flaky test was established. Clock boundaries, widget settling and device permissions are candidates for repeated controlled runs, not verified flakes.
+Missing evidence includes approval persistence across restart, payment retry after process death, two devices, disk exhaustion, every deployed schema, 50k histories and physical printer disconnect during a committed sale. No particular flaky test was established. Clock boundaries, widget settling and device permissions are candidates for repeated controlled runs, not verified flakes.
 
 ## 8. Release and update safety — Needs work · medium
 
-lib/core/db/app_database.dart implements fresh creation and incremental upgrades through v10. test/sales_test.dart constructs a v1 migration and categories_test.dart a v6 migration. Those do not prove every shipped installation upgrades. lib/features/backup/data/backup_repository.dart validates integrity, migrates a copy and then compares CREATE TABLE text exactly before positional row copying. Equivalent columns reached via ALTER/rename may be rejected. The demo settings mismatch already demonstrated this risk. The corrected demo_restore_test covers a fresh target. Build immutable fixtures from deployed versions and cross-test fresh-to-upgraded, upgraded-to-fresh, interrupted migration and failed restore. Validate constraints and copy by column name before relaxing text equality.
+lib/core/db/app_database.dart implements upgrades through v13, including item discounts and checkout request tracking, expenses, and inventory display settings. test/sales_test.dart covers a constructed v1 path and test/categories_test.dart covers v6. Restore validates the file, migrates older copies, compares column names and copies by name in a transaction. This replaces the earlier exact CREATE TABLE text check that rejected the demo. Cross-version compatibility still requires historical fixtures covering constraints, lossless restore, interrupted upgrades and fresh versus migrated databases.
 
 RELEASE.md, android/app/build.gradle.kts, android/app/proguard-rules.pro and android/app/src/release/AndroidManifest.xml document/configure signed, shrunk offline releases. Preserve package identity, signing key and per-build symbols; a signature mismatch already prevented an in-place install. lib/main.dart and pubspec.yaml show no crash-reporting service. Add scrubbed offline diagnostics with consent before cloud upload. Release currently removes INTERNET.
 
@@ -143,9 +161,9 @@ Candidate Dart sources containing quoted text, including internal strings. Histo
 
 ## Recommended order of work
 
-1. Preserve approval failure accounting and prove backup/upgrade compatibility on historical fixtures.
-2. Make payment retries idempotent; reconcile stock, refunds and profit under injected failures.
+1. Verify approval failure persistence and prove backup and upgrade compatibility on historical fixtures.
+2. Verify payment retry recovery after restart. Reconcile stock, refunds and profit under injected failures.
 3. Benchmark the 50k dataset, page reports and profile workbook generation.
 4. Pilot whole-piece stores with selectable templates and Filipino/English resources.
-5. Agree on units, tender, returns and branch policies with pilot stores. Add stable identity, accounting and stock ledgers before building credit, drawer or lot features.
+5. Agree on units, tender, returns and branch policies with pilot stores. Add stable identity, accounting and stock ledgers before extending credit, drawer or lot features.
 6. Roll out local migrations first, then pilot tenant-scoped cloud sync with replay, reconciliation and recovery tests before charging for it.

@@ -22,8 +22,10 @@ final checkoutRepositoryProvider = Provider<CheckoutRepository>((ref) {
     () => ref.read(sessionProvider),
     () {
       ref.invalidate(inventoryProductsProvider, asReload: true);
+      invalidateInventoryValue(ref.container);
       ref.invalidate(salesReportProvider);
       ref.invalidate(rangeSalesProvider);
+      ref.invalidate(cashierSalesProvider);
     },
   );
 });

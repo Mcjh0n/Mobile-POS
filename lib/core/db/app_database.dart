@@ -14,7 +14,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -46,6 +46,7 @@ class AppDatabase extends GeneratedDatabase {
         await _addReceiptSnapshotSchema();
         await _addItemDiscounts();
         await _addExpenseSchema();
+        await _addInventoryDisplaySettings();
       });
     },
     onUpgrade: (_, from, to) async {
@@ -63,6 +64,7 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 10) await _resetAutoLockSettings();
         if (from < 11) await _addItemDiscounts();
         if (from < 12) await _addExpenseSchema();
+        if (from < 13) await _addInventoryDisplaySettings();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -83,6 +85,18 @@ class AppDatabase extends GeneratedDatabase {
       'UPDATE sale_items SET line_net = unit_price * quantity',
     ]) {
       await customStatement(sql);
+    }
+  }
+
+  Future<void> _addInventoryDisplaySettings() async {
+    for (final column in [
+      'show_home_inventory_value',
+      'inventory_value_expanded',
+    ]) {
+      await customStatement(
+        'ALTER TABLE settings ADD COLUMN $column INTEGER NOT NULL '
+        'DEFAULT 1 CHECK($column IN (0,1))',
+      );
     }
   }
 

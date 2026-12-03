@@ -10,6 +10,7 @@ import '../../auth/domain/session.dart';
 import '../../sales/data/sales_repository.dart';
 import 'excel_inventory.dart';
 import '../domain/product.dart';
+import '../domain/inventory_value.dart';
 import '../domain/product_category.dart';
 
 final Provider<InventoryRepository> inventoryRepositoryProvider =
@@ -21,6 +22,7 @@ final Provider<InventoryRepository> inventoryRepositoryProvider =
           // Refresh a dependent provider without creating a reverse dependency.
           if (!ref.mounted) return;
           ref.container.invalidate(inventoryProductsProvider, asReload: true);
+          invalidateInventoryValue(ref.container);
           ref.container.invalidate(stockHistoryProvider);
           ref.container.invalidate(rangeSalesProvider);
         },
@@ -46,6 +48,28 @@ final stockHistoryProvider = FutureProvider.autoDispose
       return ref.watch(inventoryRepositoryProvider).stockHistory(productId);
     });
 
+final inventoryValueProvider = Provider.autoDispose
+    .family<AsyncValue<InventoryValue>, InventoryValueFilter>((ref, filter) {
+      final session = ref.watch(sessionProvider);
+      if (session == null || !session.isAdmin) {
+        return AsyncError(
+          const InventoryException(
+            'Only an administrator can view inventory value.',
+          ),
+          StackTrace.current,
+        );
+      }
+      return ref.watch(_inventoryValueQuery((session, filter)));
+    });
+
+final _inventoryValueQuery = FutureProvider.autoDispose
+    .family<InventoryValue, (Session, InventoryValueFilter)>((ref, request) {
+      return ref.watch(inventoryRepositoryProvider).value(filter: request.$2);
+    });
+
+void invalidateInventoryValue(ProviderContainer container) =>
+    container.invalidate(_inventoryValueQuery);
+
 class InventoryRepository {
   InventoryRepository(this._db, this._session, this._onChange);
 
@@ -69,7 +93,7 @@ class InventoryRepository {
         .customSelect(
           'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
           'p.category_id, p.price, p.stock, p.low_stock_level'
-          '${session.isAdmin ? ', p.cost' : ''} FROM products p '
+          '${session.isAdmin ? ", COALESCE(NULLIF(p.cost, ''), 0) AS cost" : ''} FROM products p '
           'LEFT JOIN categories c ON c.id = p.category_id '
           'WHERE archived = 0 '
           'ORDER BY p.name COLLATE NOCASE, p.id',
@@ -95,9 +119,80 @@ class InventoryRepository {
         .toList();
   }
 
+  Future<InventoryValue> value({
+    InventoryValueFilter filter = allInventoryValue,
+  }) async {
+    final session = _authorize(admin: true);
+    // Only active products with positive stock count. Total cost is unit cost
+    // times stock, retail is regular price times stock before discounts, and
+    // potential profit is retail minus cost. Missing cost counts toward retail.
+    // Negative stock is counted separately for the warning.
+    final query = filter.search.trim();
+    final conditions = [
+      'p.archived = 0',
+      if (filter.categoryId != null) 'p.category_id = ?',
+      if (filter.lowOnly) 'p.stock <= p.low_stock_level',
+      if (query.isNotEmpty) '(instr(lower(p.name), lower(?)) > 0 OR instr(lower(p.barcode), lower(?)) > 0)',
+    ].join(' AND ');
+    final rows = await _db
+        .customSelect(
+          '''
+      WITH category_value AS (
+        SELECT COALESCE(c.name, p.category) AS name,
+          SUM(p.stock > 0) AS products,
+          SUM(CASE WHEN p.stock > 0 THEN p.stock ELSE 0 END) AS units,
+          SUM(CASE WHEN p.stock > 0 THEN COALESCE(NULLIF(p.cost, ''), 0) * p.stock ELSE 0 END) AS cost,
+          SUM(CASE WHEN p.stock > 0 THEN p.price * p.stock ELSE 0 END) AS retail,
+          SUM(p.stock > 0 AND COALESCE(NULLIF(p.cost, ''), 0) = 0) AS missing_cost,
+          SUM(p.stock < 0) AS negative_stock
+        FROM products p LEFT JOIN categories c ON c.id = p.category_id
+        WHERE $conditions
+        GROUP BY p.category_id, COALESCE(c.name, p.category)
+      )
+      SELECT *,
+        SUM(products) OVER () AS total_products, SUM(units) OVER () AS total_units,
+        SUM(cost) OVER () AS total_cost, SUM(retail) OVER () AS total_retail,
+        SUM(missing_cost) OVER () AS total_missing_cost,
+        SUM(negative_stock) OVER () AS total_negative_stock
+      FROM category_value ORDER BY cost DESC, name COLLATE NOCASE
+      ''',
+          variables: [
+            if (filter.categoryId case final id?) Variable(id),
+            if (query.isNotEmpty) ...[Variable(query), Variable(query)],
+          ],
+        )
+        .get();
+    if (!identical(session, _authorize(admin: true))) {
+      throw const InventoryException('Your session changed.');
+    }
+    if (rows.isEmpty) return const InventoryValue();
+    final totals = rows.first;
+    return InventoryValue(
+      cost: totals.read<int>('total_cost'),
+      retail: totals.read<int>('total_retail'),
+      products: totals.read<int>('total_products'),
+      units: totals.read<int>('total_units'),
+      missingCost: totals.read<int>('total_missing_cost'),
+      negativeStock: totals.read<int>('total_negative_stock'),
+      categories: List.unmodifiable([
+        for (final row in rows)
+          if (row.read<int>('products') > 0)
+            (
+              name: row.read<String>('name'),
+              products: row.read<int>('products'),
+              units: row.read<int>('units'),
+              cost: row.read<int>('cost'),
+              retail: row.read<int>('retail'),
+            ),
+      ]),
+    );
+  }
+
   Future<Uint8List> exportExcel() async {
     final session = _authorize(admin: true);
-    final products = await list();
+    final (products, totals) = await _db.transaction(
+      () async => (await list(), await value()),
+    );
     if (!identical(session, _authorize(admin: true))) {
       throw const InventoryException('Your session changed.');
     }
@@ -108,6 +203,7 @@ class InventoryRepository {
         .get();
     final bytes = exportInventoryWorkbook(
       products,
+      totals: totals,
       categories: [
         for (final row in categories)
           (
@@ -123,6 +219,9 @@ class InventoryRepository {
       target: 'Inventory',
       details: '${products.length} products',
     );
+    if (!identical(session, _authorize(admin: true))) {
+      throw const InventoryException('Your session changed.');
+    }
     return bytes;
   }
 

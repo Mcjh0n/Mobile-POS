@@ -22,6 +22,7 @@ final Provider<CategoryRepository> categoryRepositoryProvider =
           );
           ref.container.invalidate(categoryMigrationReportProvider);
           ref.container.invalidate(inventoryProductsProvider, asReload: true);
+          invalidateInventoryValue(ref.container);
         },
       );
     });

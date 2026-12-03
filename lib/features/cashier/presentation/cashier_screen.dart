@@ -369,16 +369,19 @@ class _CashierScreenState extends ConsumerState<CashierScreen> {
     ).then((result) {
       if (result != null && mounted) {
         if (needsPin) {
-          requestAdminPin(context, title: 'Approve discount').then((pin) {
-            if (pin != null && mounted) {
-              setState(() {
-                _appliedDiscountCents = result.cents;
-                _appliedDiscountLabel = result.label;
-                _approvedAdminPin = pin;
-                _percentageDiscount = result.isPercent;
-                _discount = pesoInput(result.cents);
-              });
-            }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            requestAdminPin(context, title: 'Approve discount').then((pin) {
+              if (pin != null && mounted) {
+                setState(() {
+                  _appliedDiscountCents = result.cents;
+                  _appliedDiscountLabel = result.label;
+                  _approvedAdminPin = pin;
+                  _percentageDiscount = result.isPercent;
+                  _discount = pesoInput(result.cents);
+                });
+              }
+            });
           });
         } else {
           setState(() {

@@ -147,9 +147,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
             final adminProfit = admin ? detail.adminProfit : null;
             final active = sale.reversal == null;
             final supported =
-                admin &&
-                active &&
-                ref.watch(printerRepositoryProvider).supported;
+                active && ref.watch(printerRepositoryProvider).supported;
             final connection = supported
                 ? ref.watch(printerConnectedProvider)
                 : null;
@@ -171,7 +169,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                         PosLabeledMoney(
                           'Margin ',
                           profit.marginPercent(sale.total) == null
-                              ? '—'
+                              ? 'â€”'
                               : '${profit.marginPercent(sale.total)!.toStringAsFixed(1)}%',
                         ),
                       ],
@@ -186,7 +184,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                       icon: const Icon(Icons.share_outlined),
                       label: const Text('Share receipt'),
                     ),
-                    if (admin && active && supported)
+                    if (active && supported)
                       OutlinedButton.icon(
                         onPressed: _busy || connection!.isLoading
                             ? null
@@ -204,19 +202,20 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                               : 'Connect printer',
                         ),
                       ),
-                    if (admin && active) ...[
+                    if (active) ...[
                       OutlinedButton(
                         onPressed: _busy
                             ? null
                             : () => _reverse(SaleReversal.voided),
                         child: const Text('Void sale'),
                       ),
-                      OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _reverse(SaleReversal.refunded),
-                        child: const Text('Refund sale'),
-                      ),
+                      if (admin)
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _reverse(SaleReversal.refunded),
+                          child: const Text('Refund sale'),
+                        ),
                     ],
                   ],
                 ),

@@ -108,6 +108,8 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
                 onPressed: () async {
                   final category = await _addCategory(context, onCreate);
                   if (category != null && context.mounted) {
+                    await Future<void>.delayed(PosStyle.transition);
+                    if (!context.mounted) return;
                     Navigator.of(context).pop(category);
                   }
                 },
@@ -124,64 +126,61 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
     BuildContext context,
     Future<ProductCategory> Function(String) onCreate,
   ) async {
-    final controller = TextEditingController();
+    var name = '';
     String? error;
     var busy = false;
-    try {
-      return await showPosDialog<ProductCategory>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            scrollable: true,
-            title: const Text('Add category'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: controller,
-                  enabled: !busy,
-                  maxLength: 30,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                if (error case final message?)
-                  Text(message, style: PosStyle.errorText),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: busy ? null : () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+    return showPosDialog<ProductCategory>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          scrollable: true,
+          title: const Text('Add category'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                enabled: !busy,
+                maxLength: 30,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Name'),
+                onChanged: (value) => name = value,
               ),
-              FilledButton(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        setDialogState(() {
-                          busy = true;
-                          error = null;
-                        });
-                        try {
-                          final category = await onCreate(controller.text);
-                          if (dialogContext.mounted) {
-                            Navigator.pop(dialogContext, category);
-                          }
-                        } catch (exception) {
-                          setDialogState(() {
-                            busy = false;
-                            error = exception.toString();
-                          });
-                        }
-                      },
-                child: const Text('Add'),
-              ),
+              if (error case final message?)
+                Text(message, style: PosStyle.errorText),
             ],
           ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        final category = await onCreate(name);
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext, category);
+                        }
+                      } catch (exception) {
+                        if (!dialogContext.mounted) return;
+                        setDialogState(() {
+                          busy = false;
+                          error = exception.toString();
+                        });
+                      }
+                    },
+              child: const Text('Add'),
+            ),
+          ],
         ),
-      );
-    } finally {
-      controller.dispose();
-    }
+      ),
+    );
   }
 }

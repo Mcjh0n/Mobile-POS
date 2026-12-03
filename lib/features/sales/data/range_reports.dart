@@ -2,13 +2,75 @@ part of 'sales_repository.dart';
 
 final rangeSalesProvider = FutureProvider.autoDispose
     .family<RangeSalesReport, SalesRange>((ref, range) {
-      ref.watch(sessionProvider);
+      _requireSalesReportAccess(ref.watch(sessionProvider));
       return ref.watch(salesRepositoryProvider).rangeReport(range);
     });
 
+final cashierSalesProvider = FutureProvider.autoDispose
+    .family<CashierSales, SalesRange>((ref, range) {
+      ref.watch(sessionProvider);
+      return ref.watch(salesRepositoryProvider).cashierSales(range);
+    });
+
+(String, List<Variable<String>>) _cashierWindow(SalesRange range) {
+  final today = localDay(DateTime.now());
+  final earliest = nextDay(today, -6);
+  final start = range.start;
+  final end = range.end.isAfter(today) ? today : range.end;
+  return (
+    's.created_at >= ? AND s.created_at < ?',
+    [
+      Variable(
+        _utcString(
+          start == null || start.isBefore(earliest) ? earliest : start,
+        ),
+      ),
+      Variable(_utcString(nextDay(end))),
+    ],
+  );
+}
+
 extension SalesDateReporting on SalesRepository {
-  Future<RangeSalesReport> rangeReport(SalesRange range) async {
+  Future<CashierSales> cashierSales(SalesRange range) async {
     final session = _authorize();
+    final (filter, args) = _cashierWindow(range);
+    final data = await _db.transaction(() async {
+      final receipts = await _db
+          .customSelect(
+            '$_salesQuery WHERE $filter ORDER BY s.created_at DESC, s.id DESC',
+            variables: args,
+          )
+          .get();
+      final items = await _db.customSelect('''
+        SELECT COALESCE(MAX(p.name), MIN(i.product_name)) AS name,
+          COALESCE(MAX(p.category), 'Uncategorized') AS category,
+          MAX(p.barcode) AS barcode, SUM(i.quantity) AS quantity
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id
+        LEFT JOIN sale_reversals r ON r.sale_id = s.id
+        LEFT JOIN products p ON p.id = i.product_id
+        WHERE r.sale_id IS NULL AND $filter
+        GROUP BY i.product_id, CASE WHEN i.product_id IS NULL THEN i.product_name END
+        ORDER BY quantity DESC, name COLLATE NOCASE
+        ''', variables: args).get();
+      return (
+        transactions: List<SaleTransaction>.unmodifiable(receipts.map(_sale)),
+        items: List<CashierSoldItem>.unmodifiable([
+          for (final row in items)
+            (
+              name: row.read<String>('name'),
+              category: row.read<String>('category'),
+              barcode: row.readNullable<String>('barcode'),
+              quantity: row.read<int>('quantity'),
+            ),
+        ]),
+      );
+    });
+    _checkSession(session);
+    return data;
+  }
+
+  Future<RangeSalesReport> rangeReport(SalesRange range) async {
+    final session = _authorize(admin: true);
     final report = await _db.transaction(() async {
       final admin = session.isAdmin;
       final filter = range.start == null

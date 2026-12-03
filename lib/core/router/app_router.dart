@@ -204,7 +204,9 @@ class _PosShell extends ConsumerWidget {
             user: user,
             full: shell.currentIndex == _Tab.home.index,
             onAlerts: () => showLowStockAlerts(context),
-            bottom: shell.currentIndex == _Tab.sales.index
+            bottom:
+                shell.currentIndex == _Tab.sales.index &&
+                    ref.watch(sessionProvider)?.isAdmin == true
                 ? const SalesViewSegmentedControl()
                 : null,
           ),
@@ -227,10 +229,11 @@ class _DockedNavigationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomPadding = safeBottom + 8;
     return Container(
       key: const ValueKey('pos-docked-bottom-nav'),
-      height: PosStyle.navHeight + safeBottom,
-      padding: EdgeInsets.only(bottom: safeBottom),
+      height: PosStyle.navHeight + bottomPadding,
+      padding: EdgeInsets.only(bottom: bottomPadding),
       decoration: const BoxDecoration(
         color: PosStyle.white,
         border: Border(top: BorderSide(color: PosStyle.border, width: 1)),

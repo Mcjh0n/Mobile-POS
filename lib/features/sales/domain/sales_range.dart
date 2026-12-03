@@ -94,3 +94,15 @@ class RangeSalesReport {
       totalQuantity ?? items.fold(0, (total, item) => total + item.quantity);
   String get filePeriod => '${isoDay(start)}_to_${isoDay(range.end)}';
 }
+
+typedef CashierSoldItem = ({
+  String name,
+  String category,
+  String? barcode,
+  int quantity,
+});
+
+typedef CashierSales = ({
+  List<SaleTransaction> transactions,
+  List<CashierSoldItem> items,
+});

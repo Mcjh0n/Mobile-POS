@@ -24,16 +24,18 @@ final Provider<SalesRepository> salesRepositoryProvider =
         () => ref.read(sessionProvider),
         () {
           ref.invalidate(inventoryProductsProvider, asReload: true);
+          invalidateInventoryValue(ref.container);
           ref.invalidate(salesReportProvider);
           ref.invalidate(saleDetailProvider);
           ref.invalidate(rangeSalesProvider);
+          ref.invalidate(cashierSalesProvider);
         },
       ),
     );
 
 final salesReportProvider = FutureProvider.autoDispose
     .family<SalesReport, SalesPeriod>((ref, period) {
-      ref.watch(sessionProvider);
+      _requireSalesReportAccess(ref.watch(sessionProvider));
       return ref.watch(salesRepositoryProvider).report(period);
     });
 
@@ -44,6 +46,12 @@ final saleDetailProvider = FutureProvider.autoDispose.family<SaleDetail, int>((
   ref.watch(sessionProvider);
   return ref.watch(salesRepositoryProvider).detail(id);
 });
+
+void _requireSalesReportAccess(Session? session) {
+  if (session?.isAdmin != true) {
+    throw const SalesException('Only an administrator can view sales reports.');
+  }
+}
 
 const _salesQuery = '''
   SELECT s.id, s.created_at, s.total, s.discount, s.cash_received,
@@ -67,6 +75,7 @@ class SalesRepository {
     final session = _session();
     if (session == null ||
         session.mustChangePin ||
+        session.mustSaveRecovery ||
         (admin && !session.isAdmin)) {
       throw const SalesException(
         'You do not have access to this sales action.',
@@ -82,7 +91,7 @@ class SalesRepository {
   }
 
   Future<SalesReport> report(SalesPeriod period, {DateTime? now}) async {
-    final session = _authorize();
+    final session = _authorize(admin: true);
     final report = await _report(
       period,
       (now ?? DateTime.now()).toLocal(),
@@ -252,7 +261,7 @@ class SalesRepository {
   Future<SaleDetail> detail(int id) async {
     final session = _authorize();
     final detail = await _db.transaction(() async {
-      final sale = await _find(id);
+      final sale = await _find(id, session);
       AdminSaleProfit? adminProfit;
       if (session.isAdmin && sale.reversal == null) {
         final cost = await _db
@@ -333,7 +342,7 @@ class SalesRepository {
   }
 
   Future<Receipt> receiptForReprint(int id) async {
-    final session = _authorize(admin: true);
+    final session = _authorize();
     final detail = await this.detail(id);
     _checkSession(session);
     if (detail.sale.reversal != null) {
@@ -345,26 +354,34 @@ class SalesRepository {
       action: 'receipt_reprinted',
       target: 'Receipt #$id',
     );
+    _checkSession(session);
     return detail.receipt.copyWith(duplicate: true);
   }
 
-  Future<SaleTransaction> _find(int id) async {
+  Future<SaleTransaction> _find(int id, Session session) async {
+    final (filter, args) = _cashierWindow(
+      SalesRange(null, localDay(DateTime.now())),
+    );
     final row = await _db
-        .customSelect('$_salesQuery WHERE s.id = ?', variables: [Variable(id)])
+        .customSelect(
+          '$_salesQuery WHERE s.id = ? ${session.isAdmin ? '' : 'AND $filter'}',
+          variables: [Variable(id), if (!session.isAdmin) ...args],
+        )
         .getSingleOrNull();
     if (row == null) throw const SalesException('Sale not found.');
     return _sale(row);
   }
 
   Future<void> reverse(int id, SaleReversal kind, String pin) async {
-    final session = _authorize(admin: true);
+    final session = _authorize(admin: kind != SaleReversal.voided);
+    await _find(id, session);
+    final approval = await verifyAdminPin(_db, pin);
+    if (!approval.accepted) {
+      throw SalesException(approval.message ?? 'Incorrect admin PIN.');
+    }
     await _db.transaction(() async {
       _checkSession(session);
-      final approval = await verifyAdminPin(_db, pin);
-      if (!approval.accepted) {
-        throw SalesException(approval.message ?? 'Incorrect admin PIN.');
-      }
-      final sale = await _find(id);
+      final sale = await _find(id, session);
       if (sale.reversal != null) {
         throw const SalesException('This sale has already been reversed.');
       }
@@ -378,7 +395,26 @@ class SalesRepository {
       if (rows.isEmpty) {
         throw const SalesException('This sale has no stock to restore.');
       }
-      final stock = StockRepository(_db, _session);
+      final approver = session.isAdmin
+          ? session
+          : Session(
+              user: LoginUser(
+                approval.approverId!,
+                (await _db
+                        .customSelect(
+                          'SELECT name FROM users WHERE id = ?',
+                          variables: [Variable(approval.approverId!)],
+                        )
+                        .getSingle())
+                    .read<String>('name'),
+              ),
+              role: UserRole.admin,
+              mustChangePin: false,
+            );
+      final stock = StockRepository(_db, () {
+        _checkSession(session);
+        return approver;
+      });
       for (final item in rows) {
         final productId = item.readNullable<int>('product_id');
         final name = item.read<String>('product_name');
@@ -413,7 +449,7 @@ class SalesRepository {
       }
       await _db.customStatement(
         'INSERT INTO sale_reversals (sale_id, admin_id, kind) VALUES (?, ?, ?)',
-        [id, session.user.id, kind.name],
+        [id, approval.approverId, kind.name],
       );
       await writeSessionAudit(
         _db,

@@ -142,11 +142,16 @@ void main() {
     );
 
     session = cashier;
-    report = await repository.rangeReport(range);
-    expect(
-      report.items.every((item) => item.cost == null && item.profit == null),
-      isTrue,
+    await expectLater(
+      repository.rangeReport(range),
+      throwsA(isA<SalesException>()),
     );
+    final cashierItems = (await repository.cashierSales(range)).items;
+    expect(
+      cashierItems.firstWhere((item) => item.barcode == '001').quantity,
+      4,
+    );
+    expect(cashierItems.first.category, isNotEmpty);
     await expectLater(
       repository.exportRange(range, items: true),
       throwsA(isA<SalesException>()),

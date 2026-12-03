@@ -168,6 +168,12 @@ void main() {
                     ),
                   ],
           ),
+          cashierSalesProvider.overrideWith(
+            (ref, range) async => (
+              transactions: const <SaleTransaction>[],
+              items: const <CashierSoldItem>[],
+            ),
+          ),
           salesReportProvider.overrideWith(
             (ref, period) async => SalesReport(
               period: period,
@@ -214,18 +220,15 @@ void main() {
     }
     router.go('/sales');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('sales-period-button')));
+    await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('sales-period-option-yesterday')),
     );
     await tester.pumpAndSettle();
-    final selectedDate = tester
-        .widget<Text>(find.byKey(const ValueKey('sales-selected-period')))
-        .data;
     await tester.tap(find.text('Items Sold'));
     await tester.pumpAndSettle();
-    expect(find.text(selectedDate!), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('Export Excel'), findsNothing);
     expect(tester.takeException(), isNull);
     router.go('/cashier');

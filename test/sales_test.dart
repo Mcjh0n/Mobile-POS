@@ -141,6 +141,7 @@ void main() {
       expect(settings.read<int>('auto_lock_minutes'), 0);
       var updates = 0;
       final sales = SalesRepository(db, () => session, () => updates++);
+      session = admin;
       final daily = await sales.report(SalesPeriod.daily, now: day);
       expect(daily.total, 4000);
       expect(daily.count, 1);
@@ -167,16 +168,13 @@ void main() {
       expect(migratedCost.read<int>('unit_cost'), 800);
       expect(migratedCost.read<int>('is_cost_estimated'), 1);
 
+      session = cashier;
       await expectLater(
         sales.exportExcel(SalesPeriod.total),
         throwsA(isA<SalesException>()),
       );
       await expectLater(
-        sales.receiptForReprint(1),
-        throwsA(isA<SalesException>()),
-      );
-      await expectLater(
-        sales.reverse(1, SaleReversal.voided, '2468'),
+        sales.reverse(1, SaleReversal.refunded, '2468'),
         throwsA(isA<SalesException>()),
       );
       session = admin;

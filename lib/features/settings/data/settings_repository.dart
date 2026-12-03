@@ -44,6 +44,7 @@ settingsRepositoryProvider = Provider<SettingsRepository>(
       // The details and accounts providers already depend on this repository.
       final container = ref.container;
       container.invalidate(itemDiscountLimitProvider);
+      container.invalidate(inventoryDisplayProvider);
       container.invalidate(shopInfoProvider);
       container.invalidate(shopNameProvider);
       container.invalidate(cashierAccountsProvider);
@@ -54,6 +55,17 @@ settingsRepositoryProvider = Provider<SettingsRepository>(
     },
   ),
 );
+
+typedef InventoryDisplay = ({bool showOnHome, bool expanded});
+
+final inventoryDisplayProvider = FutureProvider.autoDispose<InventoryDisplay>((
+  ref,
+) {
+  if (ref.watch(sessionProvider)?.isAdmin != true) {
+    throw const SettingsException('You do not have access to this setting.');
+  }
+  return ref.watch(settingsRepositoryProvider).inventoryDisplay();
+});
 
 final itemDiscountLimitProvider = FutureProvider.autoDispose<int>((ref) {
   ref.watch(sessionProvider);
@@ -112,6 +124,37 @@ class SettingsRepository {
       throw const SettingsException('You do not have access to this setting.');
     }
     return session;
+  }
+
+  Future<InventoryDisplay> inventoryDisplay() async {
+    final session = _authorize();
+    final row = await _db
+        .customSelect(
+          'SELECT show_home_inventory_value, inventory_value_expanded FROM settings WHERE id=1',
+        )
+        .getSingle();
+    _check(session);
+    return (
+      showOnHome: row.read<int>('show_home_inventory_value') == 1,
+      expanded: row.read<int>('inventory_value_expanded') == 1,
+    );
+  }
+
+  Future<void> setInventoryDisplay({bool? showOnHome, bool? expanded}) async {
+    final session = _authorize();
+    await _db.transaction(() async {
+      _check(session);
+      await _db.customStatement(
+        'UPDATE settings SET show_home_inventory_value=COALESCE(?, show_home_inventory_value), '
+        'inventory_value_expanded=COALESCE(?, inventory_value_expanded) WHERE id=1',
+        [
+          if (showOnHome == null) null else (showOnHome ? 1 : 0),
+          if (expanded == null) null else (expanded ? 1 : 0),
+        ],
+      );
+      _check(session);
+    });
+    _changed();
   }
 
   Future<int> itemDiscountLimit() async {

@@ -7,12 +7,14 @@ import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../auth/data/authentication.dart';
+import '../../settings/data/settings_repository.dart';
 import '../data/category_repository.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
 import '../domain/product_category.dart';
 import 'category_picker_sheet.dart';
 import 'inventory_error.dart';
+import 'inventory_value_card.dart';
 import 'quick_add_stock_sheet.dart';
 
 enum _InventorySort {
@@ -37,6 +39,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   String _search = '';
   int? _categoryFilterId;
   bool _lowOnly = false;
+  bool _missingCostOnly = false;
+  bool _savingValueDisplay = false;
   bool _deleting = false;
   bool _exporting = false;
   _InventorySort _sort = _InventorySort.name;
@@ -138,10 +142,33 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     }
   }
 
+  Future<void> _setValueExpanded(bool expanded) async {
+    setState(() => _savingValueDisplay = true);
+    try {
+      await ref
+          .read(settingsRepositoryProvider)
+          .setInventoryDisplay(expanded: expanded);
+    } catch (error) {
+      if (mounted) showInventoryError(context, error);
+    } finally {
+      if (mounted) setState(() => _savingValueDisplay = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final products = ref.watch(inventoryProductsProvider);
+    final value = admin
+        ? ref.watch(
+            inventoryValueProvider((
+              search: _search,
+              categoryId: _categoryFilterId,
+              lowOnly: _lowOnly,
+            )),
+          )
+        : null;
+    final display = admin ? ref.watch(inventoryDisplayProvider).value : null;
     final categoriesState = ref.watch(allProductCategoriesProvider);
     final categories =
         categoriesState.asData?.value ?? const <ProductCategory>[];
@@ -182,6 +209,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 ],
               ),
               const SizedBox(height: PosStyle.gap),
+              if (admin) ...[
+                InventoryValueCard(
+                  label: selectedCategory?.name ?? 'All products',
+                  value: value?.value,
+                  unavailable: value?.hasError ?? false,
+                  expanded: display?.expanded ?? true,
+                  onToggle: display == null || _savingValueDisplay
+                      ? null
+                      : () => _setValueExpanded(!display.expanded),
+                  onMissingCost: () => setState(() => _missingCostOnly = true),
+                ),
+                const SizedBox(height: PosStyle.gap),
+              ],
               Row(
                 children: [
                   Expanded(
@@ -267,6 +307,14 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   ),
                 ],
               ),
+              if (admin && _missingCostOnly)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    label: const Text('No cost price'),
+                    onDeleted: () => setState(() => _missingCostOnly = false),
+                  ),
+                ),
               if (selectedCategory != null) ...[
                 const SizedBox(height: PosStyle.small),
                 Align(
@@ -313,6 +361,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   .where(
                     (item) =>
                         (!_lowOnly || item.isLow) &&
+                        (!admin ||
+                            !_missingCostOnly ||
+                            (item.stock > 0 && (item.cost ?? 0) == 0)) &&
                         (_categoryFilterId == null ||
                             item.categoryId == _categoryFilterId) &&
                         (item.name.toLowerCase().contains(_search) ||
@@ -336,6 +387,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     final hasFilters =
                         _categoryFilterId != null ||
                         _lowOnly ||
+                        (admin && _missingCostOnly) ||
                         _search.isNotEmpty;
                     return ConstrainedBox(
                       constraints: const BoxConstraints(
@@ -352,6 +404,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               onPressed: () => setState(() {
                                 _categoryFilterId = null;
                                 _lowOnly = false;
+                                _missingCostOnly = false;
                                 _search = '';
                                 _searchController.clear();
                               }),

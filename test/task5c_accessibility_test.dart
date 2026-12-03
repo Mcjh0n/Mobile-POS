@@ -13,6 +13,7 @@ import 'package:pos_mobile/features/expenses/data/expense_repository.dart';
 import 'package:pos_mobile/features/expenses/domain/expense.dart';
 import 'package:pos_mobile/features/inventory/data/category_repository.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
+import 'package:pos_mobile/features/inventory/domain/inventory_value.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
 import 'package:pos_mobile/features/inventory/domain/product_category.dart';
 import 'package:pos_mobile/features/printer/data/printer_repository.dart';
@@ -452,6 +453,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'Inventory value actions meet contrast and tap target guidelines',
+    (tester) async {
+      await _open(tester, '/inventory');
+      expect(find.text('Total cost'), findsOneWidget);
+      expect(find.text('P180.00'), findsOneWidget);
+      await _guidelines(tester);
+      await tester.tap(find.byTooltip('About inventory value'));
+      await tester.pumpAndSettle();
+      expect(find.text(inventoryValueExplanation), findsOneWidget);
+      await _guidelines(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('By category'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 units · P180.00 · 100.0%'), findsOneWidget);
+      await _guidelines(tester);
+    },
+  );
+
   testWidgets('Inventory actions have compact icons and cashier restrictions', (
     tester,
   ) async {
@@ -494,6 +515,7 @@ void main() {
     expect(find.byKey(const ValueKey('inventory-action-import')), findsNothing);
     expect(find.byKey(const ValueKey('inventory-action-export')), findsNothing);
 
+    await _reveal(tester, find.text('Oil Filter'));
     expect(find.text('Oil Filter'), findsOneWidget);
     expect(find.text('Engine · 001'), findsOneWidget);
     expect(
@@ -524,6 +546,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Add stock'), findsOneWidget);
+    await _reveal(tester, find.byTooltip('More product actions'));
     await tester.tap(find.byTooltip('More product actions'));
     await tester.pumpAndSettle();
     expect(find.text('Delete or archive'), findsOneWidget);
@@ -552,6 +575,8 @@ void main() {
       findsNothing,
     );
     expect(find.text('Add stock'), findsNothing);
+    expect(find.text('Total cost'), findsNothing);
+    expect(find.byTooltip('About inventory value'), findsNothing);
     expect(find.byTooltip('Export Excel'), findsNothing);
     expect(tester.takeException(), isNull);
     semantics.dispose();
@@ -577,6 +602,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('cashier Sales shows only receipt and quantity views', (
+    tester,
+  ) async {
+    await _open(tester, '/sales', cashier: true);
+    expect(
+      find.byKey(const ValueKey('sales-view-segmented-control')),
+      findsNothing,
+    );
+    expect(find.text('Net sales'), findsNothing);
+    expect(find.text('Expenses'), findsNothing);
+    expect(find.text('Net after expenses'), findsNothing);
+    expect(find.text('Receipt #14'), findsOneWidget);
+    expect(find.text('Receipt #25'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '25');
+    await tester.pumpAndSettle();
+    expect(find.text('Receipt #14'), findsNothing);
+    expect(find.text('Receipt #25'), findsOneWidget);
+
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    expect(find.text('Yesterday'), findsOneWidget);
+    expect(find.text('Last 7 days'), findsOneWidget);
+    expect(find.text('This month'), findsNothing);
+    expect(find.text('All time'), findsNothing);
+    expect(find.text('Pick date'), findsNothing);
+    await tester.tap(find.text('Yesterday'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Items Sold'));
+    await tester.pumpAndSettle();
+    expect(find.text('Brake Pad'), findsOneWidget);
+    expect(find.text('Brakes'), findsOneWidget);
+    expect(find.text('3 units'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'P[0-9]')), findsNothing);
+    expect(find.text('Most sold'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '002');
+    await tester.pumpAndSettle();
+    expect(find.text('Brake Pad'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), 'no match');
+    await tester.pumpAndSettle();
+    expect(find.text('Brake Pad'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('docked navigation reaches the bottom with both system insets', (
     tester,
   ) async {
@@ -591,7 +660,7 @@ void main() {
       expect(rect.left, 0);
       expect(rect.right, 360);
       expect(rect.bottom, 800);
-      expect(rect.height, 64 + bottomInset);
+      expect(rect.height, 72 + bottomInset);
       final cashier = tester.getRect(find.byTooltip('Cashier'));
       final cashierLabel = tester.getRect(
         find.byKey(const ValueKey('pos-nav-cashier-label')),
@@ -670,6 +739,60 @@ Future<void> _open(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        inventoryDisplayProvider.overrideWith(
+          (ref) async => (showOnHome: true, expanded: true),
+        ),
+        inventoryValueProvider.overrideWith((ref, _) {
+          expect(
+            cashier,
+            isFalse,
+            reason: 'Cashier must not load inventory value',
+          );
+          return const AsyncData(
+            InventoryValue(
+              cost: 18000,
+              retail: 40000,
+              products: 1,
+              units: 2,
+              categories: [
+                (
+                  name: 'Engine',
+                  products: 1,
+                  units: 2,
+                  cost: 18000,
+                  retail: 40000,
+                ),
+              ],
+            ),
+          );
+        }),
+        cashierSalesProvider.overrideWith(
+          (ref, _) async => (
+            transactions: [
+              _sale,
+              (
+                id: 25,
+                createdAt: _sale.createdAt,
+                cashier: _sale.cashier,
+                total: 25000,
+                cash: 25000,
+                discount: 0,
+                quantity: 2,
+                reversal: null,
+                gross: 25000,
+                itemDiscount: 0,
+              ),
+            ],
+            items: [
+              (
+                name: 'Brake Pad',
+                category: 'Brakes',
+                barcode: '002',
+                quantity: 3,
+              ),
+            ],
+          ),
+        ),
         expenseTotalProvider.overrideWith((ref, range) async => 100),
         expensesProvider.overrideWith(
           (ref, range) async => ExpensePage(

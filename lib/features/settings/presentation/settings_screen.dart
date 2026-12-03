@@ -77,6 +77,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _setHomeInventoryValue(bool enabled) async {
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(settingsRepositoryProvider)
+          .setInventoryDisplay(showOnHome: enabled);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save display settings.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
@@ -174,6 +191,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
           ]),
+        if (admin)
+          if (ref.watch(inventoryDisplayProvider).value case final display?)
+            _group('Display', [
+              SettingsRow(
+                icon: Icons.inventory_2_outlined,
+                title: 'Home inventory value',
+                subtitle: display.showOnHome ? 'On' : 'Off',
+                trailingWidth: 64,
+                onTap: _saving
+                    ? null
+                    : () => _setHomeInventoryValue(!display.showOnHome),
+                trailing: MergeSemantics(
+                  child: Semantics(
+                    label: 'Home inventory value',
+                    child: Switch(
+                      value: display.showOnHome,
+                      onChanged: _saving ? null : _setHomeInventoryValue,
+                    ),
+                  ),
+                ),
+              ),
+            ]),
         _group('Devices', [
           _link(
             context,
