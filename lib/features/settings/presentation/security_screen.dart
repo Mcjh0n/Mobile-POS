@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/data/recovery_repository.dart';
 import '../data/settings_repository.dart';
@@ -102,6 +103,8 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
               style: PosStyle.body,
             ),
             const SizedBox(height: PosStyle.small),
+            const Text('Lock after idle', style: PosStyle.cardTitle),
+            const SizedBox(height: PosStyle.small),
             lockMinutes.when(
               loading: () => const PosSkeleton(),
               error: (_, _) => PosState(
@@ -111,7 +114,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
               ),
               data: (value) => DropdownButtonFormField<int>(
                 initialValue: value,
-                decoration: const InputDecoration(labelText: 'Lock after idle'),
+                decoration: const InputDecoration(),
                 items: const [
                   DropdownMenuItem(value: 0, child: Text('Off')),
                   DropdownMenuItem(value: 5, child: Text('5 minutes')),
@@ -135,7 +138,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
                 Icons.error_outline,
                 onRetry: () => ref.invalidate(recoveryStatusProvider),
               ),
-              data: (status) => PosSurface(
+              data: (status) => AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -144,7 +147,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
                       style: PosStyle.cardTitle,
                     ),
                     const SizedBox(height: PosStyle.gap),
-                    OutlinedButton.icon(
+                    FilledButton.icon(
                       onPressed: _busy ? null : _generateRecoveryCode,
                       icon: const Icon(Icons.key_outlined),
                       label: Text('Generate new code'),

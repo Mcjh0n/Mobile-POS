@@ -115,8 +115,8 @@ void main() {
       await tester.pumpWidget(_testApp(repo));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('TODAY ·'), findsOneWidget);
-      expect(find.textContaining('YESTERDAY ·'), findsOneWidget);
+      expect(find.textContaining('Today ·'), findsOneWidget);
+      expect(find.textContaining('Yesterday ·'), findsOneWidget);
       expect(find.text('Logged in'), findsOneWidget);
       expect(find.text('Admin'), findsOneWidget);
       expect(find.text('Admin ·'), findsNothing);
@@ -207,38 +207,45 @@ void main() {
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
   });
 
-  testWidgets('feed fits at 360px with 1.3x system text scaling', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final repo = _FakeAuditLogRepository(
-      db,
-      entries: [
-        _entry(
-          1,
-          DateTime.now(),
-          actor: 'Admin with a long name',
-          target: 'A long product name that should wrap instead of pushing time away',
-        ),
-      ],
-    );
-    await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(
-          size: Size(360, 800),
-          textScaler: TextScaler.linear(1.3),
-        ),
-        child: _testApp(repo),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-  });
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets(
+        'feed fits ${size.width.toInt()}px at ${scale}x system text scaling',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final db = AppDatabase(NativeDatabase.memory());
+          addTearDown(db.close);
+          final repo = _FakeAuditLogRepository(
+            db,
+            entries: [
+              _entry(
+                1,
+                DateTime.now(),
+                actor: 'Admin with a long name',
+                target: 'A long product name that should wrap instead of pushing time away',
+              ),
+            ],
+          );
+          await tester.pumpWidget(
+            MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: _testApp(repo),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        },
+      );
+    }
+  }
 }
 
 Widget _testApp(_FakeAuditLogRepository repository) => ProviderScope(

@@ -16,6 +16,7 @@ import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
 import 'package:pos_mobile/features/inventory/domain/product_category.dart';
 import 'package:pos_mobile/features/inventory/presentation/category_picker_sheet.dart';
+import 'package:pos_mobile/features/inventory/presentation/categories_screen.dart';
 import 'package:pos_mobile/features/inventory/presentation/inventory_screen.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
@@ -394,6 +395,73 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('archiving a category confirms how many products it affects', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = _ArchiveTestRepository(db);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          sessionProvider.overrideWith(_CategoryTestSession.new),
+          shopNameProvider.overrideWith((ref) async => 'Parts Shop'),
+          categoryRepositoryProvider.overrideWithValue(repository),
+          allProductCategoriesProvider.overrideWith(
+            (ref) async => const [
+              ProductCategory(
+                id: 1,
+                name: 'Brakes',
+                sortOrder: 0,
+                isActive: true,
+                isDefault: true,
+                productCount: 3,
+              ),
+            ],
+          ),
+          categoryMigrationReportProvider.overrideWith((ref) async => const []),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const CategoriesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Hide category').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Archive category?'), findsOneWidget);
+    expect(find.textContaining('3 products remain'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(repository.archivedId, isNull);
+
+    await tester.tap(find.byTooltip('Hide category').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    expect(repository.archivedId, 1);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _CategoryTestSession extends SessionController {
+  @override
+  Session build() => _admin;
+}
+
+class _ArchiveTestRepository extends CategoryRepository {
+  _ArchiveTestRepository(AppDatabase db) : super(db, () => _admin, () {});
+
+  int? archivedId;
+
+  @override
+  Future<void> setActive(int id, bool active) async {
+    if (!active) archivedId = id;
+  }
 }
 
 class _AdminSession extends SessionController {

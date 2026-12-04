@@ -11,6 +11,8 @@ import '../../cashier/presentation/receipt_screen.dart';
 import '../../printer/data/printer_repository.dart';
 import '../data/settings_repository.dart';
 
+part 'receipt_settings_support.part.dart';
+
 class ReceiptSettingsScreen extends ConsumerStatefulWidget {
   const ReceiptSettingsScreen({super.key});
 
@@ -110,6 +112,32 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
     }
   }
 
+  Future<void> _testReceipt(ShopInfo shop) async {
+    if (_printing) return;
+    setState(() {
+      _printing = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(printerRepositoryProvider)
+          .printReceipt(_sampleReceipt(shop));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Test receipt sent.')));
+      }
+    } on PrinterException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Test receipt failed: $error');
+    } finally {
+      if (mounted) {
+        ref.invalidate(printerConnectedProvider);
+        setState(() => _printing = false);
+      }
+    }
+  }
+
   Future<void> _requestClose() async {
     if (_allowPop || _confirmingLeave) return;
     if (!_hasChanges) {
@@ -144,89 +172,6 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
     context.pop();
   }
 
-  ReceiptOptions get _draftOptions => (
-    paperWidth: _paperWidth!,
-    copies: _copies!,
-    showCashier: _showCashier!,
-    showCustomer: _showCustomer!,
-    showBarcode: _showBarcode!,
-    showDisclaimer: _showDisclaimer!,
-    footer: _footer!.text,
-    returnPolicy: _returnPolicy!.text,
-  );
-
-  Receipt _sampleReceipt(ShopInfo shop) => Receipt(
-    id: 12345,
-    createdAt: DateTime.now(),
-    cashier: 'Sample Cashier',
-    shopName: shop.name,
-    address: shop.address,
-    phone: shop.phone,
-    tin: shop.tin,
-    footer: _draftOptions.footer,
-    returnPolicy: _draftOptions.returnPolicy,
-    paperWidth: _draftOptions.paperWidth,
-    copies: _draftOptions.copies,
-    showCashier: _draftOptions.showCashier,
-    showCustomer: _draftOptions.showCustomer,
-    showBarcode: _draftOptions.showBarcode,
-    showDisclaimer: _draftOptions.showDisclaimer,
-    customer: 'Sample Customer',
-    vehicle: 'Motorcycle · ABC 1234',
-    items: const [
-      (name: 'Oil Filter', price: 8000, quantity: 2),
-      (name: 'Spark Plug', price: 4500, quantity: 1),
-    ],
-    total: 17500,
-    discount: 500,
-    cash: 20000,
-  );
-
-  Future<void> _previewReceipt(ShopInfo shop) => showPosDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Receipt preview'),
-      content: SizedBox(
-        width: 380,
-        child: SingleChildScrollView(
-          child: ReceiptPreview(receipt: _sampleReceipt(shop)),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
-    ),
-  );
-
-  Future<void> _testReceipt(ShopInfo shop) async {
-    if (_printing) return;
-    setState(() {
-      _printing = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(printerRepositoryProvider)
-          .printReceipt(_sampleReceipt(shop));
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Test receipt sent.')));
-      }
-    } on PrinterException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (error) {
-      if (mounted) setState(() => _error = 'Test receipt failed: $error');
-    } finally {
-      if (mounted) {
-        ref.invalidate(printerConnectedProvider);
-        setState(() => _printing = false);
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final options = ref.watch(receiptOptionsProvider);
@@ -257,12 +202,12 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                 onPressed: _requestClose,
                 icon: const Icon(Icons.arrow_back),
               ),
-              title: _PageTitle(title: 'Receipt', shopName: shopName),
+              title: _ReceiptPageTitle(shopName: shopName),
             ),
             body: ListView(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
               children: [
-                _sectionHeader('PAPER AND PRINTING'),
+                _sectionHeader('Paper and printing'),
                 const SizedBox(height: 16),
                 _fieldLabel('Paper width'),
                 const SizedBox(height: 8),
@@ -293,7 +238,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                       : null,
                 ),
                 const SizedBox(height: 24),
-                _sectionHeader('TEXT ON RECEIPT'),
+                _sectionHeader('Text on receipt'),
                 const SizedBox(height: 16),
                 _textField(
                   label: 'Footer text',
@@ -313,7 +258,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                       'Example: No return without receipt within 7 days',
                 ),
                 const SizedBox(height: 24),
-                _sectionHeader('SHOW ON RECEIPT'),
+                _sectionHeader('Show on receipt'),
                 const SizedBox(height: 8),
                 _switchRow(
                   title: 'Cashier',
@@ -348,7 +293,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                   onChanged: (value) => setState(() => _showDisclaimer = value),
                 ),
                 const SizedBox(height: 24),
-                _sectionHeader('TRY IT'),
+                _sectionHeader('Try it'),
                 const SizedBox(height: 16),
                 AppButtonColumn(
                   children: [
@@ -433,115 +378,10 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
     );
   }
 
-  Widget _sectionHeader(String title) =>
-      Text(title, style: PosStyle.sectionLabel);
-
-  Widget _fieldLabel(String label) => Text(label, style: PosStyle.cardTitle);
-
-  Widget _textField({
-    required String label,
-    required TextEditingController controller,
-    required bool enabled,
-    required int maxLength,
-    required String placeholder,
-    String? helper,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _fieldLabel(label),
-      const SizedBox(height: 8),
-      TextField(
-        controller: controller,
-        enabled: enabled,
-        maxLength: maxLength,
-        minLines: 2,
-        maxLines: 3,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(hintText: placeholder),
-      ),
-      if (helper != null) ...[
-        const SizedBox(height: 4),
-        Text(helper, style: PosStyle.subtitle),
-      ],
-    ],
-  );
-
-  Widget _switchRow({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required bool value,
-    required bool enabled,
-    required ValueChanged<bool> onChanged,
-  }) => SettingsRow(
-    icon: icon,
-    title: title,
-    subtitle: subtitle,
-    trailingWidth: 56,
-    trailing: MergeSemantics(
-      child: Semantics(
-        label: title,
-        child: Switch(
-          activeThumbColor: PosStyle.blue,
-          value: value,
-          onChanged: enabled ? onChanged : null,
-        ),
-      ),
-    ),
-  );
-
-  Widget _loadingPage(String shopName) => Scaffold(
-    appBar: AppBar(
-      leading: const BackButton(),
-      title: _PageTitle(title: 'Receipt', shopName: shopName),
-    ),
-    body: const Center(child: CircularProgressIndicator()),
-  );
-
-  Widget _errorPage(String shopName) => Scaffold(
-    appBar: AppBar(
-      leading: const BackButton(),
-      title: _PageTitle(title: 'Receipt', shopName: shopName),
-    ),
-    body: Center(
-      child: PosState(
-        'Could not load receipt settings.',
-        Icons.error_outline,
-        onRetry: () => ref.invalidate(receiptOptionsProvider),
-      ),
-    ),
-  );
-
   static final _tryButtonStyle = OutlinedButton.styleFrom(
     minimumSize: const Size.fromHeight(56),
   );
   static final _saveButtonStyle = OutlinedButton.styleFrom(
     minimumSize: const Size.fromHeight(56),
-  );
-}
-
-class _PageTitle extends StatelessWidget {
-  const _PageTitle({required this.title, required this.shopName});
-
-  final String title;
-  final String shopName;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text(title),
-      if (shopName.isNotEmpty)
-        Text(
-          shopName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: PosStyle.subtitle.copyWith(
-            color: PosStyle.white,
-            fontSize: 14,
-          ),
-        ),
-    ],
   );
 }

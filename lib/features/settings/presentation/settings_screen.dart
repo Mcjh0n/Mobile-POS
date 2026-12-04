@@ -4,12 +4,14 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../auth/data/authentication.dart';
 import '../../cashier/presentation/cart_activity.dart';
 import '../../printer/data/printer_repository.dart';
 import '../../auth/data/recovery_repository.dart';
 import '../data/settings_repository.dart';
+import 'settings_group_card.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -113,8 +115,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return ListView(
       padding: posPagePadding(context),
       children: [
+        const Padding(
+          padding: EdgeInsets.only(bottom: PosStyle.gap),
+          child: Text('Settings', style: PosStyle.greeting),
+        ),
         if (admin && recovery?.asData?.value.saved == false)
-          PosSurface(
+          AppCard(
             child: Row(
               children: [
                 const Icon(Icons.key_outlined, color: PosStyle.blue),
@@ -133,156 +139,156 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         if (admin)
-          _group('Shop', [
-            shop!.when(
-              loading: PosSkeleton.new,
-              error: (_, _) => PosState(
-                'Could not load shop info.',
-                Icons.error_outline,
-                onRetry: () => ref.invalidate(shopInfoProvider),
+          SettingsGroupCard(
+            title: 'Shop',
+            rows: [
+              shop!.when(
+                loading: PosSkeleton.new,
+                error: (_, _) => PosState(
+                  'Could not load shop info.',
+                  Icons.error_outline,
+                  onRetry: () => ref.invalidate(shopInfoProvider),
+                ),
+                data: (info) => SettingsRow(
+                  title: 'Shop info',
+                  icon: Icons.storefront_outlined,
+                  subtitle: info.name,
+                  trailing: _chevron,
+                  onTap: () => context.push('/settings/shop-info'),
+                ),
               ),
-              data: (info) => SettingsRow(
-                title: 'Shop info',
-                icon: Icons.storefront_outlined,
-                subtitle: info.name,
-                trailing: _chevron,
-                onTap: () => context.push('/settings/shop-info'),
+              receiptOptions!.when(
+                loading: PosSkeleton.new,
+                error: (_, _) => PosState(
+                  'Could not load receipt settings.',
+                  Icons.error_outline,
+                  onRetry: () => ref.invalidate(receiptOptionsProvider),
+                ),
+                data: (options) => SettingsRow(
+                  title: 'Receipt settings',
+                  icon: Icons.receipt_long_outlined,
+                  subtitle:
+                      '${options.paperWidth} mm · ${options.copies} '
+                      '${options.copies == 1 ? 'copy' : 'copies'}',
+                  trailing: _chevron,
+                  onTap: () => context.push('/settings/receipt'),
+                ),
               ),
+            ],
+          ),
+        SettingsGroupCard(
+          title: 'Devices',
+          rows: [
+            _link(
+              context,
+              'Printer',
+              Icons.print_outlined,
+              '/settings/printer',
+              subtitle: printerLabel,
             ),
-          ]),
-        if (admin)
-          _group('Receipt', [
-            receiptOptions!.when(
-              loading: PosSkeleton.new,
-              error: (_, _) => PosState(
-                'Could not load receipt settings.',
-                Icons.error_outline,
-                onRetry: () => ref.invalidate(receiptOptionsProvider),
-              ),
-              data: (options) => SettingsRow(
-                title: 'Receipt',
-                icon: Icons.receipt_long_outlined,
-                subtitle:
-                    '${options.paperWidth} mm · ${options.copies} '
-                    '${options.copies == 1 ? 'copy' : 'copies'}',
-                trailing: _chevron,
-                onTap: () => context.push('/settings/receipt'),
-              ),
-            ),
-          ]),
-        if (admin)
-          if (ref.watch(inventoryDisplayProvider).value case final display?)
-            _group('Display', [
+            if (autoPrint?.asData case final value? when admin)
               SettingsRow(
-                icon: Icons.inventory_2_outlined,
-                title: 'Home inventory value',
-                subtitle: display.showOnHome ? 'On' : 'Off',
-                trailingWidth: 64,
-                onTap: _saving
-                    ? null
-                    : () => _setHomeInventoryValue(!display.showOnHome),
+                icon: Icons.receipt_long_outlined,
+                title: 'Auto-print receipt',
+                subtitle: value.value ? 'On' : 'Off',
+                onTap: _saving ? null : () => _setAutoPrint(!value.value),
                 trailing: MergeSemantics(
                   child: Semantics(
-                    label: 'Home inventory value',
+                    label: 'Auto-print receipt',
                     child: Switch(
-                      value: display.showOnHome,
-                      onChanged: _saving ? null : _setHomeInventoryValue,
+                      activeThumbColor: PosStyle.blue,
+                      value: value.value,
+                      onChanged: _saving ? null : _setAutoPrint,
                     ),
                   ),
                 ),
               ),
-            ]),
-        _group('Devices', [
-          _link(
-            context,
-            'Printer',
-            Icons.print_outlined,
-            '/settings/printer',
-            subtitle: printerLabel,
-          ),
-          if (autoPrint?.asData case final value?)
-            SettingsRow(
-              icon: Icons.receipt_long_outlined,
-              title: 'Auto-print receipt',
-              subtitle: value.value ? 'On' : 'Off',
-              onTap: _saving ? null : () => _setAutoPrint(!value.value),
-              trailing: MergeSemantics(
-                child: Semantics(
-                  label: 'Auto-print receipt',
-                  child: Switch(
-                    activeThumbColor: PosStyle.blue,
-                    value: value.value,
-                    onChanged: _saving ? null : _setAutoPrint,
+            if (admin && autoPrint?.isLoading == true)
+              const LinearProgressIndicator(),
+            if (admin && autoPrint?.hasError == true)
+              PosState(
+                'Could not load auto-print settings.',
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(printerAutoPrintProvider),
+              ),
+          ],
+        ),
+        if (admin)
+          SettingsGroupCard(
+            title: 'Data',
+            rows: [
+              if (ref.watch(inventoryDisplayProvider).value case final display?)
+                SettingsRow(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Home inventory value',
+                  subtitle: display.showOnHome ? 'On' : 'Off',
+                  trailingWidth: 64,
+                  onTap: _saving
+                      ? null
+                      : () => _setHomeInventoryValue(!display.showOnHome),
+                  trailing: MergeSemantics(
+                    child: Semantics(
+                      label: 'Home inventory value',
+                      child: Switch(
+                        value: display.showOnHome,
+                        onChanged: _saving ? null : _setHomeInventoryValue,
+                      ),
+                    ),
                   ),
                 ),
+              _link(
+                context,
+                'Categories',
+                Icons.category_outlined,
+                '/settings/categories',
+                subtitle: 'Manage product categories',
               ),
-            ),
-          if (autoPrint?.isLoading == true) const LinearProgressIndicator(),
-          if (autoPrint?.hasError == true)
-            PosState(
-              'Could not load auto-print settings.',
-              Icons.error_outline,
-              onRetry: () => ref.invalidate(printerAutoPrintProvider),
-            ),
-        ]),
-        if (admin)
-          _group('Data', [
-            _link(
-              context,
-              'Backup and restore',
-              Icons.backup_outlined,
-              '/settings/backup',
-              subtitle: 'Manage saved data',
-              enabled: !activity.paying,
-            ),
-            _link(
-              context,
-              'Audit log',
-              Icons.history_outlined,
-              '/settings/audit-log',
-              subtitle: 'Read security and data changes',
-            ),
-            _link(
-              context,
-              'Security',
-              Icons.security_outlined,
-              '/settings/security',
-              subtitle: 'PIN recovery and auto-lock',
-            ),
-          ]),
-        _group('Inventory', [
-          _link(
-            context,
-            'Categories',
-            Icons.category_outlined,
-            '/settings/categories',
-            subtitle: admin ? 'Manage product categories' : 'Browse categories',
+              _link(
+                context,
+                'Backup and restore',
+                Icons.backup_outlined,
+                '/settings/backup',
+                subtitle: 'Manage saved data',
+                enabled: !activity.paying,
+              ),
+              _link(
+                context,
+                'Audit log',
+                Icons.history_outlined,
+                '/settings/audit-log',
+                subtitle: 'Read security and data changes',
+              ),
+            ],
           ),
-        ]),
-        _group('Account', [
-          if (session != null)
-            SettingsRow(
-              icon: Icons.account_circle_outlined,
-              title: session.user.name,
-              subtitle: admin ? 'Administrator' : 'Cashier',
-            ),
-          if (session != null)
-            _link(
-              context,
-              'Change PIN',
-              Icons.password_outlined,
-              '/settings/change-pin',
-              subtitle: 'Update your sign-in PIN',
-            ),
-          if (admin)
-            _link(
-              context,
-              'Users',
-              Icons.group_outlined,
-              '/settings/users',
-              subtitle: 'Manage cashier accounts',
-            ),
-        ], bottomSpacing: 0),
+        SettingsGroupCard(
+          title: 'Account',
+          rows: [
+            if (admin)
+              _link(
+                context,
+                'Security',
+                Icons.security_outlined,
+                '/settings/security',
+                subtitle: 'Auto-lock and recovery',
+              ),
+            if (session != null)
+              _link(
+                context,
+                'Change PIN',
+                Icons.password_outlined,
+                '/settings/change-pin',
+                subtitle: 'Update your sign-in PIN',
+              ),
+            if (admin)
+              _link(
+                context,
+                'Users',
+                Icons.group_outlined,
+                '/settings/users',
+                subtitle: 'Manage cashier accounts',
+              ),
+          ],
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: PosStyle.inset),
           child: OutlinedButton.icon(
@@ -294,39 +300,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ],
     );
   }
-
-  Widget _group(
-    String name,
-    List<Widget> rows, {
-    double bottomSpacing = PosStyle.roomy,
-  }) => Padding(
-    padding: EdgeInsets.only(bottom: bottomSpacing),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(name.toUpperCase(), style: PosStyle.sectionLabel),
-        const SizedBox(height: PosStyle.small),
-        PosSurface(
-          padding: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (index, row) in rows.indexed) ...[
-                if (index > 0)
-                  const Divider(
-                    height: 1,
-                    indent: SettingsRow.titleInset,
-                    endIndent: PosStyle.inset,
-                    color: PosStyle.border,
-                  ),
-                row,
-              ],
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
 
   Widget _link(
     BuildContext context,

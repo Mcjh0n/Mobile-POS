@@ -7,6 +7,7 @@ import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
 import '../data/backup_repository.dart';
 
@@ -132,12 +133,26 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Backups contain shop data and account PIN hashes. Keep them private.',
+              AppCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.info_outline, color: PosStyle.blue),
+                    const SizedBox(width: PosStyle.gap),
+                    const Expanded(
+                      child: Text(
+                        'Backups include shop data and account PIN hashes. Keep each file private.',
+                        style: PosStyle.body,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: PosStyle.gap),
+              const Text('Backup protection', style: PosStyle.section),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.lock_outline),
                 title: const Text('Protect backups with a password'),
                 subtitle: Text(
                   _encrypt
@@ -150,7 +165,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     : (value) => setState(() => _encrypt = value),
               ),
               if (_encrypt) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: PosStyle.small),
+                const Text('Backup password', style: PosStyle.cardTitle),
+                const SizedBox(height: PosStyle.small),
                 TextField(
                   controller: _password,
                   enabled: !_busy,
@@ -158,13 +175,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   enableSuggestions: false,
                   autocorrect: false,
                   decoration: const InputDecoration(
-                    labelText: 'Backup password',
+                    hintText: 'At least 8 characters',
                     helperText:
                         'Use at least 8 characters. Password is not stored.',
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: PosStyle.roomy),
+              const Text('Save or restore', style: PosStyle.section),
+              const SizedBox(height: PosStyle.gap),
               if (_busy) const LinearProgressIndicator(),
               AppButtonColumn(
                 children: [
@@ -201,12 +220,19 @@ Future<String?> _requestBackupPassword(BuildContext context) {
       builder: (context) => AlertDialog(
         scrollable: true,
         title: const Text('Encrypted backup'),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          decoration: const InputDecoration(labelText: 'Backup password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Backup password', style: PosStyle.cardTitle),
+            TextField(
+              controller: controller,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: const InputDecoration(hintText: 'Enter password'),
+            ),
+          ],
         ),
         actions: [
           TextButton(

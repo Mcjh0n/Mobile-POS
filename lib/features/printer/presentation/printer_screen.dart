@@ -6,6 +6,7 @@ import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
 import '../data/printer_repository.dart';
 import '../../settings/data/settings_repository.dart';
@@ -187,7 +188,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
             PosStyle.inset,
           ),
           children: [
-            PosSurface(
+            AppCard(
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(
@@ -275,7 +276,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
               if (_loadedDevices && _devices.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: PosStyle.inset),
-                  child: PosSurface(
+                  child: AppCard(
                     child: Column(
                       children: [
                         const Icon(
@@ -298,7 +299,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
               for (final device in _devices)
                 Padding(
                   padding: const EdgeInsets.only(top: PosStyle.gap),
-                  child: PosSurface(
+                  child: AppCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

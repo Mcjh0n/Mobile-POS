@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Protects the recovery-code screen from screenshots and recent-app previews.
+/// Protects one-time secrets from screenshots and recent-app previews.
 class SecretScreen extends StatefulWidget {
   const SecretScreen({super.key, required this.child});
 

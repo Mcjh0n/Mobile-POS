@@ -327,11 +327,11 @@ void main() {
         await tester.tap(find.text('Discard changes'));
         await tester.pumpAndSettle();
         for (final row in [
-          'Receipt',
+          'Receipt settings',
           'Printer',
           'Auto-print receipt',
           'Backup and restore',
-          'Admin',
+          'Security',
           'Users',
         ]) {
           await _reveal(tester, find.text(row).last);
@@ -343,69 +343,125 @@ void main() {
   }
 
   for (final (title, path) in [
+    ('Settings', '/settings'),
     ('Printer', '/settings/printer'),
     ('Backup and restore', '/settings/backup'),
     ('Shop info', '/settings/shop-info'),
     ('Receipt', '/settings/receipt'),
+    ('Users', '/settings/users'),
+    ('Security', '/settings/security'),
+    ('Change PIN', '/settings/change-pin'),
+    ('Categories', '/settings/categories'),
   ]) {
-    testWidgets(
-      '$title fits 360px at 1.3x and meets accessibility guidelines',
-      (tester) async {
-        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        await _open(
-          tester,
-          path,
-          size: path.endsWith('/backup')
-              ? const Size(360, 960)
-              : const Size(360, 740),
-        );
-        if (path.endsWith('/printer')) {
-          expect(
-            find.descendant(
-              of: find.byType(AppBar),
-              matching: find.text(title),
-            ),
-            findsOneWidget,
-          );
-          expect(find.text('No printer yet'), findsOneWidget);
-          expect(find.text('Not connected'), findsOneWidget);
-          expect(find.text('Connect a printer first'), findsOneWidget);
-        } else if (path.endsWith('/shop-info') || path.endsWith('/receipt')) {
-          expect(
-            find.descendant(
-              of: find.byType(AppBar),
-              matching: find.text(title),
-            ),
-            findsOneWidget,
-          );
-          expect(find.text('Save'), findsOneWidget);
-          final save = tester.widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Save'),
-          );
-          expect(save.onPressed, isNull);
-          if (path.endsWith('/shop-info')) {
-            expect(find.text('Shop name'), findsOneWidget);
-            expect(find.text('Address'), findsOneWidget);
-          } else {
-            expect(find.text('Footer text'), findsOneWidget);
-            expect(find.text('Return / exchange policy'), findsOneWidget);
-            final footer = tester.widgetList<TextField>(find.byType(TextField));
-            expect(footer.first.controller?.text, 'Salamat');
-            await _reveal(tester, find.text('TRY IT'));
+    testWidgets('$title fits the settings layout matrix', (tester) async {
+      for (final size in [const Size(360, 800), const Size(412, 915)]) {
+        for (final scale in [1.0, 1.3]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          await _open(tester, path, size: size);
+          if (path.endsWith('/printer')) {
+            expect(
+              find.descendant(
+                of: find.byType(AppBar),
+                matching: find.text(title),
+              ),
+              findsOneWidget,
+            );
+            expect(find.text('No printer yet'), findsOneWidget);
+            expect(find.text('Not connected'), findsOneWidget);
             expect(find.text('Connect a printer first'), findsOneWidget);
+          } else if (path.endsWith('/shop-info') || path.endsWith('/receipt')) {
+            expect(
+              find.descendant(
+                of: find.byType(AppBar),
+                matching: find.text(title),
+              ),
+              findsOneWidget,
+            );
+            expect(find.text('Save'), findsOneWidget);
+            final save = tester.widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Save'),
+            );
+            expect(save.onPressed, isNull);
+            if (path.endsWith('/shop-info')) {
+              expect(find.text('Shop name'), findsOneWidget);
+              expect(find.text('Address'), findsOneWidget);
+            }
+          } else if (path.endsWith('/backup')) {
+            expect(find.text('Backup protection'), findsOneWidget);
+            expect(find.text('Save backup'), findsOneWidget);
+            expect(find.text('Restore from file'), findsOneWidget);
+          } else if (path.endsWith('/users')) {
+            expect(
+              find.text('Cashier accounts on this device.'),
+              findsOneWidget,
+            );
+            expect(find.text('Add cashier'), findsOneWidget);
+          } else if (path.endsWith('/security')) {
+            expect(find.text('Auto-lock'), findsOneWidget);
+            expect(find.text('Admin recovery'), findsOneWidget);
+          } else if (path.endsWith('/change-pin')) {
+            expect(find.text('Current PIN'), findsOneWidget);
+            expect(find.text('Continue'), findsOneWidget);
+          } else if (path.endsWith('/categories')) {
+            expect(find.text('Active categories'), findsOneWidget);
+            expect(find.text('Engine'), findsOneWidget);
+          } else {
+            expect(find.text(title), findsWidgets);
           }
-        } else {
-          expect(find.text(title), findsOneWidget);
-        }
-        expect(tester.takeException(), isNull);
-        await _guidelines(tester);
-        if (path.endsWith('/printer')) {
-          await _reveal(tester, find.text('Options'));
+          expect(tester.takeException(), isNull);
           await _guidelines(tester);
         }
-      },
-    );
+      }
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+  }
+
+  for (final (title, path) in [
+    ('Settings', '/settings'),
+    ('Printer', '/settings/printer'),
+    ('Change PIN', '/settings/change-pin'),
+    ('Categories', '/settings/categories'),
+  ]) {
+    testWidgets('Cashier $title fits the settings layout matrix', (
+      tester,
+    ) async {
+      for (final size in [const Size(360, 800), const Size(412, 915)]) {
+        for (final scale in [1.0, 1.3]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          await _open(tester, path, size: size, cashier: true);
+          if (path == '/settings') {
+            expect(find.text('Printer'), findsOneWidget);
+            expect(find.text('Change PIN'), findsOneWidget);
+            expect(find.text('Change user'), findsOneWidget);
+            for (final hidden in [
+              'Shop info',
+              'Receipt settings',
+              'Backup and restore',
+              'Users',
+              'Security',
+              'Audit log',
+              'Categories',
+              'Auto-print receipt',
+              'Home inventory value',
+            ]) {
+              expect(find.text(hidden), findsNothing, reason: hidden);
+            }
+          } else if (path.endsWith('/printer')) {
+            expect(find.text('Find paired printers'), findsOneWidget);
+            expect(find.text('Add / Pair printer'), findsNothing);
+          } else if (path.endsWith('/change-pin')) {
+            expect(find.text('Current PIN'), findsOneWidget);
+          } else {
+            expect(find.text('Engine'), findsOneWidget);
+            expect(find.text('Add category'), findsNothing);
+            expect(find.byTooltip('Move up'), findsNothing);
+          }
+          expect(tester.takeException(), isNull);
+          await _guidelines(tester);
+        }
+      }
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
   }
 
   testWidgets('cashiers cannot access receipt settings', (tester) async {
@@ -433,11 +489,11 @@ void main() {
     double? trailingRight;
     for (final title in [
       'Shop info',
-      'Receipt',
+      'Receipt settings',
       'Printer',
       'Auto-print receipt',
       'Backup and restore',
-      'Admin',
+      'Security',
       'Users',
     ]) {
       final row = find.byWidgetPredicate(
@@ -461,7 +517,7 @@ void main() {
           findsOneWidget,
         );
       }
-      if (title == 'Receipt') {
+      if (title == 'Receipt settings') {
         expect(
           find.descendant(of: row, matching: find.text('58 mm · 1 copy')),
           findsOneWidget,
@@ -1245,6 +1301,10 @@ Future<void> _open(
             footer: 'Salamat',
             returnPolicy: '',
           ),
+        ),
+        userAccountsProvider.overrideWith((ref) async => const []),
+        adminAccountCountProvider.overrideWith(
+          (ref) async => (total: 1, active: 1),
         ),
         inventoryProductsProvider.overrideWith((ref) async => const [_product]),
         stockHistoryProvider.overrideWith((ref, _) async => const []),

@@ -353,7 +353,7 @@ void main() {
     );
   });
 
-  testWidgets('recovery code alone enables screenshot blocking', (
+  testWidgets('recovery code screen enables screenshot blocking', (
     tester,
   ) async {
     const channel = MethodChannel('pos_mobile/security');
@@ -376,6 +376,41 @@ void main() {
     await tester.pump();
     expect(calls.map((call) => call.arguments), [true, false]);
     await tester.pumpWidget(const MaterialApp(home: Text('Cashier')));
+    await tester.pump();
+    expect(calls.map((call) => call.arguments), [true, false]);
+  });
+
+  testWidgets('temporary PIN screen enables screenshot blocking', (
+    tester,
+  ) async {
+    const channel = MethodChannel('pos_mobile/security');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SecretScreen(
+            child: AlertDialog(
+              title: Text('Temporary PIN'),
+              content: Text('5392'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Temporary PIN'), findsOneWidget);
+    expect(find.byType(SecretScreen), findsOneWidget);
+    expect(find.text('5392'), findsOneWidget);
+    expect(calls.map((call) => call.arguments), [true]);
+    await tester.pumpWidget(const MaterialApp(home: Text('Users')));
     await tester.pump();
     expect(calls.map((call) => call.arguments), [true, false]);
   });
