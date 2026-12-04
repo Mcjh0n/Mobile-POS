@@ -376,9 +376,22 @@ void main() {
       find.byKey(const ValueKey('inventory-active-category')),
       findsOneWidget,
     );
-    expect(find.text('Category · 1'), findsOneWidget);
+    expect(find.byTooltip('Clear category filter'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('inventory-category-filter')),
+        matching: find.text('Brakes'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('1 product'), findsOneWidget);
-    expect(find.text('Clear all'), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear category filter'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('2 products'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('inventory-active-category')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 }

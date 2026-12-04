@@ -116,20 +116,24 @@ class AppIconButton extends StatelessWidget {
   final bool filled;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: AppSpace.target,
-    child: filled
-        ? IconButton.filled(
-            tooltip: tooltip,
-            onPressed: onPressed,
-            iconSize: AppSpace.icon,
-            icon: Icon(icon),
-          )
-        : IconButton.outlined(
-            tooltip: tooltip,
-            onPressed: onPressed,
-            iconSize: AppSpace.icon,
-            icon: Icon(icon),
-          ),
+  Widget build(BuildContext context) => Semantics(
+    label: tooltip,
+    button: true,
+    child: SizedBox.square(
+      dimension: AppSpace.target,
+      child: filled
+          ? IconButton.filled(
+              tooltip: tooltip,
+              onPressed: onPressed,
+              iconSize: AppSpace.icon,
+              icon: Icon(icon),
+            )
+          : IconButton.outlined(
+              tooltip: tooltip,
+              onPressed: onPressed,
+              iconSize: AppSpace.icon,
+              icon: Icon(icon),
+            ),
+    ),
   );
 }

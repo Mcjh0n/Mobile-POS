@@ -8,7 +8,7 @@ import '../data/inventory_repository.dart';
 import '../domain/product.dart';
 import 'inventory_error.dart';
 
-Future<void> openQuickAddStock(
+Future<StockChange?> openQuickAddStock(
   BuildContext context,
   WidgetRef ref,
   Product product,
@@ -17,7 +17,8 @@ Future<void> openQuickAddStock(
     context: context,
     builder: (_) => QuickAddStockSheet(product: product),
   );
-  if (change == null || !context.mounted) return;
+  if (change == null) return null;
+  if (!context.mounted) return change;
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
@@ -29,12 +30,13 @@ Future<void> openQuickAddStock(
             'Added ${change.quantity} to ${change.productName} (now ${change.stock})',
           ),
           action: SnackBarAction(
-            label: 'UNDO',
+            label: 'Undo',
             onPressed: () => _undoRestock(context, ref, change.logId),
           ),
         ),
       );
   });
+  return change;
 }
 
 Future<void> _undoRestock(
@@ -201,7 +203,7 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
               spacing: PosStyle.small,
               runSpacing: PosStyle.small,
               children: [
-                for (final amount in [1, 5, 10, 20, 50])
+                for (final amount in [1, 5, 10, 20])
                   OutlinedButton(
                     onPressed: _saving ? null : () => _add(amount),
                     child: Text('+$amount'),
@@ -224,15 +226,25 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
                 const SizedBox(width: PosStyle.gap),
                 SizedBox(
                   width: 112,
-                  child: TextField(
-                    controller: _quantity,
-                    enabled: !_saving,
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: PosStyle.money,
-                    decoration: const InputDecoration(labelText: 'Quantity'),
-                    onChanged: (_) => setState(() => _error = null),
+                  child: Column(
+                    children: [
+                      Text('Quantity', style: PosStyle.fieldLabel),
+                      const SizedBox(height: PosStyle.ring),
+                      TextField(
+                        controller: _quantity,
+                        enabled: !_saving,
+                        textAlign: TextAlign.center,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        style: PosStyle.money,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setState(() => _error = null),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: PosStyle.gap),
@@ -257,12 +269,16 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
               tilePadding: EdgeInsets.zero,
               title: const Text('Add note'),
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Note', style: PosStyle.fieldLabel),
+                ),
                 TextField(
                   controller: _note,
                   enabled: !_saving,
                   maxLines: 2,
                   decoration: const InputDecoration(
-                    labelText: 'Supplier or delivery receipt',
+                    hintText: 'Supplier or delivery receipt',
                   ),
                 ),
               ],
@@ -271,6 +287,10 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
               tilePadding: EdgeInsets.zero,
               title: const Text('Update cost price'),
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('New cost price', style: PosStyle.fieldLabel),
+                ),
                 TextField(
                   controller: _newCost,
                   enabled: !_saving,
@@ -282,9 +302,7 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
                       RegExp(r'^\d*\.?\d{0,2}'),
                     ),
                   ],
-                  decoration: const InputDecoration(
-                    labelText: 'New cost price (P)',
-                  ),
+                  decoration: const InputDecoration(prefixText: 'P '),
                   onChanged: (_) => setState(() => _error = null),
                 ),
                 if (differs)

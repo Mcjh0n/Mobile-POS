@@ -289,8 +289,8 @@ void main() {
         (await tester.runAsync(() => setupRepository.list()))!.single.stock,
         51,
       );
-      expect(find.text('UNDO'), findsOneWidget);
-      await tester.tap(find.text('UNDO'));
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
       await tester
           .pumpAndSettle(const Duration(milliseconds: 50))
           .timeout(const Duration(seconds: 5));

@@ -12,7 +12,7 @@ import '../data/inventory_repository.dart';
 import '../domain/product.dart';
 import '../domain/product_category.dart';
 import 'inventory_error.dart';
-import 'inventory_screen.dart';
+import 'inventory_action_page.dart';
 
 class InventoryImport extends ConsumerStatefulWidget {
   const InventoryImport({super.key});
@@ -26,6 +26,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
   String? _fileName;
   String? _error;
   bool _busy = false;
+  bool _confirmingImport = false;
   UnknownCategoryPolicy? _unknownCategoryPolicy;
 
   Future<void> _pick() async {
@@ -48,6 +49,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
       setState(() {
         _rows = null;
         _fileName = null;
+        _confirmingImport = false;
         _unknownCategoryPolicy = null;
       });
       final bytes = await file.readAsBytes();
@@ -122,14 +124,14 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
         product.barcode,
     };
     return InventoryActionPage(
+      title: 'Import Excel',
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(
-            'Import Excel',
-            style: Theme.of(context).textTheme.headlineSmall,
+          _ImportProgress(
+            step: _fileName == null ? 0 : (_confirmingImport ? 2 : 1),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
           const Text(
             'Use the first worksheet of an .xlsx file. Enter prices in pesos, e.g. 123.50. '
             'Format barcodes as text to preserve leading zeros. Matching barcodes update existing products.',
@@ -160,7 +162,9 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
             const SizedBox(height: 12),
             Text(fileName, style: Theme.of(context).textTheme.titleMedium),
             Text(
-              '${valid.length} valid rows • ${rows.length - valid.length} error rows',
+              '${posCount(valid.length, 'valid row')} • '
+              '${posCount(unknownCategories.length, 'category warning')} • '
+              '${posCount(rows.length - valid.length, 'error row')}',
             ),
             if (rows.isEmpty) const Text('This worksheet has no product rows.'),
             if (unknownCategories.isNotEmpty) ...[
@@ -212,7 +216,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                 ),
               ),
             ],
-            if (valid.isNotEmpty)
+            if (valid.isNotEmpty && !_confirmingImport)
               FilledButton(
                 onPressed:
                     _busy ||
@@ -220,47 +224,149 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                         (unknownCategories.isNotEmpty &&
                             _unknownCategoryPolicy == null)
                     ? null
-                    : () => _save(
-                        valid,
-                        unknownCategoryPolicy: _unknownCategoryPolicy,
-                      ),
-                child: const Text('Save valid rows'),
+                    : () => setState(() => _confirmingImport = true),
+                child: const Text('Review import'),
               ),
-            for (final row in rows)
-              if (row.product case final product?)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Row ${row.number} • ${product.name}'),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${existing.contains(product.barcode) ? 'Update' : 'Add'} • '
-                        '${product.barcode} • ${product.category}',
+            if (_confirmingImport) ...[
+              const SizedBox(height: 12),
+              PosSurface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Confirm import', style: PosStyle.cardTitle),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${posCount(valid.length, 'product')} will be added or updated. '
+                      '${rows.length - valid.length} invalid rows will be skipped.',
+                    ),
+                    if (unknownCategories.isNotEmpty)
+                      const Text(
+                        'Unrecognized categories will follow your choice above.',
                       ),
-                      Wrap(
-                        spacing: PosStyle.small,
-                        children: [
-                          PosLabeledMoney('Price ', pesos(product.price)),
-                          PosLabeledMoney('Cost ', pesos(product.cost!)),
-                        ],
-                      ),
-                      Text(
-                        '${product.stock} in stock • Low stock level ${product.lowStockLevel}',
-                      ),
-                    ],
-                  ),
-                )
-              else
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.error_outline),
-                  title: Text('Row ${row.number} • Error'),
-                  subtitle: Text(row.error!),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _busy
+                          ? null
+                          : () => _save(
+                              valid,
+                              unknownCategoryPolicy: _unknownCategoryPolicy,
+                            ),
+                      child: const Text('Confirm and import'),
+                    ),
+                    OutlinedButton(
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _confirmingImport = false),
+                      child: const Text('Back to review'),
+                    ),
+                  ],
                 ),
+              ),
+            ],
+            if (rows.isNotEmpty)
+              _ImportRowsPreview(rows: rows, existing: existing),
           ],
         ],
       ),
     );
   }
+}
+
+class _ImportProgress extends StatelessWidget {
+  const _ImportProgress({required this.step});
+  final int step;
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = ['Choose file', 'Review rows', 'Confirm import'];
+    return PosSurface(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Step ${step + 1} of 3 · ${labels[step]}',
+            style: PosStyle.cardTitle,
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: (step + 1) / labels.length),
+          const SizedBox(height: 8),
+          Text(labels.join(' · '), style: PosStyle.subtitle),
+        ],
+      ),
+    );
+  }
+}
+
+class _ImportRowsPreview extends StatelessWidget {
+  const _ImportRowsPreview({required this.rows, required this.existing});
+
+  final List<ImportRow> rows;
+  final Set<String> existing;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 360,
+    child: ListView.separated(
+      itemCount: rows.length,
+      separatorBuilder: (_, _) => const SizedBox(height: PosStyle.small),
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        if (row.product case final product?) {
+          return PosSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Row ${row.number} · ${product.name}',
+                  style: PosStyle.cardTitle,
+                ),
+                const SizedBox(height: PosStyle.small),
+                Text(
+                  '${existing.contains(product.barcode) ? 'Update' : 'Add'} · '
+                  '${product.barcode} · ${product.category}',
+                  style: PosStyle.subtitle,
+                ),
+                const SizedBox(height: PosStyle.small),
+                Wrap(
+                  spacing: PosStyle.small,
+                  runSpacing: PosStyle.small,
+                  children: [
+                    PosLabeledMoney('Price ', pesos(product.price)),
+                    PosLabeledMoney('Cost ', pesos(product.cost!)),
+                    Text(
+                      '${product.stock} in stock · Low stock level ${product.lowStockLevel}',
+                      style: PosStyle.subtitle,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
+        return PosSurface(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.error_outline, color: PosStyle.error),
+              const SizedBox(width: PosStyle.small),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Row ${row.number} · Error',
+                      style: PosStyle.cardTitle,
+                    ),
+                    const SizedBox(height: PosStyle.small),
+                    Text(row.error!, style: PosStyle.subtitle),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }

@@ -1,144 +1,213 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_choices.dart';
+import '../../../core/widgets/app_overlays.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../domain/inventory_value.dart';
-import '../domain/product.dart';
 
 class InventoryValueCard extends StatelessWidget {
   const InventoryValueCard({
     super.key,
-    required this.label,
     required this.value,
     required this.expanded,
     required this.onToggle,
     required this.onMissingCost,
+    this.onRetry,
+    this.loading = false,
     this.unavailable = false,
   });
 
-  final String label;
   final InventoryValue? value;
-  final bool expanded, unavailable;
+  final bool expanded;
+  final bool loading;
+  final bool unavailable;
   final VoidCallback? onToggle;
   final VoidCallback onMissingCost;
+  final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) {
-    final totals = value;
-    return PosSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(label, style: PosStyle.cardTitle)),
-              IconButton(
-                tooltip: 'About inventory value',
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: const Icon(Icons.info_outline),
-                onPressed: () => showPosSheet<void>(
-                  context: context,
-                  builder: (_) => ListView(
-                    shrinkWrap: true,
-                    padding: PosStyle.page,
-                    children: const [
-                      Text('Inventory value', style: PosStyle.section),
-                      SizedBox(height: PosStyle.gap),
-                      Text(inventoryValueExplanation, style: PosStyle.body),
-                    ],
-                  ),
+  Widget build(BuildContext context) => AppCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Inventory value', style: AppType.section)),
+            AppIconButton(
+              tooltip: 'About inventory value',
+              icon: Icons.info_outline,
+              onPressed: () => _showExplanation(context),
+            ),
+            const SizedBox(width: AppSpace.xs),
+            AppIconButton(
+              tooltip: expanded
+                  ? 'Collapse inventory value'
+                  : 'Expand inventory value',
+              icon: expanded
+                  ? Icons.expand_less_outlined
+                  : Icons.expand_more_outlined,
+              onPressed: onToggle,
+            ),
+          ],
+        ),
+        if (expanded) ...[
+          const SizedBox(height: AppSpace.md),
+          if (loading)
+            const LoadingSkeleton(label: 'Loading inventory value')
+          else if (unavailable || value == null)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Could not load inventory value.',
+                  style: AppType.secondary,
                 ),
-              ),
-              IconButton(
-                tooltip: expanded
-                    ? 'Collapse inventory value'
-                    : 'Expand inventory value',
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-                onPressed: onToggle,
-              ),
-            ],
-          ),
-          const Text('Total cost', style: PosStyle.subtitle),
-          if (totals == null)
-            Text(
-              unavailable
-                  ? 'Could not load inventory value.'
-                  : 'Loading inventory value…',
+                if (onRetry != null) ...[
+                  const SizedBox(height: AppSpace.sm),
+                  AppButton(
+                    label: 'Retry',
+                    kind: AppButtonKind.secondary,
+                    onPressed: onRetry,
+                  ),
+                ],
+              ],
             )
           else ...[
-            Text(pesos(totals.cost), style: PosStyle.grandTotal),
-            if (expanded) ...[
-              const SizedBox(height: PosStyle.small),
-              PosLabeledMoney('Retail value  ', pesos(totals.retail)),
-              PosLabeledMoney(
-                'Potential profit  ',
-                pesos(totals.potentialProfit),
+            Text('Total cost', style: AppType.secondary),
+            const SizedBox(height: AppSpace.xs),
+            MoneyText(value!.cost),
+            const SizedBox(height: AppSpace.md),
+            _MoneyLine(label: 'Retail value', centavos: value!.retail),
+            const SizedBox(height: AppSpace.xs),
+            _MoneyLine(
+              label: 'Potential profit',
+              centavos: value!.potentialProfit,
+            ),
+            const SizedBox(height: AppSpace.sm),
+            Text(
+              '${posCount(value!.products, 'product')} · ${posCount(value!.units, 'unit')}',
+              style: AppType.secondary,
+            ),
+            const SizedBox(height: AppSpace.sm),
+            AppButton(
+              label: 'View by category',
+              icon: Icons.bar_chart_outlined,
+              kind: AppButtonKind.secondary,
+              onPressed: () => _showCategories(context, value!),
+            ),
+            if (value!.missingCost > 0) ...[
+              const SizedBox(height: AppSpace.sm),
+              StatusChip(
+                label:
+                    '${posCount(value!.missingCost, 'product')} without a cost price',
+                tone: StatusTone.warning,
               ),
-              const SizedBox(height: PosStyle.small),
-              Text(
-                '${posCount(totals.products, 'product')} · ${posCount(totals.units, 'unit')}',
-                style: PosStyle.subtitle,
+              const SizedBox(height: AppSpace.xs),
+              TextButton(
+                onPressed: onMissingCost,
+                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+                child: const Text('View products with no cost'),
               ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => _showCategories(context, totals),
-                  icon: const Icon(Icons.bar_chart_outlined),
-                  label: const Text('By category'),
-                ),
+            ],
+            if (value!.negativeStock > 0) ...[
+              const SizedBox(height: AppSpace.sm),
+              StatusChip(
+                label:
+                    '${posCount(value!.negativeStock, 'product')} with negative stock excluded',
+                tone: StatusTone.danger,
               ),
-              if (totals.missingCost > 0)
-                TextButton(
-                  onPressed: onMissingCost,
-                  style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                  child: Text(
-                    '${totals.missingCost} ${totals.missingCost == 1 ? 'product has' : 'products have'} '
-                    'no cost price. Total cost may be too low. View products',
-                    style: TextStyle(
-                      color: PosStyle.low,
-                      decoration: TextDecoration.underline,
-                    ),
-                  ),
-                ),
-              if (totals.negativeStock > 0)
-                Text(
-                  '${posCount(totals.negativeStock, 'product')} with negative stock excluded.',
-                  style: PosStyle.errorText,
-                ),
             ],
           ],
         ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
+
+  Future<void> _showExplanation(BuildContext context) => AppSheet.show<void>(
+    context,
+    title: 'Inventory value',
+    aboveDockedNavigation: true,
+    builder: (_) => const Text(inventoryValueExplanation, style: AppType.body),
+  );
 
   Future<void> _showCategories(
     BuildContext context,
     InventoryValue totals,
-  ) => showPosSheet<void>(
-    context: context,
-    builder: (_) => ListView(
-      shrinkWrap: true,
-      padding: PosStyle.page,
-      children: [
-        const Text('By category', style: PosStyle.section),
-        const SizedBox(height: PosStyle.gap),
-        if (totals.categories.isEmpty)
-          const Text('No products with stock on hand.'),
-        for (final category in totals.categories) ...[
-          Text(category.name, style: PosStyle.cardTitle),
-          Text(
-            '${posCount(category.units, 'unit')} · ${pesos(category.cost)} · '
-            '${(totals.cost == 0 ? 0.0 : category.cost * 100 / totals.cost).toStringAsFixed(1)}%',
-            style: PosStyle.subtitle,
-          ),
-          const SizedBox(height: PosStyle.small),
-          LinearProgressIndicator(
-            value: totals.cost == 0 ? 0 : category.cost / totals.cost,
-          ),
-          const SizedBox(height: PosStyle.inset),
+  ) => AppSheet.show<void>(
+    context,
+    title: 'Inventory value by category',
+    aboveDockedNavigation: true,
+    builder: (_) {
+      if (totals.categories.isEmpty) {
+        return const Text(
+          'No products with stock on hand.',
+          style: AppType.body,
+        );
+      }
+      final maximum = totals.categories.fold<int>(
+        0,
+        (max, item) => item.retail > max ? item.retail : max,
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final category in totals.categories) ...[
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(category.name, style: AppType.row),
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    '${posCount(category.products, 'product')} · ${posCount(category.units, 'unit')}',
+                    style: AppType.secondary,
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  _MoneyLine(label: 'Retail value', centavos: category.retail),
+                  const SizedBox(height: AppSpace.xs),
+                  LinearProgressIndicator(
+                    value: maximum == 0 ? 0 : category.retail / maximum,
+                    minHeight: AppSpace.sm,
+                    borderRadius: AppSpace.pill,
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  _MoneyLine(label: 'Total cost', centavos: category.cost),
+                  const SizedBox(height: AppSpace.xs),
+                  LinearProgressIndicator(
+                    value: maximum == 0 ? 0 : category.cost / maximum,
+                    minHeight: AppSpace.xs,
+                    borderRadius: AppSpace.pill,
+                    color: AppColors.secondary,
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  _MoneyLine(
+                    label: 'Potential profit',
+                    centavos: category.retail - category.cost,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpace.md),
+          ],
         ],
-      ],
-    ),
+      );
+    },
+  );
+}
+
+class _MoneyLine extends StatelessWidget {
+  const _MoneyLine({required this.label, required this.centavos});
+  final String label;
+  final int centavos;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: Text(label, style: AppType.secondary)),
+      MoneyText(centavos),
+    ],
   );
 }

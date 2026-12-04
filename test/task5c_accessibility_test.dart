@@ -595,6 +595,232 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      for (final cashier in [false, true]) {
+        testWidgets('Inventory list layout matrix $size $scale $cashier', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final semantics = tester.ensureSemantics();
+          try {
+            await _open(tester, '/inventory', size: size, cashier: cashier);
+            await _reveal(tester, find.text('Oil Filter'));
+            expect(find.text('Inventory'), findsWidgets);
+            expect(
+              find.byKey(const ValueKey('inventory-action-add')),
+              cashier ? findsNothing : findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('inventory-action-more')),
+              cashier ? findsNothing : findsOneWidget,
+            );
+            expect(
+              find.text('Total cost'),
+              cashier ? findsNothing : findsOneWidget,
+            );
+            expect(
+              find.text('Cost P90.00'),
+              cashier ? findsNothing : findsOneWidget,
+            );
+            expect(find.text('Discount'), findsNothing);
+            await _guidelines(tester);
+            await expectLater(
+              tester,
+              meetsGuideline(androidTapTargetGuideline),
+            );
+            expect(tester.takeException(), isNull);
+          } finally {
+            semantics.dispose();
+          }
+        });
+      }
+    }
+  }
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      for (final cashier in [false, true]) {
+        testWidgets('Product details layout matrix $size $scale $cashier', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final semantics = tester.ensureSemantics();
+          try {
+            await _open(
+              tester,
+              '/inventory/product/1',
+              size: size,
+              cashier: cashier,
+            );
+            expect(find.text('Product details'), findsOneWidget);
+            expect(
+              find.text('Cost price'),
+              cashier ? findsNothing : findsOneWidget,
+            );
+            expect(find.text('Discount'), findsNothing);
+            await _reveal(tester, find.text('Stock history'));
+            expect(find.text('No stock changes yet.'), findsOneWidget);
+            if (cashier) {
+              expect(find.text('Edit product'), findsNothing);
+              expect(find.text('Delete or archive product'), findsNothing);
+            } else {
+              await _reveal(tester, find.text('Edit product'));
+              expect(find.text('Delete or archive product'), findsOneWidget);
+              expect(find.text('+ Stock'), findsOneWidget);
+            }
+            await _guidelines(tester);
+            await expectLater(
+              tester,
+              meetsGuideline(androidTapTargetGuideline),
+            );
+            expect(tester.takeException(), isNull);
+          } finally {
+            semantics.dispose();
+          }
+        });
+      }
+    }
+  }
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('Product forms layout matrix $size $scale', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final semantics = tester.ensureSemantics();
+        try {
+          await _open(tester, '/inventory/add', size: size);
+          expect(find.text('Add product'), findsOneWidget);
+          expect(find.text('Parts Shop'), findsOneWidget);
+          expect(find.text('Basics'), findsOneWidget);
+          expect(find.text('Pricing'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('product-category-dropdown')),
+            findsOneWidget,
+          );
+          await _reveal(tester, find.text('Stock'));
+          expect(find.text('Stock'), findsOneWidget);
+          expect(find.text('Discount'), findsNothing);
+          expect(find.text('Save product'), findsOneWidget);
+          await _guidelines(tester);
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _open(tester, '/inventory/edit/1', size: size);
+          expect(find.text('Edit product'), findsOneWidget);
+          expect(find.text('Save changes'), findsOneWidget);
+          await _reveal(tester, find.text('Low stock alert at'));
+          await _guidelines(tester);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+  }
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('Quick stock sheet layout matrix $size $scale', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final semantics = tester.ensureSemantics();
+        try {
+          await _open(tester, '/inventory', size: size);
+          await _reveal(
+            tester,
+            find.byKey(const ValueKey('inventory-add-stock-1')),
+          );
+          await tester.tap(find.byKey(const ValueKey('inventory-add-stock-1')));
+          await tester.pumpAndSettle();
+          expect(find.text('Now: 2'), findsOneWidget);
+          expect(find.text('2 → 7'), findsOneWidget);
+          for (final label in ['+1', '+5', '+10', '+20']) {
+            expect(find.text(label), findsOneWidget);
+          }
+          expect(find.text('Add 5 stock'), findsOneWidget);
+          await _guidelines(tester);
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+  }
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      for (final cashier in [false, true]) {
+        testWidgets('Category picker layout matrix $size $scale $cashier', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final semantics = tester.ensureSemantics();
+          try {
+            await _open(tester, '/inventory', size: size, cashier: cashier);
+            await _reveal(
+              tester,
+              find.byKey(const ValueKey('inventory-category-filter')),
+            );
+            await tester.tap(
+              find.byKey(const ValueKey('inventory-category-filter')),
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('Select category'), findsOneWidget);
+            expect(find.text('Engine'), findsWidgets);
+            expect(
+              find.text('+ Add new category'),
+              cashier ? findsNothing : findsOneWidget,
+            );
+            await _guidelines(tester);
+            await expectLater(
+              tester,
+              meetsGuideline(androidTapTargetGuideline),
+            );
+            expect(tester.takeException(), isNull);
+          } finally {
+            semantics.dispose();
+          }
+        });
+      }
+    }
+  }
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('Excel import page layout matrix $size $scale', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final semantics = tester.ensureSemantics();
+        try {
+          await _open(tester, '/inventory/import', size: size);
+          expect(find.text('Import Excel'), findsOneWidget);
+          expect(find.text('Step 1 of 3 · Choose file'), findsOneWidget);
+          expect(find.text('Choose Excel file'), findsOneWidget);
+          expect(
+            find.textContaining('Enter prices in pesos, e.g. 123.50'),
+            findsOneWidget,
+          );
+          await _guidelines(tester);
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+  }
+
   testWidgets(
     'Inventory value actions meet contrast and tap target guidelines',
     (tester) async {
@@ -608,9 +834,24 @@ void main() {
       await _guidelines(tester);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('By category'));
+      await tester.tap(find.text('View by category'));
       await tester.pumpAndSettle();
-      expect(find.text('2 units · P180.00 · 100.0%'), findsOneWidget);
+      final categorySheet = find.byType(AppSheet);
+      expect(
+        find.descendant(
+          of: categorySheet,
+          matching: find.text('1 product · 2 units'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: categorySheet, matching: find.text('P400.00')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: categorySheet, matching: find.text('P180.00')),
+        findsOneWidget,
+      );
       await _guidelines(tester);
     },
   );
@@ -624,42 +865,54 @@ void main() {
     await _open(tester, '/inventory', size: const Size(360, 740));
     for (final (key, label) in [
       ('inventory-action-add', 'Add product'),
-      ('inventory-action-receive', 'Receive stock'),
+      ('inventory-action-more', 'More inventory actions'),
     ]) {
       final finder = find.byKey(ValueKey(key));
       expect(finder, findsOneWidget);
-      expect(tester.getSize(finder), const Size(56, 56));
+      expect(tester.getSize(finder), const Size(48, 48));
       expect(find.byTooltip(label), findsOneWidget);
       expect(find.bySemanticsLabel(label), findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('inventory-action-more')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('inventory-action-receive')),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('inventory-action-import')), findsNothing);
     expect(find.byKey(const ValueKey('inventory-action-export')), findsNothing);
     await tester.tap(find.byTooltip('More inventory actions'));
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('inventory-action-receive')),
+      findsOneWidget,
+    );
+    expect(find.text('Receive stock'), findsOneWidget);
     expect(find.text('Import Excel'), findsOneWidget);
     expect(find.text('Export Excel'), findsOneWidget);
+    await _guidelines(tester);
 
     await tester.pumpWidget(const SizedBox.shrink());
     tester.platformDispatcher.textScaleFactorTestValue = 1;
-    await _open(tester, '/inventory', size: const Size(480, 740));
+    await _open(tester, '/inventory', size: const Size(412, 915));
     for (final (key, label) in [
       ('inventory-action-add', 'Add product'),
-      ('inventory-action-receive', 'Receive stock'),
+      ('inventory-action-more', 'More inventory actions'),
     ]) {
       final finder = find.byKey(ValueKey(key));
       expect(finder, findsOneWidget);
-      expect(tester.getSize(finder), const Size(56, 56));
+      expect(tester.getSize(finder), const Size(48, 48));
       expect(find.byTooltip(label), findsOneWidget);
       expect(find.bySemanticsLabel(label), findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('inventory-action-more')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('inventory-action-receive')),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('inventory-action-import')), findsNothing);
     expect(find.byKey(const ValueKey('inventory-action-export')), findsNothing);
 
     await _reveal(tester, find.text('Oil Filter'));
     expect(find.text('Oil Filter'), findsOneWidget);
-    expect(find.text('Engine · 001'), findsOneWidget);
+    expect(find.text('Engine'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -687,11 +940,12 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Add stock'), findsOneWidget);
-    await _reveal(tester, find.byTooltip('More product actions'));
-    await tester.tap(find.byTooltip('More product actions'));
+    expect(find.text('+ Stock'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('inventory-product-open-1')));
     await tester.pumpAndSettle();
-    expect(find.text('Delete or archive'), findsOneWidget);
+    expect(find.text('Product details'), findsOneWidget);
+    expect(find.text('Delete or archive product'), findsOneWidget);
+    expect(find.text('Cost price'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await _open(
@@ -716,7 +970,7 @@ void main() {
       ),
       findsNothing,
     );
-    expect(find.text('Add stock'), findsNothing);
+    expect(find.text('+ Stock'), findsNothing);
     expect(find.text('Total cost'), findsNothing);
     expect(find.byTooltip('About inventory value'), findsNothing);
     expect(find.byTooltip('Export Excel'), findsNothing);
@@ -985,6 +1239,7 @@ Future<void> _open(
           ),
         ),
         inventoryProductsProvider.overrideWith((ref) async => const [_product]),
+        stockHistoryProvider.overrideWith((ref, _) async => const []),
         productCategoriesProvider.overrideWith(
           (ref) async => const [
             ProductCategory(

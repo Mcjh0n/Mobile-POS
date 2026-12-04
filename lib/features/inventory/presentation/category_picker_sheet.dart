@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/design_tokens.dart';
+import '../../../core/widgets/app_fields.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../../core/theme/app_theme.dart';
 import '../domain/product_category.dart';
 
@@ -33,94 +36,120 @@ class _ProductCategoryPicker extends StatefulWidget {
 }
 
 class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
-  String _search = '';
+  final _searchController = TextEditingController();
+  final ValueNotifier<String> _search = ValueNotifier('');
 
   @override
-  Widget build(BuildContext context) {
-    final visible = widget.categories
-        .where(
-          (category) => category.name.toLowerCase().contains(
-            _search.trim().toLowerCase(),
-          ),
-        )
-        .toList();
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: PosStyle.page,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Select category', style: PosStyle.section),
-              const SizedBox(height: PosStyle.gap),
-              TextField(
-                autofocus: false,
-                onChanged: (value) => setState(() => _search = value),
-                decoration: const InputDecoration(
-                  labelText: 'Search categories',
-                  prefixIcon: Icon(Icons.search_outlined),
-                ),
-              ),
-            ],
-          ),
+  void dispose() {
+    _searchController.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.lg,
+          AppSpace.md,
+          AppSpace.lg,
+          AppSpace.sm,
         ),
-        Flexible(
-          child: visible.isEmpty
-              ? const PosState(
-                  'No matching categories',
-                  Icons.search_off_outlined,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Select category', style: AppType.title),
+            const SizedBox(height: AppSpace.md),
+            AppSearchField(
+              label: 'Search categories',
+              controller: _searchController,
+              onChanged: (value) => _search.value = value,
+            ),
+          ],
+        ),
+      ),
+      Flexible(
+        child: ValueListenableBuilder<String>(
+          valueListenable: _search,
+          builder: (context, query, _) {
+            final visible = widget.categories
+                .where(
+                  (category) => category.name.toLowerCase().contains(
+                    query.trim().toLowerCase(),
+                  ),
                 )
-              : ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: visible.length,
-                  itemBuilder: (context, index) {
-                    final category = visible[index];
-                    final selected = category.id == widget.selectedId;
-                    return ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 56),
-                      child: ListTile(
-                        title: Text(category.name, style: PosStyle.body),
-                        subtitle: category.isActive
-                            ? null
-                            : const Text('Hidden', style: PosStyle.subtitle),
-                        trailing: selected
-                            ? const Icon(Icons.check, color: PosStyle.blue)
-                            : null,
-                        onTap: () => Navigator.of(context).pop(category),
+                .toList();
+            if (visible.isEmpty) {
+              return const Padding(
+                padding: AppSpace.page,
+                child: AppCard(
+                  child: Column(
+                    children: [
+                      Icon(Icons.search_off_outlined, size: AppSpace.icon * 2),
+                      SizedBox(height: AppSpace.md),
+                      Text(
+                        'No matching categories.',
+                        textAlign: TextAlign.center,
+                        style: AppType.body,
                       ),
-                    );
-                  },
+                    ],
+                  ),
                 ),
+              );
+            }
+            return ListView.builder(
+              shrinkWrap: true,
+              itemCount: visible.length,
+              itemBuilder: (context, index) {
+                final category = visible[index];
+                final selected = category.id == widget.selectedId;
+                return ListTile(
+                  minTileHeight: AppSpace.largeTarget,
+                  title: Text(category.name, style: AppType.row),
+                  subtitle: category.isActive
+                      ? null
+                      : Text('Hidden', style: AppType.secondary),
+                  trailing: selected ? const Icon(Icons.check_outlined) : null,
+                  onTap: () => Navigator.of(context).pop(category),
+                );
+              },
+            );
+          },
         ),
-        if (widget.onCreate case final onCreate?)
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                PosStyle.inset,
-                PosStyle.small,
-                PosStyle.inset,
-                PosStyle.inset,
+      ),
+      if (widget.onCreate case final onCreate?)
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              PosStyle.inset,
+              PosStyle.small,
+              PosStyle.inset,
+              PosStyle.inset,
+            ),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(AppSpace.largeTarget),
+                shape: const StadiumBorder(),
               ),
-              child: OutlinedButton.icon(
-                onPressed: () async {
-                  final category = await _addCategory(context, onCreate);
-                  if (category != null && context.mounted) {
-                    await Future<void>.delayed(PosStyle.transition);
-                    if (!context.mounted) return;
-                    Navigator.of(context).pop(category);
-                  }
-                },
-                icon: const Icon(Icons.add),
-                label: const Text('+ Add new category'),
-              ),
+              onPressed: () async {
+                final category = await _addCategory(context, onCreate);
+                if (category != null && context.mounted) {
+                  await Future<void>.delayed(PosStyle.transition);
+                  if (!context.mounted) return;
+                  Navigator.of(context).pop(category);
+                }
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('+ Add new category'),
             ),
           ),
-      ],
-    );
-  }
+        ),
+    ],
+  );
 
   Future<ProductCategory?> _addCategory(
     BuildContext context,
