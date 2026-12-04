@@ -79,7 +79,11 @@ class LockoutManager {
   final AppDatabase _db;
   final TrustedClock _clock;
 
-  Future<LockoutStatus> status(String scope, int subjectId) async {
+  Future<LockoutStatus> status(
+    String scope,
+    int subjectId, {
+    bool persistClockNormalization = true,
+  }) async {
     final row = await _db
         .customSelect(
           'SELECT failed_attempts, lock_level, lock_until_wall_ms, '
@@ -103,17 +107,19 @@ class LockoutManager {
       // clock change can never shorten a lockout; the safe choice after reboot
       // is to require the full current delay again.
       final waitMs = duration.clamp(0, _maximumLockMillis).toInt();
-      final anchored = _until(now, waitMs);
-      await _save(
-        scope,
-        subjectId,
-        failed: 0,
-        level: level,
-        untilWall: anchored.wall,
-        untilElapsed: anchored.elapsed,
-        duration: waitMs,
-        bootId: now.bootId,
-      );
+      if (persistClockNormalization) {
+        final anchored = _until(now, waitMs);
+        await _save(
+          scope,
+          subjectId,
+          failed: 0,
+          level: level,
+          untilWall: anchored.wall,
+          untilElapsed: anchored.elapsed,
+          duration: waitMs,
+          bootId: now.bootId,
+        );
+      }
       return LockoutStatus(
         remaining: Duration(milliseconds: waitMs),
         failedAttempts: failed,
@@ -122,7 +128,7 @@ class LockoutManager {
     }
     final rawRemaining = (untilElapsed - now.elapsedMillis).clamp(0, duration);
     final remaining = rawRemaining.clamp(0, _maximumLockMillis);
-    if (duration > _maximumLockMillis) {
+    if (persistClockNormalization && duration > _maximumLockMillis) {
       final nowLimited = now.elapsedMillis + remaining;
       await _save(
         scope,

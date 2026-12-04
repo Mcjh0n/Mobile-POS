@@ -1,10 +1,11 @@
 import '../../../core/db/app_database.dart';
 
 class LoginUser {
-  const LoginUser(this.id, this.name);
+  const LoginUser(this.id, this.name, {this.displayRole});
 
   final int id;
   final String name;
+  final UserRole? displayRole;
 }
 
 class Session {

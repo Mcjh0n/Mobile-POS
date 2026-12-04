@@ -171,27 +171,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ]),
         if (admin)
-          _group('Sales', [
-            ref
-                .watch(itemDiscountLimitProvider)
-                .when(
-                  loading: PosSkeleton.new,
-                  error: (_, _) => PosState(
-                    'Could not load discount settings.',
-                    Icons.error_outline,
-                    onRetry: () => ref.invalidate(itemDiscountLimitProvider),
-                  ),
-                  data: (limit) => SettingsRow(
-                    icon: Icons.percent_outlined,
-                    title: 'Cashier item discount without PIN',
-                    subtitle: limit == 0
-                        ? 'Always ask for PIN'
-                        : 'Up to $limit%',
-                    onTap: () => _editLimit(limit),
-                  ),
-                ),
-          ]),
-        if (admin)
           if (ref.watch(inventoryDisplayProvider).value case final display?)
             _group('Display', [
               SettingsRow(
@@ -314,52 +293,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ],
     );
-  }
-
-  Future<void> _editLimit(int limit) async {
-    int? value = limit;
-    final selected = await showPosDialog<int>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, refresh) => AlertDialog(
-          title: const Text('Cashier item discount limit'),
-          content: TextFormField(
-            initialValue: '$limit',
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Limit (%)',
-              helperText: '0 always requires an admin PIN.',
-            ),
-            onChanged: (v) => refresh(() => value = int.tryParse(v)),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: value != null && value! >= 0 && value! <= 100
-                  ? () => Navigator.pop(context, value)
-                  : null,
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (selected != null && mounted) {
-      try {
-        await ref
-            .read(settingsRepositoryProvider)
-            .setItemDiscountLimit(selected);
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not save the discount limit.')),
-          );
-        }
-      }
-    }
   }
 
   Widget _group(

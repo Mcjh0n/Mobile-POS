@@ -6,6 +6,8 @@ import '../db/audit_log.dart';
 import 'lockout.dart';
 import 'pin_hash.dart';
 
+const adminApprovalScope = 'admin_prompt';
+
 class PinCheckResult {
   const PinCheckResult({
     required this.accepted,
@@ -31,7 +33,7 @@ Future<PinCheckResult> verifyAdminPin(
       message: 'Enter a 4-digit PIN.',
     );
   }
-  const scope = 'admin_prompt';
+  const scope = adminApprovalScope;
   final lockouts = LockoutManager(db, clock ?? PlatformTrustedClock());
   final status = await lockouts.status(scope, 0);
   if (status.isLocked) return _lockedResult(status);

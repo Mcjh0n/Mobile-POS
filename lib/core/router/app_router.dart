@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/authentication.dart';
 import '../../features/auth/presentation/pin_screen.dart';
+import 'page_unavailable_screen.dart';
 import '../../features/auth/presentation/forgot_pin_screen.dart';
 import '../../features/auth/presentation/recovery_code_screen.dart';
 import '../../features/backup/presentation/backup_screen.dart';
@@ -29,6 +30,8 @@ import '../../features/settings/presentation/change_pin_screen.dart';
 import '../auth/route_access.dart';
 import '../db/app_database.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_surfaces.dart';
+import '../widgets/docked_bottom_nav.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier(0);
@@ -38,7 +41,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: refresh,
     redirect: (_, state) =>
         sessionRedirect(ref.read(sessionProvider), state.uri.path),
-    errorBuilder: (_, _) => const _PageNotFound(),
+    errorBuilder: (_, _) => const PageUnavailableScreen(),
     routes: [
       GoRoute(path: '/login', builder: (_, _) => const PinScreen()),
       GoRoute(
@@ -149,41 +152,15 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 enum _Tab {
-  home('/home', 'Home', Icons.home_outlined),
-  inventory('/inventory', 'Inventory', Icons.inventory_2_outlined),
-  cashier('/cashier', 'Cashier', Icons.point_of_sale_outlined),
-  sales('/sales', 'Sales', Icons.receipt_long_outlined),
-  settings('/settings', 'Settings', Icons.settings_outlined);
+  home('/home'),
+  inventory('/inventory'),
+  cashier('/cashier'),
+  sales('/sales'),
+  settings('/settings');
 
-  const _Tab(this.path, this.label, this.icon);
+  const _Tab(this.path);
 
   final String path;
-  final String label;
-  final IconData icon;
-}
-
-class _PageNotFound extends ConsumerWidget {
-  const _PageNotFound();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
-    return Scaffold(
-      appBar: AppBar(title: Text(shop)),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Page unavailable.'),
-            TextButton(
-              onPressed: () => context.go('/cashier'),
-              child: const Text('Go to register'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _PosShell extends ConsumerWidget {
@@ -199,10 +176,10 @@ class _PosShell extends ConsumerWidget {
     return Scaffold(
       body: Column(
         children: [
-          PosHeader(
+          AppHeader(
             shop: shopName,
             user: user,
-            full: shell.currentIndex == _Tab.home.index,
+            home: shell.currentIndex == _Tab.home.index,
             onAlerts: () => showLowStockAlerts(context),
             bottom:
                 shell.currentIndex == _Tab.sales.index &&
@@ -215,170 +192,9 @@ class _PosShell extends ConsumerWidget {
       ),
       bottomNavigationBar: AnnotatedRegion<SystemUiOverlayStyle>(
         value: PosStyle.overlay,
-        child: _DockedNavigationBar(shell: shell),
-      ),
-    );
-  }
-}
-
-class _DockedNavigationBar extends StatelessWidget {
-  const _DockedNavigationBar({required this.shell});
-
-  final StatefulNavigationShell shell;
-
-  @override
-  Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
-    final bottomPadding = safeBottom + 8;
-    return Container(
-      key: const ValueKey('pos-docked-bottom-nav'),
-      height: PosStyle.navHeight + bottomPadding,
-      padding: EdgeInsets.only(bottom: bottomPadding),
-      decoration: const BoxDecoration(
-        color: PosStyle.white,
-        border: Border(top: BorderSide(color: PosStyle.border, width: 1)),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      child: SizedBox(
-        height: PosStyle.navHeight,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(
-              child: Row(
-                children: [
-                  for (final (index, tab) in _Tab.values.indexed)
-                    Expanded(
-                      child: tab == _Tab.cashier
-                          ? const SizedBox.expand()
-                          : _Destination(
-                              tab: tab,
-                              selected: shell.currentIndex == index,
-                              onTap: () => shell.goBranch(index),
-                            ),
-                    ),
-                ],
-              ),
-            ),
-            Positioned(
-              top: -22,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _CashierDestination(
-                      selected: shell.currentIndex == _Tab.cashier.index,
-                      onTap: () => shell.goBranch(_Tab.cashier.index),
-                    ),
-                    ExcludeSemantics(
-                      child: Text(
-                        'Cashier',
-                        key: const ValueKey('pos-nav-cashier-label'),
-                        textScaler: TextScaler.noScaling,
-                        style: PosStyle.navLabel.copyWith(
-                          height: 1,
-                          color: shell.currentIndex == _Tab.cashier.index
-                              ? PosStyle.blue
-                              : PosStyle.chipInk,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CashierDestination extends StatelessWidget {
-  const _CashierDestination({required this.selected, required this.onTap});
-
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    label: 'Cashier',
-    child: Tooltip(
-      message: 'Cashier',
-      child: Material(
-        color: PosStyle.white,
-        shape: const CircleBorder(),
-        elevation: 3,
-        shadowColor: const Color(0x24020B24),
-        child: Padding(
-          padding: const EdgeInsets.all(PosStyle.ring),
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: Ink(
-              width: 64,
-              height: 64,
-              decoration: const BoxDecoration(
-                color: PosStyle.blue,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.point_of_sale_outlined,
-                size: 24,
-                color: PosStyle.white,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _Destination extends StatelessWidget {
-  const _Destination({
-    required this.tab,
-    required this.selected,
-    required this.onTap,
-  });
-  final _Tab tab;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? PosStyle.blue : PosStyle.chipInk;
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: PosStyle.pill,
-          onTap: onTap,
-          child: SizedBox(
-            width: double.infinity,
-            height: PosStyle.navHeight,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.max,
-              children: [
-                Icon(tab.icon, size: 24, color: color),
-                Text(
-                  tab.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  textScaler: TextScaler.noScaling,
-                  style: PosStyle.navLabel.copyWith(color: color),
-                ),
-              ],
-            ),
-          ),
+        child: DockedBottomNav(
+          currentIndex: shell.currentIndex,
+          onSelected: shell.goBranch,
         ),
       ),
     );

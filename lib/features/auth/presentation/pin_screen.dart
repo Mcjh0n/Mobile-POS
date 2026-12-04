@@ -1,15 +1,22 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/auth/pin_hash.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_surfaces.dart';
+import '../../../core/widgets/pin_dots.dart';
+import '../../../core/widgets/pin_keypad.dart';
 import '../data/authentication.dart';
 import '../domain/session.dart';
+import 'auth_notice.dart';
+import 'login_account_picker.dart';
+
+export '../../../core/widgets/pin_keypad.dart';
 
 class PinScreen extends ConsumerStatefulWidget {
   const PinScreen({super.key, this.changePin = false});
@@ -28,6 +35,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   bool _busy = false;
   int _lockSeconds = 0;
   Timer? _lockTimer;
+
+  String get _lockoutMessage =>
+      'Try again in ${_lockSeconds ~/ 60}:${(_lockSeconds % 60).toString().padLeft(2, '0')}.';
 
   void _editPin(String digit) {
     setState(() {
@@ -125,8 +135,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
           timer.cancel();
           _error = null;
         } else {
-          _error =
-              'Try again in ${_lockSeconds ~/ 60}:${(_lockSeconds % 60).toString().padLeft(2, '0')}.';
+          _error = _lockoutMessage;
         }
       });
     });
@@ -153,19 +162,35 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     final session = ref.watch(sessionProvider);
     final enabled =
         !_busy && _lockSeconds == 0 && (widget.changePin || selected != null);
+    final submit = AppButton(
+      onPressed: enabled && _pin.length == 4 ? () => _submit(selected) : null,
+      loading: _busy,
+      label: _busy
+          ? 'Please wait…'
+          : widget.changePin
+          ? (_firstPin == null ? 'Continue' : 'Save PIN')
+          : 'Log in',
+    );
     return Scaffold(
       body: Column(
         children: [
-          PosHeader(
+          AppHeader(
             shop: shopName,
+            showMark: true,
             action: widget.changePin
                 ? IconButton(
                     tooltip: 'Log out',
-                    color: PosStyle.white,
+                    style: IconButton.styleFrom(
+                      foregroundColor: AppColors.surface,
+                      minimumSize: const Size.square(AppSpace.target),
+                    ),
+                    icon: const Icon(
+                      Icons.logout_outlined,
+                      size: AppSpace.icon,
+                    ),
                     onPressed: _busy
                         ? null
                         : ref.read(sessionProvider.notifier).logout,
-                    icon: const Icon(Icons.logout_outlined),
                   )
                 : null,
           ),
@@ -174,141 +199,141 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               top: false,
               child: Center(
                 child: SingleChildScrollView(
-                  padding: PosStyle.page,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpace.lg,
+                    vertical: AppSpace.xs,
+                  ),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 380),
-                    child: PosSurface(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            widget.changePin ? 'Change your PIN' : 'Log in',
-                            style: Theme.of(context).textTheme.headlineMedium,
-                          ),
-                          const SizedBox(height: PosStyle.gap),
-                          Text(
-                            widget.changePin
-                                ? (_firstPin == null
-                                      ? 'Choose a 4-digit PIN. Avoid 1234 and repeated digits.'
-                                      : 'Enter your new PIN again.')
-                                : 'Piliin ang user at ilagay ang 4-digit PIN.',
-                          ),
-                          if (widget.changePin && session?.pinResetBy != null)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: PosStyle.small,
-                              ),
-                              child: Text(
-                                'Your PIN was reset by ${session!.pinResetBy}${session.pinResetAt == null ? '' : ' on ${_dateTime(session.pinResetAt!)}'}.',
-                                style: PosStyle.subtitle,
-                              ),
-                            ),
-                          const SizedBox(height: PosStyle.formGap),
-                          if (users != null)
-                            users.when(
-                              skipLoadingOnRefresh: false,
-                              data: (_) => DropdownButtonFormField<int>(
-                                key: ValueKey(selected),
-                                initialValue: selected,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Select user',
-                                ),
-                                items: [
-                                  for (final user in accounts)
-                                    DropdownMenuItem(
-                                      value: user.id,
-                                      child: Text(
-                                        user.name,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                ],
-                                onChanged:
-                                    _busy ||
-                                        accounts.isEmpty ||
-                                        pendingUserId != null
-                                    ? null
-                                    : (id) {
-                                        setState(() {
-                                          _userId = id;
-                                          _pin = '';
-                                          _error = null;
-                                        });
-                                      },
-                                disabledHint: const Text('No active users'),
-                              ),
-                              loading: PosSkeleton.new,
-                              error: (_, _) => OutlinedButton.icon(
-                                onPressed: () =>
-                                    ref.invalidate(loginUsersProvider),
-                                icon: const Icon(Icons.refresh_outlined),
-                                label: const Text(
-                                  'Could not load users. Retry',
-                                ),
-                              ),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: PosStyle.inset,
-                            ),
-                            child: Semantics(
-                              label: '${_pin.length} of 4 PIN digits entered',
-                              excludeSemantics: true,
-                              child: Text(
-                                List.generate(
-                                  4,
-                                  (i) => i < _pin.length ? '●' : '○',
-                                ).join('  '),
-                                textAlign: TextAlign.center,
-                                style: PosStyle.greeting,
-                              ),
-                            ),
-                          ),
-                          if (_error case final error?)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: PosStyle.gap,
-                              ),
-                              child: Semantics(
-                                liveRegion: true,
-                                child: Text(error, style: PosStyle.errorText),
-                              ),
-                            ),
-                          PinKeypad(enabled: enabled, onKey: _keyPressed),
-                          const SizedBox(height: PosStyle.small),
-                          FilledButton(
-                            onPressed:
-                                enabled &&
-                                    (widget.changePin
-                                        ? _pin.length == 4
-                                        : _pin.length == 4)
-                                ? () => _submit(selected)
-                                : null,
+                    constraints: const BoxConstraints(
+                      maxWidth: AppSpace.authMaxWidth,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (users != null) ...[
+                          Semantics(
+                            header: true,
                             child: Text(
-                              _busy
-                                  ? 'Please wait…'
-                                  : widget.changePin
-                                  ? (_firstPin == null
-                                        ? 'Continue'
-                                        : 'Save PIN')
-                                  : 'Log in',
+                              "Who's signing in?",
+                              style: AppType.title,
                             ),
                           ),
-                          if (!widget.changePin)
-                            TextButton.icon(
-                              onPressed: _busy || selected == null
-                                  ? null
-                                  : () => context.push(
-                                      '/forgot-pin?userId=$selected',
-                                    ),
-                              icon: const Icon(Icons.help_outline),
-                              label: const Text('Forgot PIN?'),
+                          const SizedBox(height: AppSpace.sm),
+                          users.when(
+                            skipLoadingOnRefresh: false,
+                            data: (_) => accounts.isEmpty
+                                ? AuthNotice(
+                                    message: 'No active users are available. Ask the owner to check your account.',
+                                    icon: Icons.person_off_outlined,
+                                    info: true,
+                                  )
+                                : LoginAccountPicker(
+                                    accounts: pendingUserId == null
+                                        ? accounts
+                                        : accounts
+                                              .where(
+                                                (user) => user.id == selected,
+                                              )
+                                              .toList(),
+                                    selected: selected,
+                                    onSelected: _busy || pendingUserId != null
+                                        ? null
+                                        : (id) => setState(() {
+                                            _userId = id;
+                                            _pin = '';
+                                            _error = null;
+                                          }),
+                                  ),
+                            loading: LoadingSkeleton.new,
+                            error: (_, _) => ErrorState(
+                              message: 'Could not load users.',
+                              retry: () => ref.invalidate(loginUsersProvider),
                             ),
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('4-digit PIN', style: AppType.row),
+                              PinDots(
+                                entered: _pin.length,
+                                semanticsLabel:
+                                    '${_pin.length} of 4 PIN digits entered',
+                              ),
+                            ],
+                          ),
+                        ] else ...[
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              'Change your PIN',
+                              style: AppType.title,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          Text(
+                            session?.pinResetBy != null
+                                ? 'Your PIN was reset by ${session!.pinResetBy}${session.pinResetAt == null ? '' : ' on ${_dateTime(session.pinResetAt!)}'}.'
+                                : 'Set a personal PIN before using the register.',
+                            style: AppType.body,
+                          ),
+                          const SizedBox(height: AppSpace.xs),
+                          Text(
+                            'Use 4 digits. Avoid 1234 and repeated digits.',
+                            style: AppType.secondary,
+                          ),
+                          const SizedBox(height: AppSpace.md),
+                          _PinEntryRow(
+                            label: 'New PIN',
+                            entered: _firstPin == null ? _pin.length : 4,
+                            active: _firstPin == null,
+                          ),
+                          const SizedBox(height: AppSpace.sm),
+                          _PinEntryRow(
+                            label: 'Confirm new PIN',
+                            entered: _firstPin == null ? 0 : _pin.length,
+                            active: _firstPin != null,
+                          ),
                         ],
-                      ),
+                        if (_lockSeconds > 0) ...[
+                          const SizedBox(height: AppSpace.sm),
+                          AuthNotice(
+                            message: _lockoutMessage,
+                            icon: Icons.lock_clock_outlined,
+                          ),
+                        ] else if (_error case final error?) ...[
+                          const SizedBox(height: AppSpace.sm),
+                          AuthNotice(message: error),
+                        ],
+                        const SizedBox(height: AppSpace.sm),
+                        PinKeypad(
+                          enabled: enabled,
+                          onKey: _keyPressed,
+                          compact: true,
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        if (widget.changePin)
+                          submit
+                        else
+                          Row(
+                            spacing: AppSpace.sm,
+                            children: [
+                              Expanded(child: submit),
+                              Expanded(
+                                child: AppButton(
+                                  onPressed: _busy || selected == null
+                                      ? null
+                                      : () => context.push(
+                                          '/forgot-pin?userId=$selected',
+                                        ),
+                                  label: 'Forgot PIN?',
+                                  kind: AppButtonKind.text,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -329,83 +354,31 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   }
 }
 
-class PinKeypad extends StatefulWidget {
-  const PinKeypad({super.key, required this.enabled, required this.onKey});
+class _PinEntryRow extends StatelessWidget {
+  const _PinEntryRow({
+    required this.label,
+    required this.entered,
+    required this.active,
+  });
 
-  final bool enabled;
-  final ValueChanged<String> onKey;
-
-  @override
-  State<PinKeypad> createState() => _PinKeypadState();
-}
-
-class _PinKeypadState extends State<PinKeypad> {
-  final Set<int> _pointers = {};
-  bool _ignoreMultiTouch = false;
-
-  static const _keys = [
-    ['1', '2', '3'],
-    ['4', '5', '6'],
-    ['7', '8', '9'],
-    ['clear', '0', 'backspace'],
-  ];
-
-  void _dispatch(String key) {
-    if (!widget.enabled || _ignoreMultiTouch) return;
-    HapticFeedback.selectionClick();
-    widget.onKey(key);
-  }
-
-  void _pointerDown(PointerDownEvent event) {
-    if (_pointers.isNotEmpty) _ignoreMultiTouch = true;
-    _pointers.add(event.pointer);
-  }
-
-  void _pointerFinished(PointerEvent event) {
-    _pointers.remove(event.pointer);
-    if (_pointers.isEmpty && _ignoreMultiTouch) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _ignoreMultiTouch = false;
-      });
-    }
-  }
+  final String label;
+  final int entered;
+  final bool active;
 
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerDown: _pointerDown,
-    onPointerUp: _pointerFinished,
-    onPointerCancel: _pointerFinished,
-    child: Column(
-      children: [
-        for (final (rowIndex, row) in _keys.indexed) ...[
-          if (rowIndex > 0) const SizedBox(height: 12),
-          Row(
-            children: [
-              for (final (columnIndex, key) in row.indexed) ...[
-                if (columnIndex > 0) const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton(
-                    key: ValueKey('pin-key-$key'),
-                    onPressed: widget.enabled ? () => _dispatch(key) : null,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(72),
-                      overlayColor: PosStyle.blueTint,
-                    ),
-                    child: switch (key) {
-                      'clear' => const Text('Clear'),
-                      'backspace' => const Icon(
-                        Icons.backspace_outlined,
-                        semanticLabel: 'Backspace',
-                      ),
-                      _ => Text(key, style: PosStyle.pinDigit),
-                    },
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ],
-    ),
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: ExcludeSemantics(
+          excluding: !active,
+          child: Text(label, style: active ? AppType.row : AppType.secondary),
+        ),
+      ),
+      PinDots(
+        entered: entered,
+        label: label,
+        semanticsLabel: active ? '$entered of 4 PIN digits entered' : null,
+      ),
+    ],
   );
 }

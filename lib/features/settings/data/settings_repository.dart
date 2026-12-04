@@ -43,7 +43,6 @@ settingsRepositoryProvider = Provider<SettingsRepository>(
       if (!ref.mounted) return;
       // The details and accounts providers already depend on this repository.
       final container = ref.container;
-      container.invalidate(itemDiscountLimitProvider);
       container.invalidate(inventoryDisplayProvider);
       container.invalidate(shopInfoProvider);
       container.invalidate(shopNameProvider);
@@ -65,11 +64,6 @@ final inventoryDisplayProvider = FutureProvider.autoDispose<InventoryDisplay>((
     throw const SettingsException('You do not have access to this setting.');
   }
   return ref.watch(settingsRepositoryProvider).inventoryDisplay();
-});
-
-final itemDiscountLimitProvider = FutureProvider.autoDispose<int>((ref) {
-  ref.watch(sessionProvider);
-  return ref.watch(settingsRepositoryProvider).itemDiscountLimit();
 });
 
 final shopInfoProvider = FutureProvider.autoDispose<ShopInfo>((ref) {
@@ -151,38 +145,6 @@ class SettingsRepository {
           if (showOnHome == null) null else (showOnHome ? 1 : 0),
           if (expanded == null) null else (expanded ? 1 : 0),
         ],
-      );
-      _check(session);
-    });
-    _changed();
-  }
-
-  Future<int> itemDiscountLimit() async {
-    final session = _authorize();
-    final row = await _db
-        .customSelect('SELECT item_discount_limit FROM settings WHERE id=1')
-        .getSingle();
-    _check(session);
-    return row.read<int>('item_discount_limit');
-  }
-
-  Future<void> setItemDiscountLimit(int limit) async {
-    final session = _authorize();
-    if (limit < 0 || limit > 100) {
-      throw const SettingsException('Enter 0 to 100%.');
-    }
-    await _db.transaction(() async {
-      _check(session);
-      await _db.customStatement(
-        'UPDATE settings SET item_discount_limit=? WHERE id=1',
-        [limit],
-      );
-      await writeSessionAudit(
-        _db,
-        session,
-        action: 'item_discount_limit_changed',
-        target: 'Sales settings',
-        details: '$limit%',
       );
       _check(session);
     });

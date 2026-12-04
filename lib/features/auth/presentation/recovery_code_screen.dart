@@ -7,8 +7,12 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/auth/secure_screen.dart';
 import '../../../core/db/app_database.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_overlays.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../data/authentication.dart';
+import 'auth_notice.dart';
 
 class RecoveryCodeScreen extends ConsumerStatefulWidget {
   const RecoveryCodeScreen({super.key});
@@ -80,6 +84,11 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
     }
   }
 
+  Future<void> _copy(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) AppSnackbar.show(context, 'Code copied.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
@@ -87,95 +96,120 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     return SecretScreen(
       child: Scaffold(
-        appBar: AppBar(title: Text(shop)),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(PosStyle.inset),
-            children: [
-              const Icon(Icons.key_outlined, size: 56, color: PosStyle.blue),
-              const SizedBox(height: PosStyle.gap),
-              const Text('Save your recovery code', style: PosStyle.greeting),
-              const SizedBox(height: PosStyle.gap),
-              const Text(
-                'Isulat at itago ito sa ligtas na lugar. Anyone with this code can reset your admin PIN. It is shown only once.',
-                style: PosStyle.body,
-              ),
-              const SizedBox(height: PosStyle.roomy),
-              if (code == null)
-                const PosState(
-                  'This code is no longer available. Sign in and generate a new one in Security settings.',
-                  Icons.error_outline,
-                )
-              else ...[
-                PosSurface(
-                  child: SelectableText(
-                    code,
-                    textAlign: TextAlign.center,
-                    style: PosStyle.greeting.copyWith(fontSize: 24),
+        bottomNavigationBar: code == null
+            ? null
+            : Material(
+                color: AppColors.surface,
+                child: SafeArea(
+                  top: false,
+                  minimum: AppSpace.page,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AppButton(
+                        onPressed: _busy || !_saved || session == null
+                            ? null
+                            : _continue,
+                        loading: _busy,
+                        label: _busy
+                            ? 'Please wait…'
+                            : _error == null
+                            ? 'Continue'
+                            : 'Retry',
+                      ),
+                      if (session?.canRemindRecovery == true)
+                        AppButton(
+                          onPressed: _busy ? null : _remindLater,
+                          label: 'Remind me later',
+                          kind: AppButtonKind.text,
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: PosStyle.gap),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: PosStyle.small,
-                  runSpacing: PosStyle.small,
+              ),
+        body: Column(
+          children: [
+            AppHeader(shop: shop, showMark: true),
+            Expanded(
+              child: SafeArea(
+                top: false,
+                child: ListView(
+                  padding: AppSpace.page,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () async {
-                              await Clipboard.setData(
-                                ClipboardData(text: code),
-                              );
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Code copied.')),
-                                );
-                              }
-                            },
-                      icon: const Icon(Icons.copy_outlined),
-                      label: const Text('Copy code'),
+                    const Icon(
+                      Icons.key_outlined,
+                      size: AppSpace.icon,
+                      color: AppColors.brand,
                     ),
-                    OutlinedButton.icon(
-                      onPressed: _busy ? null : () => _share(code),
-                      icon: const Icon(Icons.share_outlined),
-                      label: const Text('Share code'),
+                    const SizedBox(height: AppSpace.md),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Save your recovery code',
+                        style: AppType.title,
+                      ),
                     ),
+                    const SizedBox(height: AppSpace.sm),
+                    const Text(
+                      'Itago sa ligtas na lugar. This code is shown once. Anyone with it can reset your admin PIN.',
+                      style: AppType.body,
+                    ),
+                    const SizedBox(height: AppSpace.xl),
+                    if (code == null)
+                      const AuthNotice(
+                        message: 'This code is no longer available. Sign in and generate a new one in Security settings.',
+                      )
+                    else ...[
+                      AppCard(
+                        child: SelectableText(
+                          code,
+                          textAlign: TextAlign.center,
+                          style: AppType.recoveryCode,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: AppSpace.sm,
+                        runSpacing: AppSpace.sm,
+                        children: [
+                          AppButton(
+                            label: 'Copy code',
+                            icon: Icons.copy_outlined,
+                            kind: AppButtonKind.secondary,
+                            onPressed: _busy ? null : () => _copy(code),
+                          ),
+                          AppButton(
+                            label: 'Share code',
+                            icon: Icons.share_outlined,
+                            kind: AppButtonKind.secondary,
+                            onPressed: _busy ? null : () => _share(code),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _saved,
+                        onChanged: _busy
+                            ? null
+                            : (value) => setState(() => _saved = value == true),
+                        title: const Text(
+                          'I saved my recovery code',
+                          style: AppType.body,
+                        ),
+                      ),
+                      if (_error case final error?) ...[
+                        const SizedBox(height: AppSpace.sm),
+                        AuthNotice(message: error),
+                      ],
+                    ],
                   ],
                 ),
-                const SizedBox(height: PosStyle.gap),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _saved,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _saved = value == true),
-                  title: const Text('I saved my recovery code'),
-                ),
-                if (_error case final error?) ...[
-                  const SizedBox(height: PosStyle.small),
-                  Text(error, style: PosStyle.errorText),
-                ],
-                FilledButton(
-                  onPressed: _busy || !_saved || session == null
-                      ? null
-                      : _continue,
-                  child: Text(
-                    _busy
-                        ? 'Please wait…'
-                        : _error == null
-                        ? 'Continue'
-                        : 'Retry',
-                  ),
-                ),
-                if (session?.canRemindRecovery == true)
-                  TextButton(
-                    onPressed: _busy ? null : _remindLater,
-                    child: const Text('Remind me later'),
-                  ),
-              ],
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );

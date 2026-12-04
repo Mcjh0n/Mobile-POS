@@ -17,12 +17,16 @@ final loginUsersProvider = FutureProvider.autoDispose<List<LoginUser>>((
   final database = ref.watch(databaseProvider);
   final rows = await database
       .customSelect(
-        'SELECT id, name FROM users WHERE active = 1 ORDER BY name, id',
+        'SELECT id, name, role FROM users WHERE active = 1 ORDER BY name, id',
       )
       .get();
   return [
     for (final row in rows)
-      LoginUser(row.read<int>('id'), row.read<String>('name')),
+      LoginUser(
+        row.read<int>('id'),
+        row.read<String>('name'),
+        displayRole: UserRole.values.byName(row.read<String>('role')),
+      ),
   ];
 });
 

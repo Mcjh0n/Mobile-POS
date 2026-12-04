@@ -104,6 +104,21 @@ void main() {
       expect(persisted.secondsRemaining, 30);
       clock.elapsedMillis += const Duration(seconds: 5).inMilliseconds;
       expect((await manager.status('login', 1)).secondsRemaining, 25);
+
+      clock.bootId = 'after-reboot';
+      final preview = await manager.status(
+        'login',
+        1,
+        persistClockNormalization: false,
+      );
+      expect(preview.secondsRemaining, 30);
+      final stored = await db
+          .customSelect(
+            "SELECT boot_id FROM auth_lockouts WHERE scope = 'login' AND subject_id = 1",
+          )
+          .getSingle();
+      expect(stored.read<String>('boot_id'), 'test-boot');
+      expect((await manager.status('login', 1)).secondsRemaining, 30);
     },
   );
 

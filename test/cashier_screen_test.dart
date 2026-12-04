@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/core/router/app_router.dart';
 import 'package:pos_mobile/core/theme/app_theme.dart';
+import 'package:pos_mobile/core/widgets/app_fields.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/auth/presentation/pin_screen.dart';
@@ -29,57 +30,66 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Roboto-Variable.ttf'));
     await loader.load();
   });
-  testWidgets('admin applies ten percent in two taps and removes it', (
-    tester,
-  ) async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    tester.view.physicalSize = const Size(400, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          sessionProvider.overrideWith(_SignedInAdmin.new),
-          databaseProvider.overrideWithValue(db),
-          cashierSearchProvider.overrideWith(
-            (ref, query) async => const [
-              Product(
-                id: 1,
-                name: 'Pad',
-                barcode: '001',
-                category: 'Engine',
-                cost: 7500,
-                price: 8000,
-                stock: 2,
-                lowStockLevel: 0,
-              ),
-            ],
-          ),
-        ],
-        child: const MaterialApp(home: Scaffold(body: CashierScreen())),
-      ),
-    );
-    await tester.enterText(find.byType(TextField), 'Pad');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Add Pad'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('% Discount'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('10%'));
-    await tester.pumpAndSettle();
-    expect(find.text('-10%'), findsOneWidget);
-    expect(find.text('P72.00'), findsWidgets);
-    expect(find.text('Net unit price is below cost.'), findsOneWidget);
-    await tester.tap(find.text('-10%'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Remove'));
-    await tester.pumpAndSettle();
-    expect(find.text('% Discount'), findsOneWidget);
-    expect(find.text('Net unit price is below cost.'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    'cart lines show full prices and the cart-wide discount still works',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionProvider.overrideWith(_SignedInAdmin.new),
+            databaseProvider.overrideWithValue(db),
+            cashierSearchProvider.overrideWith(
+              (ref, query) async => const [
+                Product(
+                  id: 1,
+                  name: 'Pad',
+                  barcode: '001',
+                  category: 'Engine',
+                  cost: 7500,
+                  price: 8000,
+                  stock: 2,
+                  lowStockLevel: 0,
+                ),
+              ],
+            ),
+          ],
+          child: const MaterialApp(home: Scaffold(body: CashierScreen())),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'Pad');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add Pad'));
+      await tester.pumpAndSettle();
+      expect(find.text('% Discount'), findsNothing);
+      expect(find.text('P80.00 each'), findsOneWidget);
+      expect(find.text('Pay P80.00'), findsOneWidget);
+      await tester.tap(find.text('Add discount'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Percentage'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_registerField('Percentage (%)'), '10');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pay P72.00'), findsOneWidget);
+      expect(find.text('P80.00 each'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(InputChip, 'Discount 10%'),
+          matching: find.byIcon(Icons.close),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Pay P80.00'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('main screens fit a 360px display with enlarged text', (
     tester,
@@ -396,14 +406,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Percentage'));
     await tester.pumpAndSettle();
-    Finder field(String label) => find.byWidgetPredicate(
-      (widget) => widget is TextField && widget.decoration?.labelText == label,
-    );
-    await tester.enterText(field('Percentage (%)'), '12.50');
+    await tester.enterText(_registerField('Percentage (%)'), '12.50');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    await tester.enterText(field('Admin PIN'), '1234');
+    for (final digit in ['1', '2', '3', '4']) {
+      final key = find.byKey(ValueKey('pin-key-$digit'));
+      await tester.ensureVisible(key);
+      await tester.tap(key);
+      await tester.pump();
+    }
+    await tester.ensureVisible(find.text('Approve'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Approve'));
     await tester.pumpAndSettle();
@@ -413,7 +426,7 @@ void main() {
     // Open pay sheet and verify change calculation.
     await tester.tap(find.text('Pay P17.50'));
     await tester.pumpAndSettle();
-    await tester.enterText(field('Cash received'), '20');
+    await tester.enterText(_registerField('Cash received'), '20');
     await tester.pumpAndSettle();
     expect(find.text('P2.50'), findsOneWidget);
     Navigator.of(tester.element(find.text('Complete sale'))).pop();
@@ -465,12 +478,17 @@ void main() {
     await tester.tap(find.text('Discard and change'));
     await tester.pumpAndSettle();
     expect(find.byType(PinScreen), findsOneWidget);
-    final userField = find.byType(DropdownButtonFormField<int>);
-    await tester.tap(userField);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('New Cashier').last);
+    final userChip = find.byKey(const ValueKey('login-account-2'));
+    await tester.tap(userChip);
     await tester.pumpAndSettle();
     expect(find.text('New Cashier'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: userChip,
+        matching: find.byKey(const ValueKey<int?>(2)),
+      ),
+      findsOneWidget,
+    );
   });
 
   group('Cashier Task 5E widget tests', () {
@@ -706,9 +724,7 @@ void main() {
       await tester.tap(find.text('Pay P80.00'));
       await tester.pumpAndSettle();
 
-      final cashField = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == 'Cash received',
-      );
+      final cashField = _registerField('Cash received');
       await tester.enterText(cashField, '50');
       await tester.pumpAndSettle();
       expect(find.text('Short by P30.00'), findsOneWidget);
@@ -747,10 +763,8 @@ void main() {
         await tester.tap(find.text('Pay P80.00'));
         await tester.pumpAndSettle();
 
-        expect(find.byType(ChoiceChip), findsNWidgets(5));
-        final cashField = find.byWidgetPredicate(
-          (w) => w is TextField && w.decoration?.labelText == 'Cash received',
-        );
+        expect(find.byType(FilterChip), findsNWidgets(5));
+        final cashField = _registerField('Cash received');
         await tester.enterText(cashField, '50');
         await tester.pumpAndSettle();
         expect(find.text('Short by P30.00'), findsOneWidget);
@@ -768,12 +782,12 @@ void main() {
         await tester.pumpAndSettle();
         final p100 = find.ancestor(
           of: find.text('P100'),
-          matching: find.byType(ChoiceChip),
+          matching: find.byType(FilterChip),
         );
-        expect(tester.widget<ChoiceChip>(p100).selected, isTrue);
-        expect(tester.widget<ChoiceChip>(p100).selectedColor, PosStyle.blue);
+        expect(tester.widget<FilterChip>(p100).selected, isTrue);
+        expect(tester.widget<FilterChip>(p100).selectedColor, PosStyle.blue);
         expect(
-          tester.widget<ChoiceChip>(p100).labelStyle?.color,
+          (tester.widget<FilterChip>(p100).label as Text).style?.color,
           PosStyle.white,
         );
         await expectLater(tester, meetsGuideline(textContrastGuideline));
@@ -810,3 +824,10 @@ class _SignedInCashier extends SessionController {
     mustChangePin: false,
   );
 }
+
+Finder _registerField(String label) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) => widget is AppTextField && widget.label == label,
+  ),
+  matching: find.byType(TextField),
+);

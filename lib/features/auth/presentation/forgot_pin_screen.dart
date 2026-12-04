@@ -1,11 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_fields.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../data/authentication.dart';
 import '../data/recovery_repository.dart';
+import '../domain/session.dart';
+import 'auth_notice.dart';
+
+final _recoveryRoleProvider = FutureProvider.autoDispose.family<bool, int>(
+  (ref, userId) => ref.watch(recoveryRepositoryProvider).isAdminUser(userId),
+);
 
 class ForgotPinScreen extends ConsumerStatefulWidget {
   const ForgotPinScreen({super.key, this.initialUserId});
@@ -22,7 +32,6 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
   bool _busy = false;
   String? _error;
   int? _selectedUserId;
-  Future<bool>? _adminFuture;
 
   @override
   void dispose() {
@@ -68,167 +77,162 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
     }
   }
 
+  void _back() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/login');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final users = ref.watch(loginUsersProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(shop)),
+      appBar: AppPageBar(
+        title: 'Forgot PIN?',
+        shop: shop,
+        onBack: _busy ? null : _back,
+      ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(PosStyle.inset),
+          padding: AppSpace.page,
           children: [
-            const Text('Forgot PIN?', style: PosStyle.greeting),
-            const SizedBox(height: PosStyle.small),
-            const Text(
-              'Admins recover access with their saved recovery code. Cashiers must ask an admin to issue a temporary PIN.',
-              style: PosStyle.body,
-            ),
-            const SizedBox(height: PosStyle.gap),
             users.when(
-              loading: () => const PosSkeleton(),
-              error: (_, _) =>
-                  const PosState('Could not load users.', Icons.error_outline),
-              data: (accounts) {
-                final currentId =
-                    accounts.any((user) => user.id == _selectedUserId)
-                    ? _selectedUserId
-                    : accounts.any((user) => user.id == widget.initialUserId)
-                    ? widget.initialUserId
-                    : accounts.firstOrNull?.id;
-                if (_selectedUserId != currentId) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) setState(() => _selectedUserId = currentId);
-                  });
-                }
-                final user = accounts
-                    .where((item) => item.id == currentId)
-                    .firstOrNull;
-                if (user == null) {
-                  return const PosState(
-                    'No active users are available.',
-                    Icons.person_off_outlined,
-                  );
-                }
-                _adminFuture ??= ref
-                    .read(recoveryRepositoryProvider)
-                    .isAdminUser(user.id);
-                return FutureBuilder<bool>(
-                  future: _adminFuture,
-                  builder: (context, snapshot) {
-                    final isAdmin = snapshot.data == true;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        DropdownButtonFormField<int>(
-                          initialValue: user.id,
-                          decoration: const InputDecoration(
-                            labelText: 'Account',
-                          ),
-                          items: [
-                            for (final account in accounts)
-                              DropdownMenuItem(
-                                value: account.id,
-                                child: Text(account.name),
-                              ),
-                          ],
-                          onChanged: _busy
-                              ? null
-                              : (id) => setState(() {
-                                  _selectedUserId = id;
-                                  _adminFuture = id == null
-                                      ? null
-                                      : ref
-                                            .read(recoveryRepositoryProvider)
-                                            .isAdminUser(id);
-                                  _error = null;
-                                }),
-                        ),
-                        if (!snapshot.hasData)
-                          const Padding(
-                            padding: EdgeInsets.only(top: PosStyle.gap),
-                            child: PosSkeleton(),
-                          )
-                        else if (!isAdmin)
-                          const Padding(
-                            padding: EdgeInsets.only(top: PosStyle.gap),
-                            child: PosSurface(
-                              child: Text(
-                                'Ask an admin to reset your PIN. They will give you a temporary PIN that expires after 24 hours.',
-                                style: PosStyle.body,
-                              ),
-                            ),
-                          )
-                        else ...[
-                          const SizedBox(height: PosStyle.gap),
-                          TextField(
-                            controller: _code,
-                            enabled: !_busy,
-                            textCapitalization: TextCapitalization.characters,
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              labelText: 'Recovery code',
-                            ),
-                          ),
-                          const SizedBox(height: PosStyle.gap),
-                          TextField(
-                            controller: _pin,
-                            enabled: !_busy,
-                            obscureText: true,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(4),
-                            ],
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              labelText: 'New PIN',
-                              helperText: 'Use 4 digits. Avoid 1234 and repeated digits.',
-                            ),
-                          ),
-                          const SizedBox(height: PosStyle.gap),
-                          TextField(
-                            controller: _confirm,
-                            enabled: !_busy,
-                            obscureText: true,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(4),
-                            ],
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              labelText: 'Confirm new PIN',
-                            ),
-                          ),
-                          if (_error case final error?) ...[
-                            const SizedBox(height: PosStyle.small),
-                            Text(error, style: PosStyle.errorText),
-                          ],
-                          const SizedBox(height: PosStyle.gap),
-                          FilledButton(
-                            onPressed:
-                                _busy ||
-                                    _code.text.isEmpty ||
-                                    _pin.text.length != 4 ||
-                                    _confirm.text.length != 4
-                                ? null
-                                : () => _recover(user.id, user.name),
-                            child: Text(_busy ? 'Please wait…' : 'Reset PIN'),
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                );
-              },
+              loading: LoadingSkeleton.new,
+              error: (_, _) => ErrorState(
+                message: 'Could not load users.',
+                retry: () => ref.invalidate(loginUsersProvider),
+              ),
+              data: _accounts,
             ),
-            const SizedBox(height: PosStyle.roomy),
           ],
         ),
       ),
     );
   }
+
+  Widget _accounts(List<LoginUser> accounts) {
+    final currentId = _selectedUserId ?? widget.initialUserId;
+    final user =
+        accounts.where((item) => item.id == currentId).firstOrNull ??
+        accounts.where((item) => item.id == widget.initialUserId).firstOrNull ??
+        accounts.firstOrNull;
+    if (user == null) {
+      return EmptyState(
+        message: 'No active users are available.',
+        icon: Icons.person_off_outlined,
+        actionLabel: 'Back to sign-in',
+        onAction: _back,
+      );
+    }
+    final role = ref.watch(_recoveryRoleProvider(user.id));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppDropdownField<int>(
+          label: 'Account',
+          options: {for (final account in accounts) account.id: account.name},
+          value: user.id,
+          onChanged: _busy
+              ? null
+              : (id) => setState(() {
+                  _selectedUserId = id;
+                  _error = null;
+                }),
+        ),
+        const SizedBox(height: AppSpace.xl),
+        role.when(
+          loading: LoadingSkeleton.new,
+          error: (_, _) => ErrorState(
+            message: 'Could not check this account.',
+            retry: () => ref.invalidate(_recoveryRoleProvider(user.id)),
+          ),
+          data: (isAdmin) => isAdmin ? _ownerForm(user) : _cashierHelp(),
+        ),
+      ],
+    );
+  }
+
+  Widget _cashierHelp() => AppCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(
+          Icons.person_outline,
+          size: AppSpace.icon,
+          color: AppColors.info,
+        ),
+        const SizedBox(height: AppSpace.md),
+        Text('Ask the owner to reset your PIN', style: AppType.section),
+        const SizedBox(height: AppSpace.sm),
+        const Text(
+          'The owner can give you a temporary PIN that expires after 24 hours.',
+          style: AppType.body,
+        ),
+        const SizedBox(height: AppSpace.md),
+        AppButton(label: 'Back to sign-in', onPressed: _back),
+      ],
+    ),
+  );
+
+  Widget _ownerForm(LoginUser user) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text('Use your recovery code', style: AppType.section),
+      const SizedBox(height: AppSpace.md),
+      AppTextField(
+        label: 'Recovery code',
+        controller: _code,
+        enabled: !_busy,
+        textCapitalization: TextCapitalization.characters,
+        autocorrect: false,
+        enableSuggestions: false,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: AppSpace.md),
+      _pinField(
+        'New PIN',
+        _pin,
+        helper: 'Use 4 digits. Avoid 1234 and repeated digits.',
+      ),
+      const SizedBox(height: AppSpace.md),
+      _pinField('Confirm new PIN', _confirm),
+      if (_error case final error?) ...[
+        const SizedBox(height: AppSpace.md),
+        AuthNotice(message: error),
+      ],
+      const SizedBox(height: AppSpace.xl),
+      AppButton(
+        label: _busy ? 'Please wait…' : 'Reset PIN',
+        loading: _busy,
+        onPressed:
+            _busy ||
+                _code.text.isEmpty ||
+                _pin.text.length != 4 ||
+                _confirm.text.length != 4
+            ? null
+            : () => _recover(user.id, user.name),
+      ),
+    ],
+  );
+
+  Widget _pinField(
+    String label,
+    TextEditingController controller, {
+    String? helper,
+  }) => AppTextField(
+    label: label,
+    controller: controller,
+    helper: helper,
+    enabled: !_busy,
+    obscureText: true,
+    keyboardType: TextInputType.number,
+    formatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(4),
+    ],
+    onChanged: (_) => setState(() {}),
+  );
 }

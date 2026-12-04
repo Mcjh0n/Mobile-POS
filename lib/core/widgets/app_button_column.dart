@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/design_tokens.dart';
+
 class AppButtonColumn extends StatelessWidget {
   const AppButtonColumn({super.key, required this.children});
 
@@ -11,7 +13,7 @@ class AppButtonColumn extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final (index, child) in children.indexed) ...[
-        if (index > 0) const SizedBox(height: 12),
+        if (index > 0) const SizedBox(height: AppSpace.md),
         child,
       ],
     ],

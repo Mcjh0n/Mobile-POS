@@ -14,6 +14,9 @@ import 'package:pos_mobile/features/expenses/domain/expense.dart';
 import 'package:pos_mobile/features/inventory/data/category_repository.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/domain/inventory_value.dart';
+import 'package:pos_mobile/features/cashier/presentation/register_scan_feedback.dart';
+import 'package:pos_mobile/core/widgets/app_fields.dart';
+import 'package:pos_mobile/core/widgets/app_overlays.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
 import 'package:pos_mobile/features/inventory/domain/product_category.dart';
 import 'package:pos_mobile/features/printer/data/printer_repository.dart';
@@ -63,6 +66,145 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Roboto-Variable.ttf'));
     await loader.load();
   });
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final scale in [1.0, 1.3]) {
+      for (final cashier in [true, false]) {
+        testWidgets(
+          'Home and Register at ${size.width.toInt()}px, $scale×, cashier $cashier',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            final semantics = tester.ensureSemantics();
+            try {
+              await _open(tester, '/home', size: size, cashier: cashier);
+              expect(
+                find.text('Ready for the next customer'),
+                cashier ? findsOneWidget : findsNothing,
+              );
+              expect(
+                find.text('Sales today'),
+                cashier ? findsNothing : findsOneWidget,
+              );
+              await tester.tap(find.byTooltip('Low stock alerts'));
+              await tester.pumpAndSettle();
+              expect(find.text('Low stock alerts (1)'), findsOneWidget);
+              expect(
+                find.descendant(
+                  of: find.byType(AppSheet),
+                  matching: find.text('+ Stock'),
+                ),
+                cashier ? findsNothing : findsOneWidget,
+              );
+              await _guidelines(tester);
+              await tester.tap(find.byTooltip('Close alerts'));
+              await tester.pumpAndSettle();
+              await _reveal(tester, find.text('New sale'));
+              await tester.tap(find.text('New sale'));
+              await tester.pumpAndSettle();
+              expect(find.text('Cart is empty'), findsOneWidget);
+              await expectLater(
+                tester,
+                meetsGuideline(androidTapTargetGuideline),
+              );
+              final search = find.byWidgetPredicate(
+                (widget) =>
+                    widget is TextField &&
+                    widget.decoration?.hintText == 'Search name or barcode',
+              );
+              await tester.enterText(search, 'Oil');
+              await tester.pumpAndSettle();
+              await tester.tap(find.byTooltip('Add Oil Filter'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const ValueKey('edit-quantity-1')));
+              await tester.pumpAndSettle();
+              expect(find.text('Only 2 in stock'), findsOneWidget);
+              final quantityField = find.descendant(
+                of: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is AppTextField && widget.label == 'Quantity',
+                ),
+                matching: find.byType(TextField),
+              );
+              await tester.enterText(quantityField, '2');
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('Done'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('Clear'));
+              await tester.pumpAndSettle();
+              expect(
+                find.text('Remove 2 items from this cart?'),
+                findsOneWidget,
+              );
+              await tester.tap(find.text('Cancel'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('Pay P400.00'));
+              await tester.pumpAndSettle();
+              final cashField = find.descendant(
+                of: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is AppTextField && widget.label == 'Cash received',
+                ),
+                matching: find.byType(TextField),
+              );
+              await tester.enterText(cashField, '500');
+              tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+              addTearDown(tester.view.resetViewInsets);
+              await tester.pumpAndSettle();
+              final confirm = find.widgetWithText(
+                FilledButton,
+                'Complete sale',
+              );
+              expect(
+                tester.getRect(confirm).bottom,
+                lessThanOrEqualTo(size.height - 240),
+              );
+              expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+              expect(find.text('P100.00'), findsOneWidget);
+              expect(tester.takeException(), isNull);
+            } finally {
+              semantics.dispose();
+            }
+          },
+        );
+      }
+    }
+  }
+
+  testWidgets(
+    'barcode feedback shows the added product or the admin correction action',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: RegisterScanFeedback(
+              message: 'Added: Oil Filter',
+              details: 'P200.00 each · 1 in stock',
+              added: true,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Added: Oil Filter'), findsOneWidget);
+      expect(find.text('P200.00 each · 1 in stock'), findsOneWidget);
+      expect(find.text('Add product'), findsNothing);
+      var opened = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RegisterScanFeedback(
+              message: 'Barcode 001 not found',
+              added: false,
+              onAddProduct: () => opened = true,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Add product'));
+      expect(opened, isTrue);
+    },
+  );
   for (final (name, path) in [
     ('Home', '/home'),
     ('Cashier', '/cashier'),
@@ -660,7 +802,7 @@ void main() {
       expect(rect.left, 0);
       expect(rect.right, 360);
       expect(rect.bottom, 800);
-      expect(rect.height, 72 + bottomInset);
+      expect(rect.height, 64 + bottomInset);
       final cashier = tester.getRect(find.byTooltip('Cashier'));
       final cashierLabel = tester.getRect(
         find.byKey(const ValueKey('pos-nav-cashier-label')),
@@ -830,7 +972,6 @@ Future<void> _open(
           (ref) async =>
               (name: 'Parts Shop', address: 'Manila', phone: '', tin: ''),
         ),
-        itemDiscountLimitProvider.overrideWith((ref) async => 0),
         receiptOptionsProvider.overrideWith(
           (ref) async => (
             paperWidth: 58,

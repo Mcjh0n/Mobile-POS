@@ -13,7 +13,6 @@ import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../sales/data/sales_repository.dart';
-import '../domain/item_discount.dart';
 import '../domain/receipt.dart';
 
 final checkoutRepositoryProvider = Provider<CheckoutRepository>((ref) {
@@ -30,21 +29,6 @@ final checkoutRepositoryProvider = Provider<CheckoutRepository>((ref) {
   );
 });
 
-final class ApprovedItemDiscount {
-  const ApprovedItemDiscount._(
-    this.discount,
-    this.productId,
-    this.session,
-    this.approver,
-    this.requestId,
-  );
-  final ItemDiscount discount;
-  final int productId;
-  final Session session;
-  final int? approver;
-  final String requestId;
-}
-
 class CheckoutRepository {
   CheckoutRepository(this._db, this._session, this._onSale);
 
@@ -52,54 +36,12 @@ class CheckoutRepository {
   final Session? Function() _session;
   final void Function() _onSale;
 
-  Future<int> _limit() async =>
-      (await _db
-              .customSelect(
-                'SELECT item_discount_limit FROM settings WHERE id = 1',
-              )
-              .getSingle())
-          .read<int>('item_discount_limit');
-
-  Future<ApprovedItemDiscount> approveItemDiscount(
-    CartLine line,
-    ItemDiscount discount,
-    String requestId, {
-    String? adminPin,
-  }) async {
-    final session = _session();
-    if (session == null || session.mustChangePin) {
-      throw const CheckoutException('Please sign in.');
-    }
-    final gross = line.price * line.quantity;
-    if (!discount.valid(gross)) {
-      throw const CheckoutException('Discount too large');
-    }
-    int? approver;
-    if (session.isAdmin) {
-      approver = session.user.id;
-    } else if (!discount.withinLimit(gross, await _limit())) {
-      if (adminPin == null) throw const DiscountPinRequired();
-      final result = await _db.transaction(() => verifyAdminPin(_db, adminPin));
-      if (!result.accepted) throw CheckoutException(result.message!);
-      approver = result.approverId;
-    }
-    _checkSession(session);
-    return ApprovedItemDiscount._(
-      discount,
-      line.id,
-      session,
-      approver,
-      requestId,
-    );
-  }
-
   Future<Receipt> checkout(
     List<CartLine> cart, {
     required int discount,
     required int cash,
     String? adminPin,
     String? requestId,
-    Map<int, ApprovedItemDiscount> itemDiscounts = const {},
     String? customer,
     String? vehicle,
   }) async {
@@ -111,7 +53,6 @@ class CheckoutRepository {
     if (lines.isEmpty || discount < 0 || cash < 0) {
       throw const CheckoutException('Enter valid payment details.');
     }
-    final discounts = Map.of(itemDiscounts);
     final payload = jsonEncode([
       session.user.id,
       discount,
@@ -125,9 +66,10 @@ class CheckoutRepository {
             line.barcode,
             line.price,
             line.quantity,
-            discounts[line.id]?.discount.percent,
-            discounts[line.id]?.discount.value,
-            discounts[line.id]?.discount.reason,
+            // Preserve the stored payload format for cart-only payment retries.
+            null,
+            null,
+            null,
           ],
       ],
     ]);
@@ -169,7 +111,6 @@ class CheckoutRepository {
       _checkSession(session);
       final previous = await priorSale();
       if (previous != null) return previous;
-      final threshold = discounts.isEmpty ? 0 : await _limit();
       final ids = <int>{};
       final validated = <({int id, ReceiptLine item, int? unitCost})>[];
       var subtotal = 0;
@@ -198,26 +139,7 @@ class CheckoutRepository {
         if (price > (0x7fffffffffffffff - subtotal) ~/ line.quantity) {
           throw const CheckoutException('The cart total is too large.');
         }
-        final gross = price * line.quantity;
-        final applied = discounts[line.id];
-        var reduction = 0;
-        if (applied != null) {
-          if (!applied.discount.valid(gross)) {
-            throw const CheckoutException('Discount too large');
-          }
-          if (!identical(applied.session, session) ||
-              applied.productId != line.id ||
-              applied.requestId != requestId ||
-              (!session.isAdmin &&
-                  applied.approver == null &&
-                  !applied.discount.withinLimit(gross, threshold))) {
-            throw const CheckoutException(
-              'Apply the item discount again for approval.',
-            );
-          }
-          reduction = applied.discount.amount(gross);
-        }
-        subtotal += gross - reduction;
+        subtotal += price * line.quantity;
         validated.add((
           id: line.id,
           item: (name: name, price: price, quantity: line.quantity),
@@ -256,17 +178,12 @@ class CheckoutRepository {
         ],
       );
       final stocks = StockRepository(_db, _session);
-      final receiptDiscounts = <int, ReceiptDiscount>{};
       var cumulative = 0;
       var allocatedPaid = 0;
-      for (final (index, line) in validated.indexed) {
+      for (final line in validated) {
         final item = line.item;
-        final applied = discounts[line.id];
-        final d = applied?.discount;
-        final gross = item.price * item.quantity;
-        final reduction = d?.amount(gross) ?? 0;
-        final net = gross - reduction;
-        cumulative += net;
+        final lineTotal = item.price * item.quantity;
+        cumulative += lineTotal;
         // Difference consecutive cumulative shares so the final line absorbs any rounding remainder.
         final paidToHere = subtotal == 0
             ? 0
@@ -274,25 +191,11 @@ class CheckoutRepository {
                       BigInt.from(total) ~/
                       BigInt.from(subtotal))
                   .toInt();
-        final cartShare = net - (paidToHere - allocatedPaid);
+        final cartShare = lineTotal - (paidToHere - allocatedPaid);
         allocatedPaid = paidToHere;
-        if (applied != null) {
-          receiptDiscounts[index] = (
-            description: applied.discount.description,
-            amount: reduction,
-          );
-          await writeSessionAudit(
-            _db,
-            session,
-            action: 'item_discount_applied',
-            target: 'Receipt #$id / product #${line.id}',
-            details:
-                '${item.name}, $reduction centavos, reason: ${d!.reason ?? "none"}, approver: ${applied.approver ?? "cashier policy"}',
-          );
-        }
         await _db.customStatement(
-          'INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price, unit_cost, is_cost_estimated, discount_centavos, discount_type, discount_percent, discount_reason, line_net, cart_discount_share) '
-          'VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price, unit_cost, is_cost_estimated, line_net, cart_discount_share) '
+          'VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)',
           [
             id,
             line.id,
@@ -300,15 +203,7 @@ class CheckoutRepository {
             item.quantity,
             item.price,
             line.unitCost,
-            reduction,
-            d == null
-                ? "none"
-                : d.percent
-                ? "percent"
-                : "fixed",
-            d?.percent == true ? d!.value / 100 : null,
-            d?.reason,
-            net,
+            lineTotal,
             cartShare,
           ],
         );
@@ -333,7 +228,6 @@ class CheckoutRepository {
         showCustomer: settings.read<int>('show_customer') == 1,
         showBarcode: settings.read<int>('show_barcode') == 1,
         showDisclaimer: settings.read<int>('show_disclaimer') == 1,
-        itemDiscounts: Map.unmodifiable(receiptDiscounts),
         items: List.unmodifiable(validated.map((line) => line.item)),
         total: total,
         discount: discount,
@@ -364,10 +258,6 @@ class CheckoutRepository {
       throw const CheckoutException('Your session changed.');
     }
   }
-}
-
-class DiscountPinRequired extends CheckoutException {
-  const DiscountPinRequired() : super('Admin PIN required.');
 }
 
 class CheckoutException implements Exception {

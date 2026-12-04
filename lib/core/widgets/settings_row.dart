@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/design_tokens.dart';
 
 class SettingsRow extends StatelessWidget {
   const SettingsRow({
@@ -9,12 +10,12 @@ class SettingsRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.trailing,
-    this.trailingWidth = PosStyle.target,
+    this.trailingWidth = AppSpace.target,
     this.onTap,
   });
 
   static const iconBox = 40.0;
-  static const titleInset = PosStyle.inset + iconBox + PosStyle.inset;
+  static const titleInset = AppSpace.lg + iconBox + AppSpace.lg;
 
   final IconData icon;
   final String title;
@@ -29,8 +30,8 @@ class SettingsRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 72),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: PosStyle.inset,
-          vertical: PosStyle.gap,
+          horizontal: AppSpace.lg,
+          vertical: AppSpace.md,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -40,14 +41,18 @@ class SettingsRow extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: PosStyle.settingsIconTint,
-                  borderRadius: BorderRadius.circular(PosStyle.gap),
+                  borderRadius: BorderRadius.circular(AppSpace.md),
                 ),
                 child: Center(
-                  child: Icon(icon, size: PosStyle.roomy, color: PosStyle.blue),
+                  child: Icon(
+                    icon,
+                    size: AppSpace.icon,
+                    color: AppColors.brand,
+                  ),
                 ),
               ),
             ),
-            const SizedBox(width: PosStyle.inset),
+            const SizedBox(width: AppSpace.lg),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -71,7 +76,7 @@ class SettingsRow extends StatelessWidget {
             ),
             SizedBox(
               width: trailingWidth,
-              height: PosStyle.target,
+              height: AppSpace.target,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: FittedBox(

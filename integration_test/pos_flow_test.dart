@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:pos_mobile/core/router/app_router.dart';
+import 'package:pos_mobile/core/widgets/app_fields.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
 import 'package:pos_mobile/features/backup/data/backup_repository.dart';
 import 'package:pos_mobile/features/cashier/domain/receipt.dart';
@@ -77,7 +78,7 @@ void main() {
     await _tap(tester, find.byIcon(Icons.point_of_sale_outlined));
     await _tap(tester, find.byTooltip('Add Test oil filter'));
     await _tap(tester, find.byTooltip('Increase quantity'));
-    await _text(tester, 'Cash received (P)', '50');
+    await _text(tester, 'Cash received', '50');
     await _tap(tester, find.text('Pay'));
     await _waitFor(
       tester,
@@ -153,10 +154,9 @@ void main() {
       tester,
       () =>
           find.text('Device Test Parts').evaluate().isNotEmpty &&
-          find.byType(DropdownButtonFormField<int>).evaluate().isNotEmpty,
+          find.text('Test Cashier').evaluate().isNotEmpty,
     );
     container = _container(tester);
-    await _tap(tester, find.byType(DropdownButtonFormField<int>));
     await _tap(tester, find.text('Test Cashier').last);
     await _pin(tester, '8642', 'Log in');
     await _waitFor(
@@ -239,9 +239,15 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> _text(WidgetTester tester, String label, String value) async {
-  final field = find.byWidgetPredicate(
-    (widget) => widget is TextField && widget.decoration?.labelText == label,
+  final shared = find.byWidgetPredicate(
+    (widget) => widget is AppTextField && widget.label == label,
   );
+  final field = shared.evaluate().isNotEmpty
+      ? find.descendant(of: shared, matching: find.byType(TextField))
+      : find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField && widget.decoration?.labelText == label,
+        );
   await _reveal(tester, field);
   await tester.enterText(field, value);
   FocusManager.instance.primaryFocus?.unfocus();
