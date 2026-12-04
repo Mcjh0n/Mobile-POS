@@ -180,7 +180,7 @@ void main() {
           ),
           cashierSalesProvider.overrideWith(
             (ref, range) async => (
-              transactions: const <SaleTransaction>[],
+              transactions: const <CashierSaleTransaction>[],
               items: const <CashierSoldItem>[],
             ),
           ),
@@ -236,7 +236,7 @@ void main() {
       find.byKey(const ValueKey('sales-period-option-yesterday')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Items Sold'));
+    await tester.tap(find.text('Items sold'));
     await tester.pumpAndSettle();
     expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('Export Excel'), findsNothing);

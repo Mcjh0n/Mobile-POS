@@ -50,7 +50,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     }
   }
 
-  Future<void> _reverse(SaleReversal kind) async {
+  Future<void> _reverse(SaleReversal kind, Receipt receipt) async {
     setState(() => _busy = true);
     try {
       final verb = kind == SaleReversal.voided ? 'Void' : 'Refund';
@@ -58,7 +58,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
         context,
         title: '$verb receipt #${widget.id}',
         description:
-            'This will reverse the full sale and return all items to stock.',
+            'This will return ${pesos(receipt.total)} to the customer and restore ${posCount(receipt.quantity, 'item')} to stock.',
       );
       if (!mounted || pin == null) return;
       await ref.read(salesRepositoryProvider).reverse(widget.id, kind, pin);
@@ -206,14 +206,14 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                       OutlinedButton(
                         onPressed: _busy
                             ? null
-                            : () => _reverse(SaleReversal.voided),
+                            : () => _reverse(SaleReversal.voided, receipt),
                         child: const Text('Void sale'),
                       ),
                       if (admin)
                         OutlinedButton(
                           onPressed: _busy
                               ? null
-                              : () => _reverse(SaleReversal.refunded),
+                              : () => _reverse(SaleReversal.refunded, receipt),
                           child: const Text('Refund sale'),
                         ),
                     ],

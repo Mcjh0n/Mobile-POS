@@ -102,7 +102,15 @@ typedef CashierSoldItem = ({
   int quantity,
 });
 
+typedef CashierSaleTransaction = ({
+  int id,
+  DateTime createdAt,
+  String cashier,
+  int quantity,
+  SaleReversal? reversal,
+});
+
 typedef CashierSales = ({
-  List<SaleTransaction> transactions,
+  List<CashierSaleTransaction> transactions,
   List<CashierSoldItem> items,
 });

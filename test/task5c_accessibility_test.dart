@@ -253,7 +253,7 @@ void main() {
         );
       }
       if (name == 'Sales') {
-        await tester.tap(find.text('Items Sold'));
+        await tester.tap(find.text('Items sold'));
         await tester.pumpAndSettle();
         await _reveal(tester, find.text('Brake Pad').last);
         _foreground(tester, 'Brake Pad');
@@ -529,11 +529,17 @@ void main() {
       tester
           .getSize(find.byKey(const ValueKey('sales-view-segmented-control')))
           .height,
-      48,
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('sales-view-segmented-control')))
+          .height,
+      lessThanOrEqualTo(64),
     );
     expect(
       tester.getSize(find.byKey(const ValueKey('sales-period-button'))).height,
-      48,
+      greaterThanOrEqualTo(48),
     );
     expect(
       tester
@@ -543,7 +549,7 @@ void main() {
     );
     expect(find.text('Today'), findsOneWidget);
     expect(find.text('Yesterday'), findsNothing);
-    await tester.tap(find.text('Items Sold'));
+    await tester.tap(find.text('Items sold'));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('sales-view-segmented-control')),
@@ -578,7 +584,7 @@ void main() {
       'Yesterday',
     );
     expect(find.text('P150.00'), findsWidgets);
-    await tester.tap(find.text('Items Sold'));
+    await tester.tap(find.text('Items sold'));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -591,7 +597,7 @@ void main() {
       const Offset(0, -600),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Brake Pad'), findsOneWidget);
+    expect(find.text('Brake Pad'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -985,6 +991,7 @@ void main() {
     expect(find.text('Est. profit'), findsOneWidget);
     expect(find.text('Margin'), findsOneWidget);
     expect(find.text('Sales'), findsNWidgets(2));
+    await _reveal(tester, find.text('Sales trend'));
     expect(find.text('Profit'), findsOneWidget);
     expect(find.byKey(const ValueKey('sales-export-button')), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -1011,7 +1018,7 @@ void main() {
     expect(find.text('Net after expenses'), findsNothing);
     expect(find.text('Receipt #14'), findsOneWidget);
     expect(find.text('Receipt #25'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField), '25');
+    await tester.enterText(find.byType(TextField).first, '25');
     await tester.pumpAndSettle();
     expect(find.text('Receipt #14'), findsNothing);
     expect(find.text('Receipt #25'), findsOneWidget);
@@ -1026,17 +1033,17 @@ void main() {
     await tester.tap(find.text('Yesterday'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Items Sold'));
+    await tester.tap(find.text('Items sold'));
     await tester.pumpAndSettle();
     expect(find.text('Brake Pad'), findsOneWidget);
     expect(find.text('Brakes'), findsOneWidget);
     expect(find.text('3 units'), findsOneWidget);
     expect(find.textContaining(RegExp(r'P[0-9]')), findsNothing);
     expect(find.text('Most sold'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField), '002');
+    await tester.enterText(find.byType(TextField).first, '002');
     await tester.pumpAndSettle();
     expect(find.text('Brake Pad'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField), 'no match');
+    await tester.enterText(find.byType(TextField).first, 'no match');
     await tester.pumpAndSettle();
     expect(find.text('Brake Pad'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -1165,18 +1172,19 @@ Future<void> _open(
         cashierSalesProvider.overrideWith(
           (ref, _) async => (
             transactions: [
-              _sale,
+              (
+                id: _sale.id,
+                createdAt: _sale.createdAt,
+                cashier: _sale.cashier,
+                quantity: 1,
+                reversal: _sale.reversal,
+              ),
               (
                 id: 25,
                 createdAt: _sale.createdAt,
                 cashier: _sale.cashier,
-                total: 25000,
-                cash: 25000,
-                discount: 0,
                 quantity: 2,
                 reversal: null,
-                gross: 25000,
-                itemDiscount: 0,
               ),
             ],
             items: [

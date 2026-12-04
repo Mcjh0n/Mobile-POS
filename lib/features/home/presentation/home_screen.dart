@@ -18,7 +18,8 @@ import '../../inventory/presentation/quick_add_stock_sheet.dart';
 import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sales_report.dart';
 import '../../sales/domain/sales_range.dart';
-import '../../sales/presentation/sales_screen.dart';
+import '../../sales/presentation/cashier_sale_card.dart';
+import '../../sales/presentation/sales_transaction_card.dart';
 import '../../expenses/data/expense_repository.dart';
 
 part 'low_stock_alerts.dart';
@@ -36,8 +37,22 @@ class HomeScreen extends ConsumerWidget {
     );
     final adminRecent = salesReportProvider(SalesPeriod.total);
     final recent = admin
-        ? ref.watch(adminRecent).whenData((report) => report.transactions)
-        : ref.watch(cashierRecent).whenData((report) => report.transactions);
+        ? ref
+              .watch(adminRecent)
+              .whenData(
+                (report) => <Widget>[
+                  for (final sale in report.transactions.take(3))
+                    SaleCard(sale: sale),
+                ],
+              )
+        : ref
+              .watch(cashierRecent)
+              .whenData(
+                (report) => <Widget>[
+                  for (final sale in report.transactions.take(3))
+                    CashierSaleCard(sale: sale),
+                ],
+              );
     return ListView(
       padding: posPagePadding(context),
       children: [
@@ -141,17 +156,12 @@ class HomeScreen extends ConsumerWidget {
               }
             },
           ),
-          data: (receipts) => receipts.isEmpty
+          data: (cards) => cards.isEmpty
               ? const _HomeEmpty(
                   message: 'No sales yet.',
                   icon: Icons.receipt_long_outlined,
                 )
-              : Column(
-                  spacing: AppSpace.md,
-                  children: [
-                    for (final sale in receipts.take(3)) SaleCard(sale: sale),
-                  ],
-                ),
+              : Column(spacing: AppSpace.md, children: cards),
         ),
       ],
     );

@@ -1,11 +1,16 @@
 import 'dart:math';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/design_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_choices.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/domain/product.dart';
 import '../data/expense_repository.dart';
@@ -33,6 +38,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   int page = 0;
   SalesRange? selectedRange;
   bool adding = false;
+  bool exporting = false;
   @override
   void initState() {
     super.initState();
@@ -74,197 +80,387 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       data: (p) => p.entries.isEmpty,
       orElse: () => false,
     );
-    return Scaffold(
-      appBar: widget.embedded
-          ? null
-          : AppBar(
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Expenses'),
-                  Text(
-                    shop,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: PosStyle.body.copyWith(
-                      fontSize: 14,
-                      color: PosStyle.secondary,
-                    ),
-                  ),
-                ],
+    final body = RefreshIndicator(
+      onRefresh: () =>
+          ref.refresh(admin ? reportProvider.future : ownProvider.future),
+      child: ListView(
+        padding: posPagePadding(context),
+        children: [
+          if (widget.embedded)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpace.md),
+              child: Semantics(
+                header: true,
+                child: Text('Expenses', style: AppType.title),
               ),
             ),
-      body: RefreshIndicator(
-        onRefresh: () =>
-            ref.refresh(admin ? reportProvider.future : ownProvider.future),
-        child: ListView(
-          padding: posPagePadding(context),
-          children: [
-            if (admin)
-              OutlinedButton.icon(
-                onPressed: () => _pickRange(),
-                icon: const Icon(Icons.calendar_today_outlined),
-                label: Text(
-                  range.start == null
-                      ? 'All time through ${MaterialLocalizations.of(context).formatMediumDate(end)}'
-                      : range.start == end
-                      ? MaterialLocalizations.of(context).formatMediumDate(end)
-                      : '${MaterialLocalizations.of(context).formatMediumDate(range.start!)} – ${MaterialLocalizations.of(context).formatMediumDate(end)}',
+          if (admin)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('sales-period-button'),
+                    onPressed: _pickRange,
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    label: Text(
+                      _periodButtonLabel(context, range),
+                      key: const ValueKey('sales-period-button-label'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      minimumSize: const Size.fromHeight(AppSpace.largeTarget),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpace.md,
+                      ),
+                      shape: const StadiumBorder(),
+                    ),
+                  ),
+                ),
+                if (widget.embedded) ...[
+                  const SizedBox(width: AppSpace.sm),
+                  AppIconButton(
+                    key: const ValueKey('sales-export-button'),
+                    tooltip: 'Export expenses to Excel',
+                    icon: Icons.file_download_outlined,
+                    onPressed: exporting || !data.hasValue
+                        ? null
+                        : () => _export(data.requireValue, range),
+                  ),
+                ],
+              ],
+            ),
+          if (admin)
+            Padding(
+              padding: const EdgeInsets.only(
+                top: AppSpace.xs,
+                bottom: AppSpace.md,
+              ),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  _periodDescription(context, range),
+                  key: const ValueKey('sales-selected-period'),
+                  style: AppType.secondary.copyWith(
+                    color: AppColors.text,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            if (admin) const SizedBox(height: PosStyle.inset),
-            if (admin)
-              PosSurface(
-                hero: true,
+            ),
+          if (admin) const SizedBox(height: AppSpace.md),
+          if (admin)
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: AppColors.hero,
+                borderRadius: AppSpace.card,
+                boxShadow: AppColors.heroShadow,
+              ),
+              child: Padding(
+                padding: AppSpace.page,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      range.start == null
-                          ? 'Expenses through ${MaterialLocalizations.of(context).formatMediumDate(end)}'
-                          : range.start == end
-                          ? 'Expenses on ${MaterialLocalizations.of(context).formatMediumDate(end)}'
-                          : 'Expenses ${MaterialLocalizations.of(context).formatMediumDate(range.start!)} – ${MaterialLocalizations.of(context).formatMediumDate(end)}',
+                      'Total expenses',
+                      style: AppType.body.copyWith(color: AppColors.surface),
                     ),
+                    const SizedBox(height: AppSpace.xs),
                     data.when(
                       loading: () => const LinearProgressIndicator(),
-                      error: (_, _) => const Text('Could not load expenses.'),
-                      data: (p) =>
-                          Text(pesos(p.total), style: PosStyle.heroTotal),
+                      error: (_, _) => Text(
+                        'Could not load expenses.',
+                        style: AppType.secondary.copyWith(
+                          color: AppColors.surface,
+                        ),
+                      ),
+                      data: (p) => MoneyText(p.total, color: AppColors.surface),
                     ),
                     data.maybeWhen(
-                      data: (expenses) =>
-                          Text(posCount(expenses.count, 'expense')),
+                      data: (expenses) => Text(
+                        posCount(expenses.count, 'expense'),
+                        style: AppType.secondary.copyWith(
+                          color: AppColors.surface,
+                        ),
+                      ),
                       orElse: () => const SizedBox.shrink(),
                     ),
                   ],
                 ),
               ),
-            const SizedBox(height: PosStyle.gap),
-            data.when(
-              loading: () => const PosSkeleton(),
-              error: (_, _) => const PosState(
-                'Could not load expenses.',
-                Icons.error_outline,
-              ),
-              data: (p) => p.entries.isEmpty
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const PosState(
-                          'No expenses yet',
-                          Icons.receipt_long_outlined,
-                        ),
-                        FilledButton.icon(
-                          onPressed: adding ? null : () => _add(context),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Add expense'),
-                        ),
+            ),
+          const SizedBox(height: AppSpace.md),
+          data.when(
+            loading: () => const LoadingSkeleton(label: 'Loading expenses'),
+            error: (_, _) => ErrorState(
+              message: 'Could not load expenses.',
+              retry: () => ref.invalidate(admin ? reportProvider : ownProvider),
+            ),
+            data: (p) => p.entries.isEmpty
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      EmptyState(
+                        message: admin
+                            ? 'No expenses in this period.'
+                            : 'You have not added an expense today.',
+                        icon: Icons.receipt_long_outlined,
+                        actionLabel: 'Add expense',
+                        onAction: () {
+                          if (!adding) _add(context);
+                        },
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (admin && p.byCategory.isNotEmpty) ...[
+                        _categoryBars(p),
+                        const SizedBox(height: AppSpace.md),
                       ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final c in p.byCategory)
+                      Text(
+                        'Inventory purchases are not expenses. Their cost is counted when the items are sold.',
+                        style: AppType.secondary,
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      for (final (index, e) in p.entries.indexed) ...[
+                        if (index == 0 ||
+                            !DateUtils.isSameDay(
+                              e.date,
+                              p.entries[index - 1].date,
+                            ))
                           Padding(
                             padding: const EdgeInsets.only(
-                              bottom: PosStyle.small,
+                              top: AppSpace.sm,
+                              bottom: AppSpace.xs,
                             ),
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(c.category)),
-                                Text(pesos(c.amount)),
-                                const SizedBox(width: PosStyle.small),
-                                Text(
-                                  p.total == 0
-                                      ? '0%'
-                                      : '${(c.amount * 100 / p.total).toStringAsFixed(1)}%',
-                                  style: PosStyle.subtitle,
-                                ),
-                                const SizedBox(width: PosStyle.small),
-                                SizedBox(
-                                  width: 80,
-                                  child: LinearProgressIndicator(
-                                    value: p.total == 0
-                                        ? 0
-                                        : c.amount / p.total,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              MaterialLocalizations.of(context)
+                                  .formatMediumDate(e.date),
+                              style: AppType.section,
                             ),
                           ),
-                        const SizedBox(height: PosStyle.gap),
-                        const Text(
-                          'Inventory purchases are not expenses. Their cost is counted when the items are sold.',
-                          style: PosStyle.subtitle,
-                        ),
-                        const SizedBox(height: PosStyle.gap),
-                        for (final (index, e) in p.entries.indexed) ...[
-                          if (index == 0 ||
-                              !DateUtils.isSameDay(
-                                e.date,
-                                p.entries[index - 1].date,
-                              ))
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: PosStyle.small,
-                                bottom: PosStyle.ring,
-                              ),
-                              child: Text(
-                                MaterialLocalizations.of(context)
-                                    .formatMediumDate(e.date),
-                                style: PosStyle.cardTitle,
-                              ),
-                            ),
-                          Card(
-                            child: ListTile(
-                              minTileHeight: PosStyle.target,
-                              leading: Icon(_categoryIcon(e.category)),
-                              title: Text(e.category),
-                              subtitle: Text(
-                                [
-                                  if (e.note.isNotEmpty) e.note,
-                                  e.enteredBy,
-                                  TimeOfDay.fromDateTime(e.date)
-                                      .format(context),
-                                ].join(' · '),
-                              ),
-                              trailing: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.end,
+                        AppCard(
+                          padding: EdgeInsets.zero,
+                          child: InkWell(
+                            borderRadius: AppSpace.card,
+                            onTap: admin ? () => _details(context, e) : null,
+                            child: Padding(
+                              padding: AppSpace.page,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Text(pesos(e.amount)),
-                                  if (e.voided)
-                                    const Text(
-                                      'Voided',
-                                      style: TextStyle(color: PosStyle.error),
-                                    ),
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        _categoryIcon(e.category),
+                                        color: AppColors.info,
+                                      ),
+                                      const SizedBox(width: AppSpace.sm),
+                                      Expanded(
+                                        child: Text(
+                                          e.category,
+                                          style: AppType.row,
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpace.sm),
+                                      Text(
+                                        pesos(e.amount),
+                                        style: AppType.money.copyWith(
+                                          fontSize: 18,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (e.note.isNotEmpty) ...[
+                                    const SizedBox(height: AppSpace.xs),
+                                    Text(e.note, style: AppType.body),
+                                  ],
+                                  const SizedBox(height: AppSpace.xs),
+                                  Wrap(
+                                    spacing: AppSpace.sm,
+                                    runSpacing: AppSpace.xs,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        '${e.enteredBy} · ${TimeOfDay.fromDateTime(e.date).format(context)}',
+                                        style: AppType.secondary,
+                                      ),
+                                      if (e.voided)
+                                        const StatusChip(
+                                          label: 'Voided',
+                                          tone: StatusTone.danger,
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
-                              onTap: admin ? () => _details(context, e) : null,
                             ),
                           ),
-                        ],
-                        if (p.entries.length >= 30)
-                          TextButton(
-                            onPressed: () => setState(() => page++),
-                            child: const Text('Load more'),
-                          ),
+                        ),
                       ],
-                    ),
+                      if (p.entries.length >= 30)
+                        TextButton(
+                          onPressed: () => setState(() => page++),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size.fromHeight(AppSpace.target),
+                          ),
+                          child: const Text('Load more'),
+                        ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+    final addAction = knownEmpty || !data.hasValue
+        ? null
+        : FloatingActionButton.extended(
+            onPressed: adding ? null : () => _add(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Add expense'),
+          );
+    if (widget.embedded) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          body,
+          if (addAction != null)
+            Positioned(
+              right: AppSpace.lg,
+              bottom: AppSpace.lg,
+              child: addAction,
+            ),
+        ],
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Expenses'),
+            Text(
+              shop,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppType.secondary.copyWith(
+                fontSize: 14,
+                color: AppColors.surface,
+              ),
             ),
           ],
         ),
       ),
-      floatingActionButton: knownEmpty
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: adding ? null : () => _add(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Add expense'),
-            ),
+      body: body,
+      floatingActionButton: addAction,
     );
+  }
+
+  Widget _categoryBars(ExpensePage page) => AppCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const AppSectionHeader(title: 'Spending by category'),
+        const SizedBox(height: AppSpace.md),
+        for (final (index, category) in page.byCategory.indexed) ...[
+          Row(
+            children: [
+              Expanded(child: Text(category.category, style: AppType.row)),
+              Text(pesos(category.amount), style: AppType.money),
+            ],
+          ),
+          const SizedBox(height: AppSpace.xs),
+          LinearProgressIndicator(
+            value: page.total == 0 ? 0 : category.amount / page.total,
+            minHeight: AppSpace.sm,
+            borderRadius: AppSpace.pill,
+            semanticsLabel:
+                '${category.category}: ${page.total == 0 ? 0 : (category.amount * 100 / page.total).round()} percent of expenses',
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            page.total == 0
+                ? '0% of expenses'
+                : '${(category.amount * 100 / page.total).toStringAsFixed(1)}% of expenses',
+            style: AppType.secondary,
+          ),
+          if (index < page.byCategory.length - 1)
+            const SizedBox(height: AppSpace.md),
+        ],
+      ],
+    ),
+  );
+
+  String _periodButtonLabel(BuildContext context, SalesRange range) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final start = range.start;
+    if (start == null) return 'All time';
+    if (start == today && range.end == today) return 'Today';
+    final yesterday = DateUtils.addDaysToDate(today, -1);
+    if (start == yesterday && range.end == yesterday) return 'Yesterday';
+    if (start == DateUtils.addDaysToDate(today, -6) && range.end == today) {
+      return 'Last 7 days';
+    }
+    if (start == DateTime(today.year, today.month) && range.end == today) {
+      return 'This month';
+    }
+    final format = MaterialLocalizations.of(context).formatMediumDate;
+    return start == range.end
+        ? format(range.end)
+        : '${format(start)} – ${format(range.end)}';
+  }
+
+  String _periodDescription(BuildContext context, SalesRange range) {
+    final end = MaterialLocalizations.of(context).formatMediumDate(range.end);
+    if (range.start == null) return 'All time through $end';
+    final start = MaterialLocalizations.of(context)
+        .formatMediumDate(range.start!);
+    return range.start == range.end ? end : '$start – $end';
+  }
+
+  Future<void> _export(ExpensePage page, SalesRange range) async {
+    if (exporting) return;
+    setState(() => exporting = true);
+    try {
+      final bytes = await ref.read(expenseRepositoryProvider).export(range);
+      if (!mounted) return;
+      final firstDate =
+          range.start ?? page.entries.lastOrNull?.date ?? range.end;
+      final path = await FilePicker.saveFile(
+        fileName: 'expenses_${isoDay(firstDate)}_to_${isoDay(range.end)}.xlsx',
+        bytes: bytes,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: 'Save expenses report',
+      );
+      if (mounted && path != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Expenses report saved.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } on ExpenseException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not export expenses.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => exporting = false);
+    }
   }
 
   Future<void> _pickRange() async {

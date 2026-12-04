@@ -37,7 +37,11 @@ extension SalesDateReporting on SalesRepository {
     final data = await _db.transaction(() async {
       final receipts = await _db
           .customSelect(
-            '$_salesQuery WHERE $filter ORDER BY s.created_at DESC, s.id DESC',
+            'SELECT s.id, s.created_at, u.name AS cashier, r.kind AS reversal, '
+            'COALESCE((SELECT SUM(i.quantity) FROM sale_items i WHERE i.sale_id = s.id), 0) AS quantity '
+            'FROM sales s JOIN users u ON u.id = s.user_id '
+            'LEFT JOIN sale_reversals r ON r.sale_id = s.id '
+            'WHERE $filter ORDER BY s.created_at DESC, s.id DESC',
             variables: args,
           )
           .get();
@@ -53,7 +57,20 @@ extension SalesDateReporting on SalesRepository {
         ORDER BY quantity DESC, name COLLATE NOCASE
         ''', variables: args).get();
       return (
-        transactions: List<SaleTransaction>.unmodifiable(receipts.map(_sale)),
+        transactions: List<CashierSaleTransaction>.unmodifiable([
+          for (final row in receipts)
+            (
+              id: row.read<int>('id'),
+              createdAt: DateTime.parse('${row.read<String>('created_at')}Z')
+                  .toLocal(),
+              cashier: row.read<String>('cashier'),
+              quantity: row.read<int>('quantity'),
+              reversal: switch (row.readNullable<String>('reversal')) {
+                final kind? => SaleReversal.values.byName(kind),
+                null => null,
+              },
+            ),
+        ]),
         items: List<CashierSoldItem>.unmodifiable([
           for (final row in items)
             (
