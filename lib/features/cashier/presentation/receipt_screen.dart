@@ -166,7 +166,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                   ),
                   if (receipt.discountText(index) case final text?)
                     Padding(
-                      padding: const EdgeInsets.only(left: 16),
+                      padding: const EdgeInsets.only(left: PosStyle.inset),
                       child: Text(text, style: PosStyle.body),
                     ),
                 ],

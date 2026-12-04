@@ -126,7 +126,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         appBar: AppBar(title: Text(shop)),
         body: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: PosStyle.page,
             children: [
               Text(
                 'Backup and restore',

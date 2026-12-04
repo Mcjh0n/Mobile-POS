@@ -65,6 +65,9 @@ void main() {
     final loader = FontLoader(PosStyle.family)
       ..addFont(rootBundle.load('assets/fonts/Roboto-Variable.ttf'));
     await loader.load();
+    final icons = FontLoader('MaterialIcons')
+      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+    await icons.load();
   });
   for (final size in [const Size(360, 800), const Size(412, 915)]) {
     for (final scale in [1.0, 1.3]) {
@@ -166,6 +169,36 @@ void main() {
             } finally {
               semantics.dispose();
             }
+          },
+        );
+      }
+    }
+  }
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final (name, path) in [
+      ('home', '/home'),
+      ('register', '/cashier'),
+      ('inventory', '/inventory'),
+      ('sales', '/sales'),
+      ('settings', '/settings'),
+    ]) {
+      for (final cashier in [false, true]) {
+        testWidgets(
+          'R6 $name golden at ${size.width.toInt()}px, cashier $cashier',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = 1;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            await _open(tester, path, size: size, cashier: cashier);
+            await expectLater(
+              find.byType(PosApp),
+              matchesGoldenFile(
+                'goldens/r6_${name}_${size.width.toInt()}_${cashier ? 'cashier' : 'admin'}.png',
+              ),
+            );
+            expect(tester.takeException(), isNull);
           },
         );
       }

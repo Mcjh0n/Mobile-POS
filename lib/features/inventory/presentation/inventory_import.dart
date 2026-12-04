@@ -126,7 +126,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
     return InventoryActionPage(
       title: 'Import Excel',
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: PosStyle.page,
         children: [
           _ImportProgress(
             step: _fileName == null ? 0 : (_confirmingImport ? 2 : 1),
@@ -280,7 +280,7 @@ class _ImportProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     const labels = ['Choose file', 'Review rows', 'Confirm import'];
     return PosSurface(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(PosStyle.gap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -64,7 +64,7 @@ class ReceiptPreview extends StatelessWidget {
             ),
             if (receipt.discountText(index) case final text?)
               Padding(
-                padding: const EdgeInsets.only(left: 16),
+                padding: const EdgeInsets.only(left: PosStyle.inset),
                 child: Text(text, style: PosStyle.body),
               ),
           ],
@@ -104,7 +104,7 @@ class _ReceiptBarcodePainter extends CustomPainter {
     final bars = barcode.Barcode.code128()
         .make(value, width: size.width, height: size.height, drawText: false)
         .whereType<barcode.BarcodeBar>();
-    final paint = Paint()..color = Colors.black;
+    final paint = Paint()..color = PosStyle.ink;
     for (final bar in bars) {
       if (bar.black) {
         canvas.drawRect(

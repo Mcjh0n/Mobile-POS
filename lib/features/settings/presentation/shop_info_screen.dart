@@ -146,7 +146,12 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
               title: _PageTitle(title: 'Shop info', shopName: shopName),
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+              padding: const EdgeInsets.fromLTRB(
+                PosStyle.inset,
+                PosStyle.formGap,
+                PosStyle.inset,
+                PosStyle.roomy,
+              ),
               children: [
                 _field(
                   label: 'Shop name',
@@ -199,7 +204,12 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(
+                    PosStyle.inset,
+                    PosStyle.small,
+                    PosStyle.inset,
+                    PosStyle.gap,
+                  ),
                   child: AppButtonColumn(
                     children: [
                       if (admin)

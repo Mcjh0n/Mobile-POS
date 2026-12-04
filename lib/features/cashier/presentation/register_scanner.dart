@@ -108,11 +108,11 @@ class _CashierScannerState extends State<_CashierScanner>
   Widget build(BuildContext context) {
     if (_permissionDenied) {
       return Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: PosStyle.scannerBackdrop,
         appBar: AppBar(
           title: Text(widget.shopName),
-          backgroundColor: Colors.transparent,
-          foregroundColor: Colors.white,
+          backgroundColor: PosStyle.transparent,
+          foregroundColor: PosStyle.scannerOnBackdrop,
         ),
         body: SafeArea(
           child: Center(
@@ -123,13 +123,16 @@ class _CashierScannerState extends State<_CashierScanner>
                 children: [
                   const Icon(
                     Icons.camera_alt_outlined,
-                    color: Colors.white70,
+                    color: PosStyle.scannerMutedOnBackdrop,
                     size: 64,
                   ),
                   const SizedBox(height: PosStyle.gap),
                   const Text(
                     'Camera permission is required to scan barcodes.',
-                    style: TextStyle(color: Colors.white, fontSize: 16),
+                    style: TextStyle(
+                      color: PosStyle.scannerOnBackdrop,
+                      fontSize: 16,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: PosStyle.gap),
@@ -150,7 +153,7 @@ class _CashierScannerState extends State<_CashierScanner>
     }
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: PosStyle.scannerBackdrop,
       body: SafeArea(
         child: Stack(
           children: [
@@ -171,7 +174,7 @@ class _CashierScannerState extends State<_CashierScanner>
                       padding: EdgeInsets.all(PosStyle.inset),
                       child: Text(
                         'Camera unavailable. Go back to search by barcode.',
-                        style: TextStyle(color: Colors.white),
+                        style: TextStyle(color: PosStyle.scannerOnBackdrop),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -186,7 +189,10 @@ class _CashierScannerState extends State<_CashierScanner>
                 width: 260,
                 height: 260,
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.white70, width: 2),
+                  border: Border.all(
+                    color: PosStyle.scannerMutedOnBackdrop,
+                    width: 2,
+                  ),
                   borderRadius: BorderRadius.circular(16),
                 ),
               ),
@@ -204,8 +210,8 @@ class _CashierScannerState extends State<_CashierScanner>
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
                       style: IconButton.styleFrom(
-                        backgroundColor: Colors.black54,
-                        foregroundColor: Colors.white,
+                        backgroundColor: PosStyle.scannerCardBackdrop,
+                        foregroundColor: PosStyle.scannerOnBackdrop,
                       ),
                       icon: const Icon(Icons.close),
                       tooltip: 'Close scanner',
@@ -213,7 +219,7 @@ class _CashierScannerState extends State<_CashierScanner>
                     Expanded(
                       child: DecoratedBox(
                         decoration: const BoxDecoration(
-                          color: Colors.black87,
+                          color: PosStyle.scannerStrongBackdrop,
                           borderRadius: AppSpace.pill,
                         ),
                         child: Padding(
@@ -231,8 +237,8 @@ class _CashierScannerState extends State<_CashierScanner>
                     IconButton(
                       onPressed: _toggleTorch,
                       style: IconButton.styleFrom(
-                        backgroundColor: Colors.black54,
-                        foregroundColor: Colors.white,
+                        backgroundColor: PosStyle.scannerCardBackdrop,
+                        foregroundColor: PosStyle.scannerOnBackdrop,
                       ),
                       icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
                       tooltip: 'Toggle torch',

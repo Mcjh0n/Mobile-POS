@@ -36,17 +36,31 @@ abstract final class PosStyle {
   static const blueTint = Color(0xFFE4EDFF);
   static const settingsIconTint = Color(0xFFEEF2FF);
   static const circles = Color(0x18FFFFFF);
-  static const small = 8.0;
-  static const ring = 4.0;
-  static const gap = 12.0;
-  static const inset = 16.0;
-  static const roomy = 24.0;
-  static const sectionGap = 32.0;
+  static const transparent = AppColors.transparent;
+  static const scannerBackdrop = AppColors.scannerBackdrop;
+  static const scannerOnBackdrop = AppColors.scannerOnBackdrop;
+  static const scannerMutedOnBackdrop = AppColors.scannerMutedOnBackdrop;
+  static const scannerCardBackdrop = AppColors.scannerCardBackdrop;
+  static const scannerStrongBackdrop = AppColors.scannerStrongBackdrop;
+  static const receiptPaperMuted = AppColors.receiptPaperMuted;
+  static const auditOrange = AppColors.auditOrange;
+  static const auditOrangeTint = AppColors.auditOrangeTint;
+  static const auditPurple = AppColors.auditPurple;
+  static const auditPurpleTint = AppColors.auditPurpleTint;
+  static const auditBorder = AppColors.auditBorder;
+  static const navShadow = AppColors.navShadow;
+  static const small = AppSpace.sm;
+  static const zero = 0.0;
+  static const ring = AppSpace.xs;
+  static const gap = AppSpace.md;
+  static const inset = AppSpace.lg;
+  static const roomy = AppSpace.xl;
+  static const sectionGap = AppSpace.xxl;
   static const formGap = 20.0;
-  static const target = 48.0;
+  static const target = AppSpace.target;
   static const rowHeight = 56.0;
   static const center = 64.0;
-  static const navHeight = 64.0;
+  static const navHeight = AppSpace.nav;
   static const smallIcon = 16.0;
   static const cardRadius = BorderRadius.all(Radius.circular(28));
   static const pill = BorderRadius.all(Radius.circular(32));
@@ -54,7 +68,7 @@ abstract final class PosStyle {
     bottom: Radius.circular(32),
   );
   static const sheetRadius = BorderRadius.vertical(top: Radius.circular(28));
-  static const page = EdgeInsets.all(inset);
+  static const page = AppSpace.page;
   static const shadow = [
     BoxShadow(color: Color(0x13020B24), blurRadius: 22, offset: Offset(0, 6)),
   ];

@@ -31,7 +31,7 @@ class AppSheet extends StatelessWidget {
     useSafeArea: true,
     isScrollControlled: true,
     showDragHandle: false,
-    backgroundColor: Colors.transparent,
+    backgroundColor: AppColors.transparent,
     builder: (context) => LayoutBuilder(
       builder: (context, constraints) {
         final keyboard = MediaQuery.viewInsetsOf(context).bottom;

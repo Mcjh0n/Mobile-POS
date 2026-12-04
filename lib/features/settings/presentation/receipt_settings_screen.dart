@@ -205,7 +205,12 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
               title: _ReceiptPageTitle(shopName: shopName),
             ),
             body: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+              padding: const EdgeInsets.fromLTRB(
+                PosStyle.inset,
+                PosStyle.formGap,
+                PosStyle.inset,
+                PosStyle.roomy,
+              ),
               children: [
                 _sectionHeader('Paper and printing'),
                 const SizedBox(height: 16),
@@ -327,7 +332,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                         ),
                         if (!connected)
                           const Padding(
-                            padding: EdgeInsets.only(top: 8),
+                            padding: EdgeInsets.only(top: PosStyle.small),
                             child: Text(
                               'Connect a printer first',
                               style: PosStyle.subtitle,
@@ -351,7 +356,12 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(
+                    PosStyle.inset,
+                    PosStyle.small,
+                    PosStyle.inset,
+                    PosStyle.gap,
+                  ),
                   child: AppButtonColumn(
                     children: [
                       if (admin)

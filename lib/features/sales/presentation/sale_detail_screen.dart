@@ -153,7 +153,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                 : null;
             final connected = connection?.asData?.value == true;
             return ListView(
-              padding: const EdgeInsets.all(16),
+              padding: PosStyle.page,
               children: [
                 ReceiptPreview(receipt: receipt),
                 if (adminProfit case final profit?) ...[

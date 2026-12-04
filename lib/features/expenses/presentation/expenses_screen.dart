@@ -558,7 +558,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     await showPosSheet<void>(
       context: context,
       builder: (c) => Padding(
-        padding: const EdgeInsets.all(16),
+        padding: PosStyle.page,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -698,7 +698,7 @@ class _ExpenseFormState extends ConsumerState<_ExpenseForm> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: PosStyle.page,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -859,7 +859,7 @@ class _ExpenseFormState extends ConsumerState<_ExpenseForm> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: PosStyle.page,
                 child: TextField(
                   decoration: const InputDecoration(
                     labelText: 'Search categories',

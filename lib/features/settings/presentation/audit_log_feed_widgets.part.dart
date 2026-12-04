@@ -89,7 +89,7 @@ class _AuditEventRow extends StatelessWidget {
       label:
           '$category, ${auditActionTitle(entry.action)}${subtitle.isEmpty ? '' : ', $subtitle'}, $time',
       child: Material(
-        color: Colors.transparent,
+        color: PosStyle.transparent,
         child: InkWell(
           onTap: onTap,
           borderRadius: PosStyle.cardRadius,
@@ -230,8 +230,8 @@ String _auditSubtitle(AuditLogEntry entry) {
       key.contains('receipt')) {
     return (
       icon: Icons.receipt_long_outlined,
-      foreground: const Color(0xFF9A3412),
-      tint: const Color(0xFFFFEDD5),
+      foreground: PosStyle.auditOrange,
+      tint: PosStyle.auditOrangeTint,
     );
   }
   if (key.contains('excel') ||
@@ -249,8 +249,8 @@ String _auditSubtitle(AuditLogEntry entry) {
       key.contains('printer')) {
     return (
       icon: Icons.settings_outlined,
-      foreground: const Color(0xFF6B21A8),
-      tint: const Color(0xFFF3E8FF),
+      foreground: PosStyle.auditPurple,
+      tint: PosStyle.auditPurpleTint,
     );
   }
   return (
@@ -272,7 +272,7 @@ class _AuditEmptyState extends StatelessWidget {
     decoration: BoxDecoration(
       color: PosStyle.white,
       borderRadius: PosStyle.cardRadius,
-      border: Border.all(color: const Color(0xFFDCE3EF)),
+      border: Border.all(color: PosStyle.auditBorder),
     ),
     child: Column(
       children: [

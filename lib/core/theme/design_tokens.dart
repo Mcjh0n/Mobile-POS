@@ -17,6 +17,19 @@ abstract final class AppColors {
   static const dangerSurface = Color(0xFFFEE2E2);
   static const info = Color(0xFF1E3A8A);
   static const infoSurface = Color(0xFFDBEAFE);
+  static const transparent = Colors.transparent;
+  static const scannerBackdrop = Color(0xFF000000);
+  static const scannerOnBackdrop = Color(0xFFFFFFFF);
+  static const scannerMutedOnBackdrop = Color(0xB3FFFFFF);
+  static const scannerCardBackdrop = Color(0x8A000000);
+  static const scannerStrongBackdrop = Color(0xDE000000);
+  static const receiptPaperMuted = Color(0xFFF3F4F6);
+  static const auditOrange = Color(0xFF9A3412);
+  static const auditOrangeTint = Color(0xFFFFEDD5);
+  static const auditPurple = Color(0xFF6B21A8);
+  static const auditPurpleTint = Color(0xFFF3E8FF);
+  static const auditBorder = Color(0xFFDCE3EF);
+  static const navShadow = Color(0x24020B24);
 
   static const hero = LinearGradient(
     colors: [navy, midnight],

@@ -21,7 +21,7 @@ Future<String?> requestAdminPin(
           children: [
             if (description != null)
               Padding(
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.only(bottom: PosStyle.inset),
                 child: Text(description),
               ),
             TextField(

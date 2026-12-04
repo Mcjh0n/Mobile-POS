@@ -44,7 +44,12 @@ extension _ReceiptSettingsPresentation on _ReceiptSettingsScreenState {
     return showPosSheet<void>(
       context: context,
       builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        padding: const EdgeInsets.fromLTRB(
+          PosStyle.inset,
+          PosStyle.zero,
+          PosStyle.inset,
+          PosStyle.inset,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -53,7 +58,7 @@ extension _ReceiptSettingsPresentation on _ReceiptSettingsScreenState {
             Expanded(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF3F4F6),
+                  color: PosStyle.receiptPaperMuted,
                   borderRadius: PosStyle.cardRadius,
                 ),
                 child: Center(

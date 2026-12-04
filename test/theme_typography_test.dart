@@ -37,6 +37,41 @@ void main() {
     },
   );
 
+  test('screens use theme colors and spacing tokens', () {
+    final files = Directory('lib').listSync(recursive: true).whereType<File>();
+    final rawColors = RegExp(
+      r'\bColors\.[A-Za-z_]\w*|\bColor\s*\(\s*0x[\da-fA-F]+',
+    );
+    final edgeInsets = RegExp(
+      r'EdgeInsets\.(?:all|only|symmetric|fromLTRB)\s*\(([^)]*)\)',
+      dotAll: true,
+    );
+    final rawSpacing = RegExp(
+      r'(?:^|[:,(])\s*(?:[1-9]\d*(?:\.\d*)?|\.\d+)\s*(?=,|$|\))',
+    );
+    final violations = <String>[];
+
+    for (final file in files) {
+      final path = file.path.replaceAll('\\', '/');
+      if (!path.endsWith('.dart') || path.startsWith('lib/core/theme/')) {
+        continue;
+      }
+      final source = file.readAsStringSync();
+      for (final match in rawColors.allMatches(source)) {
+        final line = source.substring(0, match.start).split('\n').length;
+        violations.add('$path:$line uses a raw color');
+      }
+      for (final match in edgeInsets.allMatches(source)) {
+        if (rawSpacing.hasMatch(match.group(1)!)) {
+          final line = source.substring(0, match.start).split('\n').length;
+          violations.add('$path:$line uses raw spacing');
+        }
+      }
+    }
+
+    expect(violations, isEmpty);
+  });
+
   test('shared labels and status colors each meet 4.5 to 1 contrast', () {
     double ratio(Color a, Color b) {
       final lum = [a.computeLuminance(), b.computeLuminance()]..sort();

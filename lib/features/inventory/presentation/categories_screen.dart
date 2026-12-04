@@ -32,7 +32,12 @@ class CategoriesScreen extends ConsumerWidget {
           final active = items.where((category) => category.isActive).toList();
           final hidden = items.where((category) => !category.isActive).toList();
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            padding: const EdgeInsets.fromLTRB(
+              PosStyle.inset,
+              PosStyle.inset,
+              PosStyle.inset,
+              PosStyle.roomy,
+            ),
             children: [
               const Text('Categories', style: PosStyle.section),
               const SizedBox(height: PosStyle.small),
@@ -132,7 +137,10 @@ class _CategoryRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => Padding(
     padding: const EdgeInsets.only(bottom: PosStyle.small),
     child: AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: PosStyle.gap,
+        vertical: PosStyle.small,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

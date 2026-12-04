@@ -111,7 +111,7 @@ class _CashierDestination extends StatelessWidget {
         color: PosStyle.white,
         shape: const CircleBorder(),
         elevation: 3,
-        shadowColor: const Color(0x24020B24),
+        shadowColor: AppColors.navShadow,
         child: Padding(
           padding: const EdgeInsets.all(PosStyle.ring),
           child: InkWell(
