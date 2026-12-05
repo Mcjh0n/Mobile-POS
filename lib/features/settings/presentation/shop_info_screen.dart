@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
 import '../data/settings_repository.dart';
 
@@ -76,9 +79,7 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error is SettingsException
-            ? error.message
-            : 'Could not save shop info.';
+        _error = appText(context).shopInfoCouldNotSave;
       });
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -92,21 +93,22 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
       return;
     }
     _confirmingLeave = true;
+    final l10n = appText(context);
     final discard = await showPosDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Discard changes?'),
-        content: const Text('Your unsaved changes will be lost.'),
+        title: Text(l10n.shopInfoDiscardTitle),
+        content: Text(l10n.shopInfoDiscardMessage),
         actions: [
           AppButtonColumn(
             children: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Keep editing'),
+                child: Text(l10n.shopInfoKeepEditing),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Discard changes'),
+                child: Text(l10n.shopInfoDiscard),
               ),
             ],
           ),
@@ -121,6 +123,7 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final shop = ref.watch(shopInfoProvider);
     final currentShopName = ref.watch(shopNameProvider).asData?.value ?? '';
@@ -129,7 +132,10 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
       error: (_, _) => _errorPage(currentShopName),
       data: (info) {
         _initialize(info);
-        final shopName = currentShopName.isEmpty ? info.name : currentShopName;
+        final shopName = localizedShopName(
+          context,
+          currentShopName.isEmpty ? info.name : currentShopName,
+        );
         return PopScope(
           canPop: !_hasChanges || _allowPop,
           onPopInvokedWithResult: (didPop, _) {
@@ -139,11 +145,14 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
             resizeToAvoidBottomInset: true,
             appBar: AppBar(
               leading: IconButton(
-                tooltip: 'Back',
+                tooltip: l10n.shopInfoBack,
                 onPressed: _requestClose,
                 icon: const Icon(Icons.arrow_back),
               ),
-              title: _PageTitle(title: 'Shop info', shopName: shopName),
+              title: _PageTitle(
+                title: l10n.settingsShopInfo,
+                shopName: shopName,
+              ),
             ),
             body: ListView(
               padding: const EdgeInsets.fromLTRB(
@@ -154,41 +163,41 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
               ),
               children: [
                 _field(
-                  label: 'Shop name',
+                  label: l10n.shopInfoName,
                   controller: _name!,
                   enabled: admin,
                   maxLength: 100,
-                  hint: 'Enter shop name',
-                  helper: 'Shown in the app header and on receipts.',
+                  hint: l10n.shopInfoEnterName,
+                  helper: l10n.shopInfoNameHelper,
                 ),
                 const SizedBox(height: 16),
                 _field(
-                  label: 'Address',
+                  label: l10n.shopInfoAddress,
                   controller: _address!,
                   enabled: admin,
                   maxLength: 250,
                   maxLines: 2,
-                  hint: 'Enter shop address',
-                  helper: 'Printed beneath the shop name.',
+                  hint: l10n.shopInfoEnterAddress,
+                  helper: l10n.shopInfoAddressHelper,
                 ),
                 const SizedBox(height: 16),
                 _field(
-                  label: 'Phone',
+                  label: l10n.shopInfoPhone,
                   controller: _phone!,
                   enabled: admin,
                   maxLength: 40,
-                  hint: 'Enter phone number',
-                  helper: 'Optional contact number shown on receipts.',
+                  hint: l10n.shopInfoEnterPhone,
+                  helper: l10n.shopInfoPhoneHelper,
                   keyboardType: TextInputType.phone,
                 ),
                 const SizedBox(height: 16),
                 _field(
-                  label: 'TIN / permit text',
+                  label: l10n.shopInfoTinPermit,
                   controller: _tin!,
                   enabled: admin,
                   maxLength: 120,
-                  hint: 'Enter TIN or permit text',
-                  helper: 'Optional text printed on receipts.',
+                  hint: l10n.shopInfoEnterTinPermit,
+                  helper: l10n.shopInfoTinPermitHelper,
                 ),
                 if (_error case final message?) ...[
                   const SizedBox(height: 16),
@@ -217,11 +226,11 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
                           onPressed: _hasChanges && _isValid && !_saving
                               ? _save
                               : null,
-                          child: Text(_saving ? 'Saving…' : 'Save'),
+                          child: Text(_saving ? l10n.saving : l10n.save),
                         ),
                       OutlinedButton(
                         onPressed: _saving ? null : _requestClose,
-                        child: Text(admin ? 'Cancel' : 'Back'),
+                        child: Text(admin ? l10n.cancel : l10n.shopInfoBack),
                       ),
                     ],
                   ),
@@ -265,7 +274,10 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
   Widget _loadingPage(String shopName) => Scaffold(
     appBar: AppBar(
       leading: const BackButton(),
-      title: _PageTitle(title: 'Shop info', shopName: shopName),
+      title: _PageTitle(
+        title: appText(context).settingsShopInfo,
+        shopName: localizedShopName(context, shopName),
+      ),
     ),
     body: const Center(child: CircularProgressIndicator()),
   );
@@ -273,11 +285,14 @@ class _ShopInfoScreenState extends ConsumerState<ShopInfoScreen> {
   Widget _errorPage(String shopName) => Scaffold(
     appBar: AppBar(
       leading: const BackButton(),
-      title: _PageTitle(title: 'Shop info', shopName: shopName),
+      title: _PageTitle(
+        title: appText(context).settingsShopInfo,
+        shopName: localizedShopName(context, shopName),
+      ),
     ),
     body: Center(
       child: PosState(
-        'Could not load shop info.',
+        appText(context).settingsCouldNotLoadShop,
         Icons.error_outline,
         onRetry: () => ref.invalidate(shopInfoProvider),
       ),

@@ -360,7 +360,7 @@ int _validateBackup((String, int) input) {
           (row) =>
               row['type'] != 'table' || !requiredPresent.contains(row['name']),
         )) {
-      throw const BackupException('This file is not a Motor Parts POS backup.');
+      throw const BackupException('This is not a valid POS backup.');
     }
     final accounts = db.select('SELECT role, active, pin_hash FROM users');
     if (accounts.any((row) {

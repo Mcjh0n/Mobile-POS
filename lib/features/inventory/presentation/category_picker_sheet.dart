@@ -4,7 +4,9 @@ import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/app_fields.dart';
 import '../../../core/widgets/app_surfaces.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_text.dart';
 import '../domain/product_category.dart';
+import 'inventory_error.dart';
 
 Future<ProductCategory?> showProductCategoryPicker({
   required BuildContext context,
@@ -61,10 +63,13 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Select category', style: AppType.title),
+            Text(
+              appText(context).inventorySelectCategoryTitle,
+              style: AppType.title,
+            ),
             const SizedBox(height: AppSpace.md),
             AppSearchField(
-              label: 'Search categories',
+              label: appText(context).inventorySearchCategories,
               controller: _searchController,
               onChanged: (value) => _search.value = value,
             ),
@@ -83,7 +88,7 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
                 )
                 .toList();
             if (visible.isEmpty) {
-              return const Padding(
+              return Padding(
                 padding: AppSpace.page,
                 child: AppCard(
                   child: Column(
@@ -91,7 +96,7 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
                       Icon(Icons.search_off_outlined, size: AppSpace.icon * 2),
                       SizedBox(height: AppSpace.md),
                       Text(
-                        'No matching categories.',
+                        appText(context).inventoryNoMatchingCategories,
                         textAlign: TextAlign.center,
                         style: AppType.body,
                       ),
@@ -111,7 +116,10 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
                   title: Text(category.name, style: AppType.row),
                   subtitle: category.isActive
                       ? null
-                      : Text('Hidden', style: AppType.secondary),
+                      : Text(
+                          appText(context).inventoryCategoryHidden,
+                          style: AppType.secondary,
+                        ),
                   trailing: selected ? const Icon(Icons.check_outlined) : null,
                   onTap: () => Navigator.of(context).pop(category),
                 );
@@ -144,7 +152,7 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
                 }
               },
               icon: const Icon(Icons.add),
-              label: const Text('+ Add new category'),
+              label: Text(appText(context).inventoryAddNewCategory),
             ),
           ),
         ),
@@ -163,7 +171,7 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           scrollable: true,
-          title: const Text('Add category'),
+          title: Text(appText(context).inventoryAddCategory),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,7 +180,9 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
                 enabled: !busy,
                 maxLength: 30,
                 autofocus: true,
-                decoration: const InputDecoration(labelText: 'Name'),
+                decoration: InputDecoration(
+                  labelText: appText(context).inventoryCategoryNameLabel,
+                ),
                 onChanged: (value) => name = value,
               ),
               if (error case final message?)
@@ -182,7 +192,7 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
           actions: [
             TextButton(
               onPressed: busy ? null : () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: Text(appText(context).inventoryCancel),
             ),
             FilledButton(
               onPressed: busy
@@ -201,11 +211,11 @@ class _ProductCategoryPickerState extends State<_ProductCategoryPicker> {
                         if (!dialogContext.mounted) return;
                         setDialogState(() {
                           busy = false;
-                          error = exception.toString();
+                          error = inventoryErrorText(dialogContext, exception);
                         });
                       }
                     },
-              child: const Text('Add'),
+              child: Text(appText(context).inventoryAdd),
             ),
           ],
         ),

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/auth/secure_screen.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/design_tokens.dart';
@@ -28,11 +30,11 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
 
   Future<void> _share(String code) async {
     final box = context.findRenderObject() as RenderBox?;
+    final l10n = appText(context);
     await SharePlus.instance.share(
       ShareParams(
-        subject: 'JRT Sales recovery code',
-        text:
-            'JRT Sales admin recovery code: $code\nKeep it private. Anyone with this code can reset the admin PIN.',
+        subject: l10n.recoveryShareSubject,
+        text: l10n.recoveryShareText(code),
         sharePositionOrigin: box == null
             ? null
             : box.localToGlobal(Offset.zero) & box.size,
@@ -52,9 +54,7 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
       }
       if (mounted) {
         setState(() {
-          _error = kDebugMode
-              ? 'Could not save the recovery code: $error'
-              : 'Couldn’t save your recovery code. Tap Retry.';
+          _error = appText(context).recoverySaveFailed;
         });
       }
     } finally {
@@ -74,9 +74,7 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
       }
       if (mounted) {
         setState(() {
-          _error = kDebugMode
-              ? 'Could not set the reminder: $error'
-              : 'Couldn’t set the reminder. Tap Retry.';
+          _error = appText(context).recoveryReminderFailed;
         });
       }
     } finally {
@@ -86,11 +84,14 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
 
   Future<void> _copy(String code) async {
     await Clipboard.setData(ClipboardData(text: code));
-    if (mounted) AppSnackbar.show(context, 'Code copied.');
+    if (mounted) {
+      AppSnackbar.show(context, appText(context).recoveryCodeCopied);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final session = ref.watch(sessionProvider);
     final code = ref.read(sessionProvider.notifier).pendingRecoveryCode;
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
@@ -113,15 +114,15 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
                             : _continue,
                         loading: _busy,
                         label: _busy
-                            ? 'Please wait…'
+                            ? l10n.pleaseWait
                             : _error == null
-                            ? 'Continue'
-                            : 'Retry',
+                            ? l10n.recoveryContinue
+                            : l10n.recoveryRetry,
                       ),
                       if (session?.canRemindRecovery == true)
                         AppButton(
                           onPressed: _busy ? null : _remindLater,
-                          label: 'Remind me later',
+                          label: l10n.recoveryRemindLater,
                           kind: AppButtonKind.text,
                         ),
                     ],
@@ -146,20 +147,15 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
                     Semantics(
                       header: true,
                       child: Text(
-                        'Save your recovery code',
+                        l10n.recoveryScreenTitle,
                         style: AppType.title,
                       ),
                     ),
                     const SizedBox(height: AppSpace.sm),
-                    const Text(
-                      'Itago sa ligtas na lugar. This code is shown once. Anyone with it can reset your admin PIN.',
-                      style: AppType.body,
-                    ),
+                    Text(l10n.recoveryScreenIntro, style: AppType.body),
                     const SizedBox(height: AppSpace.xl),
                     if (code == null)
-                      const AuthNotice(
-                        message: 'This code is no longer available. Sign in and generate a new one in Security settings.',
-                      )
+                      AuthNotice(message: l10n.recoveryCodeUnavailable)
                     else ...[
                       AppCard(
                         child: SelectableText(
@@ -175,13 +171,13 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
                         runSpacing: AppSpace.sm,
                         children: [
                           AppButton(
-                            label: 'Copy code',
+                            label: l10n.recoveryCopyCode,
                             icon: Icons.copy_outlined,
                             kind: AppButtonKind.secondary,
                             onPressed: _busy ? null : () => _copy(code),
                           ),
                           AppButton(
-                            label: 'Share code',
+                            label: l10n.recoveryShareCode,
                             icon: Icons.share_outlined,
                             kind: AppButtonKind.secondary,
                             onPressed: _busy ? null : () => _share(code),
@@ -195,8 +191,8 @@ class _RecoveryCodeScreenState extends ConsumerState<RecoveryCodeScreen> {
                         onChanged: _busy
                             ? null
                             : (value) => setState(() => _saved = value == true),
-                        title: const Text(
-                          'I saved my recovery code',
+                        title: Text(
+                          l10n.recoveryConfirmSaved,
                           style: AppType.body,
                         ),
                       ),

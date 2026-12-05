@@ -126,20 +126,21 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
       _search.trim().isNotEmpty;
 
   Future<void> _openDateFilter() async {
+    final l10n = appText(context);
     final value = await showPosSheet<String>(
       context: context,
       builder: (sheetContext) => _AuditChoiceSheet<String>(
-        title: 'Choose date range',
+        title: l10n.auditChooseDateRange,
         selected: _datePreset ?? 'any',
-        choices: const [
-          _AuditChoice(value: 'any', label: 'Any date'),
-          _AuditChoice(value: 'today', label: 'Today'),
-          _AuditChoice(value: 'yesterday', label: 'Yesterday'),
-          _AuditChoice(value: 'last7', label: 'Last 7 days'),
-          _AuditChoice(value: 'month', label: 'This month'),
+        choices: [
+          _AuditChoice(value: 'any', label: l10n.auditAnyDate),
+          _AuditChoice(value: 'today', label: l10n.salesToday),
+          _AuditChoice(value: 'yesterday', label: l10n.salesYesterday),
+          _AuditChoice(value: 'last7', label: l10n.salesLast7Days),
+          _AuditChoice(value: 'month', label: l10n.salesThisMonth),
           _AuditChoice(
             value: 'custom',
-            label: 'Pick date or range',
+            label: l10n.auditChooseDate,
             icon: Icons.date_range_outlined,
           ),
         ],
@@ -244,16 +245,17 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
   }
 
   String get _dateChipLabel {
-    if (_start == null || _endExclusive == null) return 'Any date';
+    final l10n = appText(context);
+    if (_start == null || _endExclusive == null) return l10n.auditAnyDate;
     return switch (_datePreset) {
-      'today' => 'Today',
-      'yesterday' => 'Yesterday',
-      'last7' => 'Last 7 days',
-      'month' => 'This month',
+      'today' => l10n.salesToday,
+      'yesterday' => l10n.salesYesterday,
+      'last7' => l10n.salesLast7Days,
+      'month' => l10n.salesThisMonth,
       _ =>
         _sameDate(_start!, _endExclusive!.subtract(const Duration(days: 1)))
-            ? _shortDate(_start!)
-            : 'Custom range',
+            ? _shortDate(context, _start!)
+            : l10n.auditCustomRange,
     };
   }
 
@@ -286,37 +288,22 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
   }
 
   String _dayLabel(DateTime date) {
+    final l10n = appText(context);
+    final material = MaterialLocalizations.of(context);
     final today = DateUtils.dateOnly(DateTime.now());
     final day = DateUtils.dateOnly(date);
-    final weekday = _weekdayShort(day.weekday);
+    final shortDate = material.formatShortMonthDay(day);
     if (_sameDate(day, today)) {
-      return 'Today · $weekday, ${_monthShort(day.month)} ${day.day}';
+      return '${l10n.salesToday} · $shortDate';
     }
     if (_sameDate(day, today.subtract(const Duration(days: 1)))) {
-      return 'Yesterday · $weekday, ${_monthShort(day.month)} ${day.day}';
+      return '${l10n.salesYesterday} · $shortDate';
     }
-    return '$weekday, ${_monthShort(day.month)} ${day.day}';
+    return shortDate;
   }
 
-  String _weekdayShort(int weekday) =>
-      const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][weekday - 1];
-
-  String _monthShort(int month) => const [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ][month - 1];
-
-  String _shortDate(DateTime date) => '${_monthShort(date.month)} ${date.day}';
+  String _shortDate(BuildContext context, DateTime date) =>
+      MaterialLocalizations.of(context).formatShortMonthDay(date);
 
   bool _sameDate(DateTime first, DateTime second) =>
       first.year == second.year &&

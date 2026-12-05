@@ -1,37 +1,37 @@
 part of 'audit_log_screen.dart';
 
-String _auditCategory(String action) {
+String _auditCategory(String action, AppLocalizations l10n) {
   final key = action.toLowerCase();
   if (key.contains('failed') || key == 'lockout' || key.contains('locked')) {
-    return 'Failed attempts';
+    return l10n.auditCategoryFailedAttempts;
   }
   if (key.contains('login') ||
       key.contains('pin') ||
       key.contains('recovery')) {
-    return 'Account';
+    return l10n.auditCategoryAccount;
   }
   if (key.contains('product') ||
       key.contains('stock') ||
       key.contains('price')) {
-    return 'Inventory';
+    return l10n.auditCategoryInventory;
   }
   if (key.contains('sale') ||
       key.contains('discount') ||
       key.contains('receipt_reprinted')) {
-    return 'Sales';
+    return l10n.auditCategorySales;
   }
   if (key.contains('excel') ||
       key.contains('backup') ||
       key.contains('restore')) {
-    return 'Data';
+    return l10n.auditCategoryData;
   }
   if (key.contains('user') ||
       key.contains('shop') ||
       key.contains('setting') ||
       key.contains('printer')) {
-    return 'Settings';
+    return l10n.auditCategorySettings;
   }
-  return 'Other';
+  return l10n.auditCategoryOther;
 }
 
 class _AuditRadioRow extends StatelessWidget {
@@ -108,8 +108,11 @@ class _AuditSheetError extends StatelessWidget {
       children: [
         Text(title, style: PosStyle.section),
         const SizedBox(height: PosStyle.gap),
-        const Text('Could not load this filter.'),
-        TextButton(onPressed: onRetry, child: const Text('Retry')),
+        Text(appText(context).auditCouldNotLoadFilter),
+        TextButton(
+          onPressed: onRetry,
+          child: Text(appText(context).inventoryRetry),
+        ),
       ],
     ),
   );

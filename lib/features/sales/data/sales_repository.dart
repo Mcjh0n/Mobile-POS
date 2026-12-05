@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/widgets.dart' show Locale;
 
 import '../../../core/auth/admin_pin.dart';
 import '../../../core/db/app_database.dart';
@@ -8,6 +9,7 @@ import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/db/stock_repository.dart';
 import '../../../core/utils/excel_utils.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../../auth/data/authentication.dart';
 import '../../auth/domain/session.dart';
 import '../../cashier/domain/receipt.dart';
@@ -301,7 +303,7 @@ class SalesRepository {
           .customSelect(
             'SELECT shop_name, address, receipt_footer, phone, tin, return_policy, '
             'paper_width, receipt_copies, show_cashier, show_customer, '
-            'show_barcode, show_disclaimer FROM settings WHERE id = 1',
+            'show_barcode, show_disclaimer, language_code FROM settings WHERE id = 1',
           )
           .getSingle();
       return (
@@ -317,6 +319,9 @@ class SalesRepository {
           phone: settings.read<String>('phone'),
           tin: settings.read<String>('tin'),
           returnPolicy: settings.read<String>('return_policy'),
+          languageCode: settings.read<String>('language_code') == 'fil'
+              ? 'fil'
+              : 'en',
           paperWidth: settings.read<int>('paper_width'),
           copies: settings.read<int>('receipt_copies'),
           showCashier: settings.read<int>('show_cashier') == 1,
@@ -462,39 +467,44 @@ class SalesRepository {
     _onReversal();
   }
 
-  Future<Uint8List> exportExcel(SalesPeriod period) async {
+  Future<Uint8List> exportExcel(
+    SalesPeriod period, {
+    String languageCode = 'en',
+  }) async {
+    final l10n = lookupAppLocalizations(Locale(languageCode));
     final session = _authorize(admin: true);
     final report = await _report(period, DateTime.now(), admin: true);
     _checkSession(session);
     final excel = Excel.createExcel();
     excel.rename('Sheet1', 'Summary');
     final summary = excel['Summary'];
-    summary.appendRow([TextCellValue('Period'), TextCellValue(period.label)]);
     summary.appendRow([
-      TextCellValue('Net total (PHP)'),
+      TextCellValue(l10n.salesExportPeriod),
+      TextCellValue(_salesPeriodExportLabel(l10n, period)),
+    ]);
+    summary.appendRow([
+      TextCellValue(l10n.salesExportNetTotal),
       excelPesos(report.total),
     ]);
     final profit = report.adminProfit!;
     summary.appendRow([
-      TextCellValue('Estimated profit'),
-      TextCellValue(
-        'Estimated profit; excludes rent, salaries and other expenses',
-      ),
+      TextCellValue(l10n.salesExportEstimatedProfit),
+      TextCellValue(l10n.salesExportProfitNote),
     ]);
     summary.appendRow([
-      TextCellValue('Est. cost (PHP)'),
+      TextCellValue(l10n.salesExportEstimatedCost),
       excelPesos(profit.cost),
     ]);
     summary.appendRow([
-      TextCellValue('Est. profit (PHP)'),
+      TextCellValue(l10n.salesExportEstimatedProfitPhp),
       excelPesos(profit.profit),
     ]);
     summary.appendRow([
-      TextCellValue('Margin (%)'),
+      TextCellValue(l10n.salesExportMargin),
       DoubleCellValue(report.total == 0 ? 0 : profit.profit / report.total),
     ]);
     summary.appendRow([
-      TextCellValue('Completed transactions'),
+      TextCellValue(l10n.salesExportCompletedTransactions),
       IntCellValue(report.count),
     ]);
     final today = localDay(DateTime.now());
@@ -513,23 +523,23 @@ class SalesRepository {
         .getSingle();
     final expenseTotal = expenseRow.read<int>('total');
     summary.appendRow([
-      TextCellValue('Expenses (PHP)'),
+      TextCellValue(l10n.salesExportExpenses),
       excelPesos(expenseTotal),
     ]);
     summary.appendRow([
-      TextCellValue('Net after expenses (PHP)'),
+      TextCellValue(l10n.salesExportNetAfterExpenses),
       excelPesos(profit.profit - expenseTotal),
     ]);
     summary.appendRow([]);
     const summaryHeaderRow = 9;
     const summaryFirstDataRow = 10;
     summary.appendRow([
-      TextCellValue('Chart period start'),
-      TextCellValue('Amount (PHP)'),
-      TextCellValue('Completed transactions'),
-      TextCellValue('Cost (PHP)'),
-      TextCellValue('Profit (PHP)'),
-      TextCellValue('Margin (%)'),
+      TextCellValue(l10n.salesExportChartPeriodStart),
+      TextCellValue(l10n.salesExportAmount),
+      TextCellValue(l10n.salesExportCompletedTransactions),
+      TextCellValue(l10n.salesExportCost),
+      TextCellValue(l10n.salesExportProfit),
+      TextCellValue(l10n.salesExportMargin),
     ]);
     for (final (index, bucket) in report.buckets.indexed) {
       final bucketProfit = profit.buckets[index];
@@ -546,7 +556,7 @@ class SalesRepository {
     }
     final summaryTotalRow = summaryFirstDataRow + report.buckets.length;
     summary.appendRow([
-      TextCellValue('TOTAL'),
+      TextCellValue(l10n.exportTotal),
       excelSum(1, summaryFirstDataRow, summaryTotalRow - 1),
       excelSum(2, summaryFirstDataRow, summaryTotalRow - 1),
       excelSum(3, summaryFirstDataRow, summaryTotalRow - 1),
@@ -571,21 +581,21 @@ class SalesRepository {
     const transactionFirstRow = 1;
     transactions.appendRow([
       for (final header in [
-        'Receipt',
-        'Date and time',
-        'Cashier',
-        'Quantity',
-        'Amount (PHP)',
-        'Discount (PHP)',
-        'Cash (PHP)',
-        'Change (PHP)',
-        'Status',
-        'Cost (PHP)',
-        'Profit (PHP)',
-        'Margin (%)',
-        'Gross (PHP)',
-        'Item discount (PHP)',
-        'Net (PHP)',
+        l10n.receiptNumberLabel,
+        l10n.salesExportDateTime,
+        l10n.salesExportCashier,
+        l10n.salesExportQuantity,
+        l10n.salesExportAmount,
+        l10n.salesExportDiscount,
+        l10n.salesExportCash,
+        l10n.salesExportChange,
+        l10n.exportStatus,
+        l10n.salesExportCost,
+        l10n.salesExportProfit,
+        l10n.salesExportMargin,
+        l10n.salesExportGross,
+        l10n.salesExportItemDiscount,
+        l10n.salesExportNet,
       ])
         TextCellValue(header),
     ]);
@@ -599,7 +609,11 @@ class SalesRepository {
         excelPesos(sale.discount),
         excelPesos(sale.cash),
         excelPesos(sale.cash - sale.total),
-        TextCellValue(sale.reversal?.label ?? 'Completed'),
+        TextCellValue(switch (sale.reversal) {
+          SaleReversal.refunded => l10n.salesExportRefunded,
+          SaleReversal.voided => l10n.salesExportVoided,
+          null => l10n.salesExportCompleted,
+        }),
         excelPesos(profit.transactions[sale.id]?.cost ?? 0),
         excelPesos(profit.transactions[sale.id]?.profit ?? 0),
         DoubleCellValue(
@@ -616,14 +630,14 @@ class SalesRepository {
         transactionFirstRow + report.transactions.length;
     final firstExcelRow = transactionFirstRow + 1;
     transactions.appendRow([
-      TextCellValue('TOTAL'),
+      TextCellValue(l10n.exportTotal),
       null,
       null,
       for (final column in ['D', 'E', 'F', 'G', 'H'])
         report.transactions.isEmpty
             ? FormulaCellValue('SUM(0)')
             : FormulaCellValue(
-                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Completed",$column$firstExcelRow:$column$transactionTotalRow)',
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"${l10n.salesExportCompleted}",$column$firstExcelRow:$column$transactionTotalRow)',
               ),
       null,
       for (final column in ['J', 'K'])
@@ -670,6 +684,14 @@ class SalesRepository {
     }
   }
 }
+
+String _salesPeriodExportLabel(AppLocalizations l10n, SalesPeriod period) =>
+    switch (period) {
+      SalesPeriod.daily => l10n.salesExportPeriodDaily,
+      SalesPeriod.weekly => l10n.salesExportPeriodWeekly,
+      SalesPeriod.monthly => l10n.salesExportPeriodMonthly,
+      SalesPeriod.total => l10n.salesExportPeriodTotal,
+    };
 
 SaleTransaction _sale(QueryRow row) {
   final reversal = row.readNullable<String>('reversal');

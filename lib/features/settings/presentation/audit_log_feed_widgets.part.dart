@@ -80,14 +80,19 @@ class _AuditEventRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appearance = _auditAppearance(entry.action);
-    final category = _auditCategory(entry.action);
-    final subtitle = _auditSubtitle(entry);
+    final category = _auditCategory(entry.action, appText(context));
+    final subtitle = _auditSubtitle(entry, appText(context));
     final time = MaterialLocalizations.of(context)
         .formatTimeOfDay(TimeOfDay.fromDateTime(entry.createdAt.toLocal()));
+    final l10n = appText(context);
     return Semantics(
       button: true,
-      label:
-          '$category, ${auditActionTitle(entry.action)}${subtitle.isEmpty ? '' : ', $subtitle'}, $time',
+      label: l10n.auditSemanticEvent(
+        category,
+        auditActionTitle(context, entry.action),
+        subtitle,
+        time,
+      ),
       child: Material(
         color: PosStyle.transparent,
         child: InkWell(
@@ -123,7 +128,7 @@ class _AuditEventRow extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          auditActionTitle(entry.action),
+                          auditActionTitle(context, entry.action),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: PosStyle.rowTitle.copyWith(fontSize: 16),
@@ -180,9 +185,9 @@ class _AuditEventRow extends StatelessWidget {
   }
 }
 
-String _auditSubtitle(AuditLogEntry entry) {
+String _auditSubtitle(AuditLogEntry entry, AppLocalizations l10n) {
   final actor = entry.actorName.trim().isEmpty
-      ? 'System'
+      ? l10n.auditSystem
       : entry.actorName.trim();
   final target = redactAuditSensitiveText(entry.target).trim();
   final details = redactAuditSensitiveText(entry.details).trim();
@@ -281,7 +286,10 @@ class _AuditEmptyState extends StatelessWidget {
         Text(message, textAlign: TextAlign.center, style: PosStyle.body),
         if (onClear != null) ...[
           const SizedBox(height: PosStyle.small),
-          TextButton(onPressed: onClear, child: const Text('Clear filters')),
+          TextButton(
+            onPressed: onClear,
+            child: Text(appText(context).auditClearFilters),
+          ),
         ],
       ],
     ),

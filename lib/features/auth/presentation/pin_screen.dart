@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/auth/pin_hash.dart';
 import '../../../core/theme/design_tokens.dart';
@@ -15,8 +16,11 @@ import '../data/authentication.dart';
 import '../domain/session.dart';
 import 'auth_notice.dart';
 import 'login_account_picker.dart';
+import '../../../l10n/generated/app_localizations_en.dart';
 
 export '../../../core/widgets/pin_keypad.dart';
+
+part 'pin_entry_row.part.dart';
 
 class PinScreen extends ConsumerStatefulWidget {
   const PinScreen({super.key, this.changePin = false});
@@ -36,8 +40,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   int _lockSeconds = 0;
   Timer? _lockTimer;
 
-  String get _lockoutMessage =>
-      'Try again in ${_lockSeconds ~/ 60}:${(_lockSeconds % 60).toString().padLeft(2, '0')}.';
+  String get _lockoutMessage => appText(context).pinLockout(
+    '${_lockSeconds ~/ 60}:${(_lockSeconds % 60).toString().padLeft(2, '0')}',
+  );
 
   void _editPin(String digit) {
     setState(() {
@@ -69,7 +74,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     if (widget.changePin) {
       if (!PinHash.isFourDigitPin(_pin) || PinHash.isWeak(_pin)) {
         setState(() {
-          _error = 'Choose 4 digits other than 1234 or repeated digits.';
+          _error = appText(context).pinChooseStrong;
           _firstPin = null;
           _pin = '';
         });
@@ -85,7 +90,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       }
       if (_firstPin != _pin) {
         setState(() {
-          _error = 'PINs do not match. Enter your new PIN again.';
+          _error = appText(context).pinMismatch;
           _firstPin = null;
           _pin = '';
         });
@@ -100,19 +105,30 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       if (widget.changePin) {
         final result = await controller.changeInitialPin(_pin);
         if (!mounted || result.success) return;
-        setState(() => _error = 'Could not update the PIN. Try again.');
+        setState(() => _error = appText(context).pinCouldNotUpdate);
       } else {
         final result = await controller.login(userId!, _pin);
         if (!mounted || result.accepted) return;
         setState(() {
-          _error = result.message ?? 'Incorrect PIN. Try again.';
+          final l10n = appText(context);
+          final english = AppLocalizationsEn();
+          final message = result.message;
+          _error = message == english.loginTemporaryPinExpired
+              ? l10n.loginTemporaryPinExpired
+              : message == english.loginAccountUnavailable
+              ? l10n.loginAccountUnavailable
+              : message == english.loginUnlockCurrentUser
+              ? l10n.loginUnlockCurrentUser
+              : message == english.pinEnterFour
+              ? l10n.pinEnterFour
+              : l10n.pinIncorrect;
           _lockSeconds = (result.lockout.inMilliseconds + 999) ~/ 1000;
         });
         _startLockTimer();
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not access the database. Try again.');
+        setState(() => _error = appText(context).pinDatabaseFailed);
       }
     } finally {
       if (mounted) {
@@ -149,6 +165,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final shopName =
         ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final users = widget.changePin ? null : ref.watch(loginUsersProvider);
@@ -166,10 +183,10 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       onPressed: enabled && _pin.length == 4 ? () => _submit(selected) : null,
       loading: _busy,
       label: _busy
-          ? 'Please wait…'
+          ? l10n.pleaseWait
           : widget.changePin
-          ? (_firstPin == null ? 'Continue' : 'Save PIN')
-          : 'Log in',
+          ? (_firstPin == null ? l10n.recoveryContinue : l10n.pinSave)
+          : l10n.loginButton,
     );
     return Scaffold(
       body: Column(
@@ -179,7 +196,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
             showMark: true,
             action: widget.changePin
                 ? IconButton(
-                    tooltip: 'Log out',
+                    tooltip: l10n.loginLogout,
                     style: IconButton.styleFrom(
                       foregroundColor: AppColors.surface,
                       minimumSize: const Size.square(AppSpace.target),
@@ -215,7 +232,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           Semantics(
                             header: true,
                             child: Text(
-                              "Who's signing in?",
+                              l10n.loginWhoSigningIn,
                               style: AppType.title,
                             ),
                           ),
@@ -224,7 +241,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                             skipLoadingOnRefresh: false,
                             data: (_) => accounts.isEmpty
                                 ? AuthNotice(
-                                    message: 'No active users are available. Ask the owner to check your account.',
+                                    message: l10n.loginNoActiveUsers,
                                     icon: Icons.person_off_outlined,
                                     info: true,
                                   )
@@ -247,7 +264,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                   ),
                             loading: LoadingSkeleton.new,
                             error: (_, _) => ErrorState(
-                              message: 'Could not load users.',
+                              message: l10n.loginCouldNotLoadUsers,
                               retry: () => ref.invalidate(loginUsersProvider),
                             ),
                           ),
@@ -255,11 +272,12 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('4-digit PIN', style: AppType.row),
+                              Text(l10n.loginFourDigitPin, style: AppType.row),
                               PinDots(
                                 entered: _pin.length,
-                                semanticsLabel:
-                                    '${_pin.length} of 4 PIN digits entered',
+                                semanticsLabel: l10n.pinDigitsEntered(
+                                  _pin.length,
+                                ),
                               ),
                             ],
                           ),
@@ -267,31 +285,35 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           Semantics(
                             header: true,
                             child: Text(
-                              'Change your PIN',
+                              l10n.loginChangePin,
                               style: AppType.title,
                             ),
                           ),
                           const SizedBox(height: AppSpace.sm),
                           Text(
                             session?.pinResetBy != null
-                                ? 'Your PIN was reset by ${session!.pinResetBy}${session.pinResetAt == null ? '' : ' on ${_dateTime(session.pinResetAt!)}'}.'
-                                : 'Set a personal PIN before using the register.',
+                                ? l10n.loginPinResetBy(
+                                    session!.pinResetBy!,
+                                    session.pinResetAt == null
+                                        ? ''
+                                        : l10n.loginDatePart(
+                                            _dateTime(session.pinResetAt!),
+                                          ),
+                                  )
+                                : l10n.loginSetPersonalPin,
                             style: AppType.body,
                           ),
                           const SizedBox(height: AppSpace.xs),
-                          Text(
-                            'Use 4 digits. Avoid 1234 and repeated digits.',
-                            style: AppType.secondary,
-                          ),
+                          Text(l10n.pinStrengthHint, style: AppType.secondary),
                           const SizedBox(height: AppSpace.md),
                           _PinEntryRow(
-                            label: 'New PIN',
+                            label: l10n.pinNew,
                             entered: _firstPin == null ? _pin.length : 4,
                             active: _firstPin == null,
                           ),
                           const SizedBox(height: AppSpace.sm),
                           _PinEntryRow(
-                            label: 'Confirm new PIN',
+                            label: l10n.pinConfirmNew,
                             entered: _firstPin == null ? 0 : _pin.length,
                             active: _firstPin != null,
                           ),
@@ -327,7 +349,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                       : () => context.push(
                                           '/forgot-pin?userId=$selected',
                                         ),
-                                  label: 'Forgot PIN?',
+                                  label: l10n.pinForgot,
                                   kind: AppButtonKind.text,
                                 ),
                               ),
@@ -352,33 +374,4 @@ class _PinScreenState extends ConsumerState<PinScreen> {
         .formatTimeOfDay(TimeOfDay.fromDateTime(value.toLocal()));
     return '$date · $time';
   }
-}
-
-class _PinEntryRow extends StatelessWidget {
-  const _PinEntryRow({
-    required this.label,
-    required this.entered,
-    required this.active,
-  });
-
-  final String label;
-  final int entered;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: ExcludeSemantics(
-          excluding: !active,
-          child: Text(label, style: active ? AppType.row : AppType.secondary),
-        ),
-      ),
-      PinDots(
-        entered: entered,
-        label: label,
-        semanticsLabel: active ? '$entered of 4 PIN digits entered' : null,
-      ),
-    ],
-  );
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/app_text.dart';
+
 import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
 
@@ -14,16 +16,24 @@ class DockedBottomNav extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   static const _destinations = [
-    ('Home', Icons.home_outlined),
-    ('Inventory', Icons.inventory_2_outlined),
-    ('Cashier', Icons.point_of_sale_outlined),
-    ('Sales', Icons.receipt_long_outlined),
-    ('Settings', Icons.settings_outlined),
+    Icons.home_outlined,
+    Icons.inventory_2_outlined,
+    Icons.point_of_sale_outlined,
+    Icons.receipt_long_outlined,
+    Icons.settings_outlined,
   ];
   static const _cashierIndex = 2;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
+    final labels = [
+      l10n.navHome,
+      l10n.navInventory,
+      l10n.navCashier,
+      l10n.navSales,
+      l10n.navSettings,
+    ];
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
     final bottomPadding = safeBottom;
     return Container(
@@ -51,6 +61,7 @@ class DockedBottomNav extends StatelessWidget {
                           ? const SizedBox.expand()
                           : _Destination(
                               tab: tab,
+                              label: labels[index],
                               selected: currentIndex == index,
                               onTap: () => onSelected(index),
                             ),
@@ -69,10 +80,11 @@ class DockedBottomNav extends StatelessWidget {
                     _CashierDestination(
                       selected: currentIndex == _cashierIndex,
                       onTap: () => onSelected(_cashierIndex),
+                      label: labels[_cashierIndex],
                     ),
                     ExcludeSemantics(
                       child: Text(
-                        'Cashier',
+                        labels[_cashierIndex],
                         key: const ValueKey('pos-nav-cashier-label'),
                         textScaler: TextScaler.noScaling,
                         style: PosStyle.navLabel.copyWith(
@@ -95,18 +107,23 @@ class DockedBottomNav extends StatelessWidget {
 }
 
 class _CashierDestination extends StatelessWidget {
-  const _CashierDestination({required this.selected, required this.onTap});
+  const _CashierDestination({
+    required this.selected,
+    required this.onTap,
+    required this.label,
+  });
 
   final bool selected;
   final VoidCallback onTap;
+  final String label;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     selected: selected,
-    label: 'Cashier',
+    label: label,
     child: Tooltip(
-      message: 'Cashier',
+      message: label,
       child: Material(
         color: PosStyle.white,
         shape: const CircleBorder(),
@@ -140,10 +157,12 @@ class _CashierDestination extends StatelessWidget {
 class _Destination extends StatelessWidget {
   const _Destination({
     required this.tab,
+    required this.label,
     required this.selected,
     required this.onTap,
   });
-  final (String, IconData) tab;
+  final IconData tab;
+  final String label;
   final bool selected;
   final VoidCallback onTap;
 
@@ -153,6 +172,7 @@ class _Destination extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
+      label: label,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -165,9 +185,9 @@ class _Destination extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.max,
               children: [
-                Icon(tab.$2, size: AppSpace.icon, color: color),
+                Icon(tab, size: AppSpace.icon, color: color),
                 Text(
-                  tab.$1,
+                  label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,

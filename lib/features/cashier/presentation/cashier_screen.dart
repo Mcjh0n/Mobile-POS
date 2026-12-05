@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/auth/admin_pin.dart';
 import '../../../core/auth/lockout.dart';
 import '../../../core/auth/auto_lock_activity.dart';
@@ -24,6 +26,10 @@ import '../../../core/widgets/app_fields.dart';
 import '../../auth/data/authentication.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/domain/product.dart';
+import '../../settings/data/settings_repository.dart';
+import '../../../core/config/app_language.dart';
+import '../../../core/config/store_template.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../data/checkout_repository.dart';
 import '../domain/receipt.dart';
 import 'cart_activity.dart';
@@ -87,20 +93,18 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
 
   @override
   ({String message, bool added}) _add(Product product) {
+    final l10n = appText(context);
     final id = product.id!;
     final line = _cart[id];
     final quantity = (line?.quantity ?? 0) + 1;
     if (quantity > product.stock) {
-      return (
-        message: 'Stock limit reached for ${product.name}.',
-        added: false,
-      );
+      return (message: l10n.registerStockLimit(product.name), added: false);
     }
     if (line != null &&
         (line.product.price != product.price ||
             line.product.barcode != product.barcode)) {
       return (
-        message: 'Remove ${line.product.name} before adding it again.',
+        message: l10n.registerRemoveBeforeAdd(line.product.name),
         added: false,
       );
     }
@@ -111,7 +115,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
       _cartOrder.insert(0, id);
     });
     _updateCartActivity();
-    return (message: 'Added: ${product.name}', added: true);
+    return (message: l10n.registerAddedItem(product.name), added: true);
   }
 
   void _setQuantity(int id, int qty) {
@@ -121,6 +125,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
   }
 
   void _remove(int id) {
+    final l10n = appText(context);
     final removed = _cart.remove(id);
     _cartOrder.remove(id);
     setState(() {});
@@ -130,9 +135,9 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('Removed ${removed.product.name}'),
+            content: Text(l10n.registerRemovedItem(removed.product.name)),
             action: SnackBarAction(
-              label: 'Undo',
+              label: l10n.registerUndo,
               onPressed: () {
                 setState(() {
                   _cart[id] = removed;
@@ -147,13 +152,14 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
   }
 
   void _clearCart() {
+    final l10n = appText(context);
     final count = _cart.values.fold(0, (sum, line) => sum + line.quantity);
     showPosDialog<String>(
       context: context,
       builder: (_) => AppConfirmDialog(
-        title: 'Clear cart?',
-        message: 'Remove ${posCount(count, 'item')} from this cart?',
-        confirmLabel: 'Clear',
+        title: l10n.registerClearCartQuestion,
+        message: l10n.registerClearCartMessage(count),
+        confirmLabel: l10n.registerConfirmClear,
         destructive: true,
       ),
     ).then((confirmed) {
@@ -212,11 +218,25 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
   }
 
   Future<void> _showPaySheet(int total, int discount) async {
-    final payment = await _requestCashPayment(context, total: total);
+    final template = await ref
+        .read(storeTemplateProvider.future)
+        .catchError((_) => StoreTemplate.autoMotorParts);
+    if (!mounted) return;
+    final payment = await _requestCashPayment(
+      context,
+      total: total,
+      showCustomerNote: template.showCustomerNote,
+    );
     if (payment != null && mounted) {
+      final language = await ref
+          .read(receiptLanguageProvider.future)
+          .catchError((_) => AppLanguage.system);
+      if (!mounted) return;
       await _doCheckout(
         discount,
         payment.cash,
+        languageCode:
+            language.locale?.languageCode ?? appText(context).localeName,
         customer: payment.customer,
         vehicle: payment.vehicle,
       );
@@ -228,6 +248,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
     int cash, {
     String? customer,
     String? vehicle,
+    required String languageCode,
   }) async {
     if (_paying) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -255,6 +276,8 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
         pin: pin,
         customer: customer,
         vehicle: vehicle,
+        languageCode: languageCode,
+        uiText: appText(context),
       );
       if (!mounted) return;
       setState(() {
@@ -275,7 +298,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
         _showToast(error.message);
       }
     } catch (_) {
-      if (mounted) _showToast('Could not save the sale. Please try again.');
+      if (mounted) _showToast(appText(context).registerSaleFailed);
     } finally {
       autoLockActivity.end(activityToken);
       if (mounted) {
@@ -363,7 +386,7 @@ class _CashierScreenState extends ConsumerState<CashierScreen>
   ) {
     AppSheet.show<int>(
       context,
-      title: 'Enter quantity',
+      title: appText(context).registerEnterQuantity,
       aboveDockedNavigation: true,
       builder: (_) =>
           _QuantityEditor(initial: line.quantity, maximum: maxStock),

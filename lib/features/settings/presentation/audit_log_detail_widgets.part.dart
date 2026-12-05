@@ -21,36 +21,45 @@ class _AuditEntryDetails extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(auditActionTitle(entry.action), style: PosStyle.section),
+          Text(
+            auditActionTitle(context, entry.action),
+            style: PosStyle.section,
+          ),
           const SizedBox(height: PosStyle.roomy),
-          _AuditDetailField(label: 'User', value: entry.actorName),
           _AuditDetailField(
-            label: 'Date and time',
+            label: appText(context).auditUser,
+            value: entry.actorName,
+          ),
+          _AuditDetailField(
+            label: appText(context).auditDateAndTime,
             value: '$dateLabel · ${_exactTime(context, time)}',
           ),
           if (target.isNotEmpty)
-            _AuditDetailField(label: 'Target', value: target),
+            _AuditDetailField(
+              label: appText(context).auditTarget,
+              value: target,
+            ),
           if (details.isNotEmpty)
             _AuditDetailField(
-              label: 'Details',
+              label: appText(context).auditDetails,
               value: details,
               selectable: true,
             ),
           if (beforeAfter != null)
             _AuditDetailField(
-              label: 'Before → after',
+              label: appText(context).auditBeforeAfter,
               value: '${beforeAfter.group(1)} → ${beforeAfter.group(2)}',
               selectable: true,
             ),
-          const _AuditDetailField(
-            label: 'Device / app version',
-            value: 'Not recorded in this audit entry.',
+          _AuditDetailField(
+            label: appText(context).auditDeviceVersion,
+            value: appText(context).auditNotRecorded,
           ),
           const SizedBox(height: PosStyle.gap),
           OutlinedButton.icon(
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.close),
-            label: const Text('Close'),
+            label: Text(appText(context).close),
           ),
         ],
       ),

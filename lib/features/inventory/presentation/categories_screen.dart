@@ -3,16 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
 import '../data/category_repository.dart';
 import '../domain/product_category.dart';
+import 'inventory_error.dart';
+
+part 'category_management_dialogs.part.dart';
 
 class CategoriesScreen extends ConsumerWidget {
   const CategoriesScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = appText(context);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final categories = ref.watch(allProductCategoriesProvider);
@@ -25,7 +30,7 @@ class CategoriesScreen extends ConsumerWidget {
           child: TextButton.icon(
             onPressed: () => ref.invalidate(allProductCategoriesProvider),
             icon: const Icon(Icons.refresh),
-            label: const Text('Could not load categories. Retry'),
+            label: Text(l10n.inventoryCategoryLoadFailed),
           ),
         ),
         data: (items) {
@@ -39,10 +44,12 @@ class CategoriesScreen extends ConsumerWidget {
               PosStyle.roomy,
             ),
             children: [
-              const Text('Categories', style: PosStyle.section),
+              Text(l10n.inventoryCategories, style: PosStyle.section),
               const SizedBox(height: PosStyle.small),
               Text(
-                admin ? 'Manage the categories used by products.' : 'Product categories are available for browsing and filtering.',
+                admin
+                    ? l10n.inventoryManageCategoriesAdmin
+                    : l10n.inventoryBrowseCategoriesCashier,
                 style: PosStyle.subtitle,
               ),
               if (admin) ...[
@@ -55,24 +62,26 @@ class CategoriesScreen extends ConsumerWidget {
                     try {
                       await ref.read(categoryRepositoryProvider).create(name);
                     } catch (error) {
-                      if (context.mounted) _message(context, error.toString());
+                      if (context.mounted) {
+                        _message(context, l10n.inventoryCategoryAddFailed);
+                      }
                     }
                   },
                   icon: const Icon(Icons.add),
-                  label: const Text('Add category'),
+                  label: Text(l10n.inventoryAddCategory),
                 ),
               ],
               const SizedBox(height: PosStyle.gap),
               if (items.isEmpty)
-                const PosState(
-                  'No categories yet. Add one to organize products.',
-                  Icons.category_outlined,
-                )
+                PosState(l10n.inventoryNoCategories, Icons.category_outlined)
               else ...[
-                const Text('Active categories', style: PosStyle.section),
+                Text(l10n.inventoryActiveCategories, style: PosStyle.section),
                 const SizedBox(height: PosStyle.small),
                 if (active.isEmpty)
-                  const Text('No active categories.', style: PosStyle.subtitle)
+                  Text(
+                    l10n.inventoryNoActiveCategories,
+                    style: PosStyle.subtitle,
+                  )
                 else
                   for (final (index, category) in active.indexed)
                     _CategoryRow(
@@ -86,7 +95,7 @@ class CategoriesScreen extends ConsumerWidget {
                 if (hidden.isNotEmpty) ...[
                   const SizedBox(height: PosStyle.gap),
                   Text(
-                    'Hidden categories (${hidden.length})',
+                    l10n.inventoryHiddenCategoriesCount(hidden.length),
                     style: PosStyle.section,
                   ),
                   const SizedBox(height: PosStyle.small),
@@ -104,8 +113,7 @@ class CategoriesScreen extends ConsumerWidget {
               const SizedBox(height: PosStyle.roomy),
               report.when(
                 loading: () => const PosSkeleton(),
-                error: (_, _) =>
-                    const Text('Could not load the migration report.'),
+                error: (_, _) => Text(l10n.inventoryMigrationLoadFailed),
                 data: (entries) => _MigrationReport(entries: entries),
               ),
             ],
@@ -155,8 +163,8 @@ class _CategoryRow extends ConsumerWidget {
                 ),
               ),
               if (!category.isActive)
-                const PosChip(
-                  'Hidden',
+                PosChip(
+                  appText(context).inventoryHiddenCategory,
                   icon: Icons.visibility_off_outlined,
                   tone: PosTone.neutral,
                   uppercase: false,
@@ -164,7 +172,7 @@ class _CategoryRow extends ConsumerWidget {
             ],
           ),
           Text(
-            '${category.productCount} ${category.productCount == 1 ? 'product' : 'products'}',
+            appText(context).inventoryProductCount(category.productCount),
             style: PosStyle.subtitle,
           ),
           if (admin)
@@ -172,19 +180,19 @@ class _CategoryRow extends ConsumerWidget {
               spacing: PosStyle.ring,
               children: [
                 IconButton(
-                  tooltip: 'Move up',
+                  tooltip: appText(context).inventoryMoveCategoryUp,
                   onPressed: first
                       ? null
                       : () => _moveCategory(context, ref, -1),
                   icon: const Icon(Icons.arrow_upward_outlined),
                 ),
                 IconButton(
-                  tooltip: 'Move down',
+                  tooltip: appText(context).inventoryMoveCategoryDown,
                   onPressed: last ? null : () => _moveCategory(context, ref, 1),
                   icon: const Icon(Icons.arrow_downward_outlined),
                 ),
                 IconButton(
-                  tooltip: 'Rename category',
+                  tooltip: appText(context).inventoryRenameCategory,
                   onPressed: () async {
                     final name = await _categoryNameDialog(
                       context,
@@ -203,8 +211,8 @@ class _CategoryRow extends ConsumerWidget {
                 ),
                 IconButton(
                   tooltip: category.isActive
-                      ? 'Hide category'
-                      : 'Show category',
+                      ? appText(context).inventoryHideCategory
+                      : appText(context).inventoryShowCategory,
                   onPressed: () => _toggleVisibility(context, ref),
                   icon: Icon(
                     category.isActive
@@ -213,7 +221,7 @@ class _CategoryRow extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Delete category',
+                  tooltip: appText(context).inventoryDeleteCategory,
                   onPressed: () => _run(
                     context,
                     ref,
@@ -238,7 +246,9 @@ class _CategoryRow extends ConsumerWidget {
     try {
       await action();
     } catch (error) {
-      if (context.mounted) _message(context, error.toString());
+      if (context.mounted) {
+        _message(context, inventoryErrorText(context, error));
+      }
     }
   }
 
@@ -278,20 +288,19 @@ class _CategoryRow extends ConsumerWidget {
     final archived = await showPosDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Archive category?'),
+        title: Text(appText(context).inventoryArchiveCategoryQuestion),
         content: Text(
-          'This hides ${category.name} from category choices. '
-          'Its $count ${count == 1 ? 'product remains' : 'products remain'} '
-          'in inventory with their existing category.',
+          appText(context)
+              .inventoryArchiveCategoryDescription(category.name, count),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: Text(appText(context).inventoryCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Archive'),
+            child: Text(appText(context).inventoryArchive),
           ),
         ],
       ),
@@ -304,84 +313,3 @@ class _CategoryRow extends ConsumerWidget {
     );
   }
 }
-
-class _MigrationReport extends StatelessWidget {
-  const _MigrationReport({required this.entries});
-
-  final List<CategoryMigrationEntry> entries;
-
-  @override
-  Widget build(BuildContext context) => AppCard(
-    padding: EdgeInsets.zero,
-    child: ExpansionTile(
-      key: const ValueKey('category-migration-report'),
-      title: const Text('Category migration report', style: PosStyle.cardTitle),
-      subtitle: Text('${entries.length} existing category mappings'),
-      children: entries.isEmpty
-          ? [
-              const Padding(
-                padding: PosStyle.page,
-                child: Text('No legacy category names needed migration.'),
-              ),
-            ]
-          : [
-              for (final entry in entries)
-                ListTile(
-                  minTileHeight: 56,
-                  title: Text(entry.fromName, style: PosStyle.body),
-                  subtitle: Text(
-                    'Mapped to ${entry.toName} · ${entry.productCount} '
-                    '${entry.productCount == 1 ? 'product' : 'products'}',
-                  ),
-                ),
-            ],
-    ),
-  );
-}
-
-Future<String?> _categoryNameDialog(
-  BuildContext context, {
-  String initialName = '',
-}) async {
-  final controller = TextEditingController(text: initialName);
-  try {
-    return await showPosDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(initialName.isEmpty ? 'Add category' : 'Rename category'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Name', style: PosStyle.cardTitle),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              maxLength: 30,
-              decoration: const InputDecoration(hintText: 'Category name'),
-              onSubmitted: (_) =>
-                  Navigator.pop(context, controller.text.trim()),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: Text(initialName.isEmpty ? 'Add' : 'Save'),
-          ),
-        ],
-      ),
-    );
-  } finally {
-    controller.dispose();
-  }
-}
-
-void _message(BuildContext context, String message) =>
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));

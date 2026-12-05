@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import '../utils/app_text.dart';
 import '../widgets/app_button_column.dart';
 
 Future<String?> requestAdminPin(
@@ -34,9 +35,9 @@ Future<String?> requestAdminPin(
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(4),
               ],
-              decoration: const InputDecoration(
-                labelText: 'Admin PIN',
-                helperText: 'Enter 4 digits.',
+              decoration: InputDecoration(
+                labelText: appText(context).registerAdminPin,
+                helperText: appText(context).changePinEnterFourDigits,
               ),
               onChanged: (value) => setState(() => pin = value),
             ),
@@ -47,13 +48,13 @@ Future<String?> requestAdminPin(
             children: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
+                child: Text(appText(context).cancel),
               ),
               FilledButton(
                 onPressed: pin.length == 4
                     ? () => Navigator.pop(context, pin)
                     : null,
-                child: const Text('Approve'),
+                child: Text(appText(context).registerApprove),
               ),
             ],
           ),

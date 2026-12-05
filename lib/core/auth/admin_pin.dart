@@ -1,10 +1,15 @@
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../l10n/generated/app_localizations_en.dart';
+import '../../l10n/generated/app_localizations.dart';
+
 import '../db/app_database.dart';
 import '../db/audit_log.dart';
 import 'lockout.dart';
 import 'pin_hash.dart';
+
+final _english = AppLocalizationsEn();
 
 const adminApprovalScope = 'admin_prompt';
 
@@ -26,17 +31,16 @@ Future<PinCheckResult> verifyAdminPin(
   AppDatabase db,
   String pin, {
   TrustedClock? clock,
+  AppLocalizations? text,
 }) async {
+  final copy = text ?? _english;
   if (!PinHash.isValid(pin)) {
-    return const PinCheckResult(
-      accepted: false,
-      message: 'Enter a 4-digit PIN.',
-    );
+    return PinCheckResult(accepted: false, message: copy.pinEnterFour);
   }
   const scope = adminApprovalScope;
   final lockouts = LockoutManager(db, clock ?? PlatformTrustedClock());
   final status = await lockouts.status(scope, 0);
-  if (status.isLocked) return _lockedResult(status);
+  if (status.isLocked) return _lockedResult(status, copy);
   final admins = await db
       .customSelect(
         "SELECT id, name, pin_hash FROM users WHERE role = 'admin' AND active = 1 AND must_change_pin = 0",
@@ -71,9 +75,9 @@ Future<PinCheckResult> verifyAdminPin(
       target: 'Admin approval PIN',
       details: 'Prompt locked for ${failed.secondsRemaining} seconds',
     );
-    return _lockedResult(failed);
+    return _lockedResult(failed, copy);
   }
-  return const PinCheckResult(accepted: false, message: 'Incorrect admin PIN.');
+  return PinCheckResult(accepted: false, message: copy.pinIncorrectAdmin);
 }
 
 Future<PinCheckResult> verifyAdminAccountPin(
@@ -83,10 +87,7 @@ Future<PinCheckResult> verifyAdminAccountPin(
   TrustedClock? clock,
 }) async {
   if (!PinHash.isValid(pin)) {
-    return const PinCheckResult(
-      accepted: false,
-      message: 'Enter a 4-digit PIN.',
-    );
+    return PinCheckResult(accepted: false, message: _english.pinEnterFour);
   }
   final lockouts = LockoutManager(db, clock ?? PlatformTrustedClock());
   final status = await lockouts.status('admin_confirm', adminId);
@@ -123,10 +124,7 @@ Future<PinCheckResult> verifyAdminAccountPin(
     );
     return _lockedResult(failed);
   }
-  return const PinCheckResult(
-    accepted: false,
-    message: 'Incorrect PIN. Try again.',
-  );
+  return PinCheckResult(accepted: false, message: _english.pinIncorrect);
 }
 
 Future<PinCheckResult> verifyAccountPin(
@@ -136,10 +134,7 @@ Future<PinCheckResult> verifyAccountPin(
   TrustedClock? clock,
 }) async {
   if (!PinHash.isValid(pin)) {
-    return const PinCheckResult(
-      accepted: false,
-      message: 'Enter a 4-digit PIN.',
-    );
+    return PinCheckResult(accepted: false, message: _english.pinEnterFour);
   }
   final lockouts = LockoutManager(db, clock ?? PlatformTrustedClock());
   final status = await lockouts.status('account_confirm', userId);
@@ -176,17 +171,18 @@ Future<PinCheckResult> verifyAccountPin(
     );
     return _lockedResult(failed);
   }
-  return const PinCheckResult(
-    accepted: false,
-    message: 'Incorrect PIN. Try again.',
-  );
+  return PinCheckResult(accepted: false, message: _english.pinIncorrect);
 }
 
-PinCheckResult _lockedResult(LockoutStatus status) => PinCheckResult(
+PinCheckResult _lockedResult(
+  LockoutStatus status, [
+  AppLocalizations? text,
+]) => PinCheckResult(
   accepted: false,
   lockout: status.remaining,
-  message:
-      'Try again in ${status.secondsRemaining ~/ 60}:${(status.secondsRemaining % 60).toString().padLeft(2, '0')}.',
+  message: (text ?? _english).pinLockout(
+    '${status.secondsRemaining ~/ 60}:${(status.secondsRemaining % 60).toString().padLeft(2, '0')}',
+  ),
 );
 
 bool _matches((String, String) input) => PinHash.matches(input.$1, input.$2);

@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/stock_repository.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_surfaces.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../data/inventory_repository.dart';
 
 class ProductStockHistory extends ConsumerStatefulWidget {
@@ -28,16 +30,17 @@ class _ProductStockHistoryState extends ConsumerState<ProductStockHistory> {
       ref
           .watch(stockHistoryProvider(widget.productId))
           .when(
-            loading: () =>
-                const LoadingSkeleton(label: 'Loading stock history'),
+            loading: () => LoadingSkeleton(
+              label: appText(context).inventoryLoadingStockHistory,
+            ),
             error: (_, _) => ErrorState(
-              message: 'Could not load stock history.',
+              message: appText(context).inventoryStockHistoryLoadFailed,
               retry: () =>
                   ref.invalidate(stockHistoryProvider(widget.productId)),
             ),
             data: (entries) {
               if (entries.isEmpty) {
-                return const AppCard(child: _StockHistoryEmpty());
+                return const _StockHistoryEmpty();
               }
               final visible = _showAll ? entries : entries.take(3).toList();
               final days = <DateTime, List<StockHistoryEntry>>{};
@@ -80,8 +83,9 @@ class _ProductStockHistoryState extends ConsumerState<ProductStockHistory> {
                       onPressed: () => setState(() => _showAll = !_showAll),
                       child: Text(
                         _showAll
-                            ? 'Show recent changes'
-                            : 'View all ${entries.length} changes',
+                            ? appText(context).inventoryShowRecentStockChanges
+                            : appText(context)
+                                  .inventoryViewAllStockChanges(entries.length),
                       ),
                     ),
                 ],
@@ -102,6 +106,7 @@ class _StockHistoryRow extends StatelessWidget {
     final quantity = '${positive ? '+' : ''}${entry.quantity}';
     final time = MaterialLocalizations.of(context)
         .formatTimeOfDay(TimeOfDay.fromDateTime(entry.date));
+    final l10n = appText(context);
     return Padding(
       padding: AppSpace.page,
       child: Column(
@@ -110,8 +115,10 @@ class _StockHistoryRow extends StatelessWidget {
           Row(
             children: [
               AppBadge(
-                label:
-                    '$quantity ${entry.quantity.abs() == 1 ? 'unit' : 'units'}',
+                label: l10n.inventoryStockQuantity(
+                  quantity,
+                  entry.quantity.abs(),
+                ),
                 icon: positive
                     ? Icons.arrow_upward_outlined
                     : Icons.arrow_downward_outlined,
@@ -121,14 +128,19 @@ class _StockHistoryRow extends StatelessWidget {
                     : AppColors.dangerSurface,
               ),
               const SizedBox(width: AppSpace.sm),
-              Expanded(child: Text(entry.reason, style: AppType.row)),
+              Expanded(
+                child: Text(
+                  _stockReasonLabel(l10n, entry.reason),
+                  style: AppType.row,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: AppSpace.xs),
           Text('$time · ${entry.user}', style: AppType.secondary),
           const SizedBox(height: AppSpace.xs),
           Text(
-            'Before ${entry.previousStock} · After ${entry.stock}',
+            l10n.inventoryStockBeforeAfter(entry.previousStock, entry.stock),
             style: AppType.secondary,
           ),
           if (entry.note.isNotEmpty) ...[
@@ -147,7 +159,7 @@ class _StockHistoryTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     header: true,
-    child: Text('Stock history', style: AppType.section),
+    child: Text(appText(context).inventoryStockHistory, style: AppType.section),
   );
 }
 
@@ -155,7 +167,7 @@ class _StockHistoryEmpty extends StatelessWidget {
   const _StockHistoryEmpty();
 
   @override
-  Widget build(BuildContext context) => const AppCard(
+  Widget build(BuildContext context) => AppCard(
     child: Column(
       children: [
         Icon(
@@ -165,7 +177,7 @@ class _StockHistoryEmpty extends StatelessWidget {
         ),
         SizedBox(height: AppSpace.md),
         Text(
-          'No stock changes yet.',
+          appText(context).inventoryNoStockChanges,
           textAlign: TextAlign.center,
           style: AppType.body,
         ),
@@ -173,3 +185,15 @@ class _StockHistoryEmpty extends StatelessWidget {
     ),
   );
 }
+
+String _stockReasonLabel(AppLocalizations l10n, String reason) =>
+    switch (reason) {
+      'Damaged' => l10n.inventoryReasonDamaged,
+      'Lost' => l10n.inventoryReasonLost,
+      'Count correction' => l10n.inventoryReasonCountCorrection,
+      'Other' => l10n.inventoryReasonOther,
+      'Initial stock' => l10n.inventoryReasonInitialStock,
+      'Restock' => l10n.inventoryReasonRestock,
+      'Undo restock' => l10n.inventoryReasonUndoRestock,
+      _ => reason,
+    };

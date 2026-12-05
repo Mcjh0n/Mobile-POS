@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_surfaces.dart';
 
@@ -20,6 +21,7 @@ class RegisterScanFeedback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final color = added ? AppColors.success : AppColors.danger;
     return Semantics(
       liveRegion: true,
@@ -47,7 +49,7 @@ class RegisterScanFeedback extends StatelessWidget {
               Text(description, style: AppType.secondary),
             if (onAddProduct != null)
               AppButton(
-                label: 'Add product',
+                label: l10n.searchAddProduct,
                 kind: AppButtonKind.secondary,
                 onPressed: onAddProduct,
               ),

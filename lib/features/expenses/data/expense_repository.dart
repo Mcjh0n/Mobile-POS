@@ -2,6 +2,9 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:excel/excel.dart';
 
+import 'package:flutter/widgets.dart' show Locale;
+
+import '../../../l10n/generated/app_localizations.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/db/audit_log.dart';
@@ -357,7 +360,13 @@ class ExpenseRepository {
     return r.read<int>('total');
   }
 
-  Future<Uint8List> export(SalesRange range) async {
+  Future<Uint8List> export(
+    SalesRange range, {
+    String languageCode = 'en',
+  }) async {
+    final text = lookupAppLocalizations(
+      Locale(languageCode == 'fil' ? 'fil' : 'en'),
+    );
     final s = _allow(admin: true);
     final rows = await _db
         .customSelect(
@@ -370,15 +379,15 @@ class ExpenseRepository {
         .get();
     _check(s);
     final book = Excel.createExcel();
-    book.rename('Sheet1', 'Expenses');
-    final sheet = book['Expenses'];
+    book.rename('Sheet1', text.salesExpenses);
+    final sheet = book[text.salesExpenses];
     sheet.appendRow([
-      TextCellValue('Date'),
-      TextCellValue('Category'),
-      TextCellValue('Note'),
-      TextCellValue('Amount (PHP)'),
-      TextCellValue('Entered by'),
-      TextCellValue('Status'),
+      TextCellValue(text.expenseDate),
+      TextCellValue(text.commonCategory),
+      TextCellValue(text.inventoryNote),
+      TextCellValue(text.expenseExportAmount),
+      TextCellValue(text.expenseExportEnteredBy),
+      TextCellValue(text.expenseExportStatus),
     ]);
     for (final row in rows) {
       sheet.appendRow([
@@ -389,17 +398,23 @@ class ExpenseRepository {
         safeExcelText(row.read<String>('note')),
         excelPesos(row.read<int>('amount_centavos')),
         safeExcelText(row.read<String>('entered_by')),
-        TextCellValue(row.read<String>('status')),
+        TextCellValue(
+          row.read<String>('status') == 'Paid'
+              ? text.salesExportPaid
+              : text.salesExportVoided,
+        ),
       ]);
     }
     final last = sheet.maxRows;
     sheet.appendRow([
-      TextCellValue('TOTAL'),
+      TextCellValue(text.receiptTotal),
       null,
       null,
       rows.isEmpty
           ? FormulaCellValue('SUM(0)')
-          : FormulaCellValue('SUMIF(F2:F$last,"Paid",D2:D$last)'),
+          : FormulaCellValue(
+              'SUMIF(F2:F$last,"${text.salesExportPaid}",D2:D$last)',
+            ),
       null,
       null,
     ]);

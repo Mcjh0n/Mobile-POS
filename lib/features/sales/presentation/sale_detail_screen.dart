@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_text.dart';
 import '../../auth/data/authentication.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../inventory/domain/product.dart';
@@ -44,37 +45,47 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
         ),
       );
     } catch (error) {
-      if (mounted) _message('Could not share receipt: $error');
+      if (mounted) _message(appText(context).saleCouldNotShare);
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
   }
 
   Future<void> _reverse(SaleReversal kind, Receipt receipt) async {
+    final l10n = appText(context);
     setState(() => _busy = true);
     try {
-      final verb = kind == SaleReversal.voided ? 'Void' : 'Refund';
+      final verb = kind == SaleReversal.voided
+          ? l10n.saleVoidAction
+          : l10n.saleRefundAction;
       final pin = await requestAdminPin(
         context,
-        title: '$verb receipt #${widget.id}',
-        description:
-            'This will return ${pesos(receipt.total)} to the customer and restore ${posCount(receipt.quantity, 'item')} to stock.',
+        title: l10n.saleReverseTitle(verb, widget.id),
+        description: l10n.saleReverseDescription(
+          pesos(receipt.total),
+          l10n.salesItemCount(receipt.quantity),
+        ),
       );
       if (!mounted || pin == null) return;
       await ref.read(salesRepositoryProvider).reverse(widget.id, kind, pin);
       if (mounted) {
-        _message('Sale ${kind.label.toLowerCase()} and stock restored.');
+        _message(
+          kind == SaleReversal.voided
+              ? l10n.saleVoidComplete
+              : l10n.saleRefundComplete,
+        );
       }
-    } on SalesException catch (error) {
-      if (mounted) _message(error.message);
+    } on SalesException {
+      if (mounted) _message(l10n.saleUnknownError);
     } catch (_) {
-      if (mounted) _message('Could not reverse the sale. Please try again.');
+      if (mounted) _message(l10n.saleReverseFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _reprint() async {
+    final l10n = appText(context);
     setState(() => _busy = true);
     try {
       final receipt = await ref
@@ -84,18 +95,18 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
       await ref.read(printerRepositoryProvider).printReceipt(receipt);
       if (!mounted) return;
       _reprintFailed = false;
-      _message('Print job sent.');
-    } on SalesException catch (error) {
-      if (mounted) _message(error.message);
+      _message(l10n.salePrintJobSent);
+    } on SalesException {
+      if (mounted) _message(l10n.saleUnknownError);
     } on PrinterException catch (error) {
       if (mounted) {
         _reprintFailed = true;
-        _message(error.message);
+        _message(error.localizedMessage(l10n));
       }
     } catch (_) {
       if (mounted) {
         _reprintFailed = true;
-        _message('Could not reprint the receipt.');
+        _message(l10n.saleCouldNotReprint);
       }
     } finally {
       if (mounted) {
@@ -116,6 +127,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final details = ref.watch(saleDetailProvider(widget.id));
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
@@ -128,15 +140,11 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  error is SalesException
-                      ? error.message
-                      : 'Could not load transaction.',
-                ),
+                Text(l10n.saleCouldNotLoad),
                 TextButton(
                   onPressed: () =>
                       ref.invalidate(saleDetailProvider(widget.id)),
-                  child: const Text('Retry'),
+                  child: Text(l10n.saleRetry),
                 ),
               ],
             ),
@@ -162,14 +170,20 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Admin estimate', style: PosStyle.cardTitle),
+                        Text(l10n.saleAdminEstimate, style: PosStyle.cardTitle),
                         const SizedBox(height: PosStyle.gap),
-                        PosLabeledMoney('Cost ', pesos(profit.cost)),
-                        PosLabeledMoney('Profit ', pesos(profit.profit)),
                         PosLabeledMoney(
-                          'Margin ',
+                          '${l10n.saleCost} ',
+                          pesos(profit.cost),
+                        ),
+                        PosLabeledMoney(
+                          '${l10n.saleProfit} ',
+                          pesos(profit.profit),
+                        ),
+                        PosLabeledMoney(
+                          '${l10n.saleMargin} ',
                           profit.marginPercent(sale.total) == null
-                              ? 'â€”'
+                              ? '—'
                               : '${profit.marginPercent(sale.total)!.toStringAsFixed(1)}%',
                         ),
                       ],
@@ -182,7 +196,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                     OutlinedButton.icon(
                       onPressed: _sharing ? null : () => _share(receipt),
                       icon: const Icon(Icons.share_outlined),
-                      label: const Text('Share receipt'),
+                      label: Text(l10n.saleShareReceipt),
                     ),
                     if (active && supported)
                       OutlinedButton.icon(
@@ -198,8 +212,10 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                         ),
                         label: Text(
                           connected
-                              ? (_reprintFailed ? 'Retry reprint' : 'Reprint')
-                              : 'Connect printer',
+                              ? (_reprintFailed
+                                    ? l10n.saleRetryReprint
+                                    : l10n.saleReprint)
+                              : l10n.saleConnectPrinter,
                         ),
                       ),
                     if (active) ...[
@@ -207,14 +223,14 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                         onPressed: _busy
                             ? null
                             : () => _reverse(SaleReversal.voided, receipt),
-                        child: const Text('Void sale'),
+                        child: Text(l10n.saleVoid),
                       ),
                       if (admin)
                         OutlinedButton(
                           onPressed: _busy
                               ? null
                               : () => _reverse(SaleReversal.refunded, receipt),
-                          child: const Text('Refund sale'),
+                          child: Text(l10n.saleRefund),
                         ),
                     ],
                   ],

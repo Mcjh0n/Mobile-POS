@@ -111,48 +111,51 @@ class _CashierSearchState extends ConsumerState<_CashierSearch> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      PosStyle.inset,
-      PosStyle.inset,
-      PosStyle.inset,
-      PosStyle.small,
-    ),
-    child: CompositedTransformTarget(
-      link: _link,
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _controller,
-              focusNode: _focus,
-              enabled: !widget.paying,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_outlined),
-                hintText: 'Search name or barcode',
-                suffixIcon: _controller.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: _clear,
-                        tooltip: 'Clear search',
-                      )
-                    : null,
-              ),
-              onChanged: _changed,
-              onSubmitted: _submitBarcode,
-            ),
-          ),
-          const SizedBox(width: PosStyle.small),
-          AppIconButton(
-            tooltip: 'Scan barcode',
-            onPressed: widget.paying ? null : widget.onScan,
-            icon: Icons.qr_code_scanner_outlined,
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final l10n = appText(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        PosStyle.inset,
+        PosStyle.inset,
+        PosStyle.inset,
+        PosStyle.small,
       ),
-    ),
-  );
+      child: CompositedTransformTarget(
+        link: _link,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                focusNode: _focus,
+                enabled: !widget.paying,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_outlined),
+                  hintText: l10n.searchNameOrBarcode,
+                  suffixIcon: _controller.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: _clear,
+                          tooltip: l10n.searchClear,
+                        )
+                      : null,
+                ),
+                onChanged: _changed,
+                onSubmitted: _submitBarcode,
+              ),
+            ),
+            const SizedBox(width: PosStyle.small),
+            AppIconButton(
+              tooltip: l10n.searchScanBarcode,
+              onPressed: widget.paying ? null : widget.onScan,
+              icon: Icons.qr_code_scanner_outlined,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _SearchResultsCard extends ConsumerWidget {
@@ -172,6 +175,7 @@ class _SearchResultsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = appText(context);
     final search = ref.watch(cashierSearchProvider(query));
     final products = search.asData?.value ?? const <Product>[];
 
@@ -183,9 +187,9 @@ class _SearchResultsCard extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       color: AppColors.surface,
       child: search.isLoading && query.isNotEmpty
-          ? const Padding(
+          ? Padding(
               padding: PosStyle.page,
-              child: Center(child: Text('Searching…')),
+              child: Center(child: Text(l10n.searchSearching)),
             )
           : products.isEmpty
           ? Padding(
@@ -195,15 +199,15 @@ class _SearchResultsCard extends ConsumerWidget {
                 children: [
                   Text(
                     search.hasError
-                        ? 'Could not search products.'
-                        : 'No product found',
+                        ? l10n.searchCouldNotFindProducts
+                        : l10n.searchNoProductFound,
                     style: PosStyle.subtitle,
                   ),
                   if (isAdmin)
                     TextButton.icon(
                       onPressed: () => context.push('/inventory/add'),
                       icon: const Icon(Icons.add),
-                      label: const Text('Add product'),
+                      label: Text(l10n.searchAddProduct),
                     ),
                 ],
               ),
@@ -245,7 +249,7 @@ class _SearchResultsCard extends ConsumerWidget {
                         children: [
                           TextSpan(
                             text: product.barcode.isEmpty
-                                ? 'No barcode'
+                                ? l10n.searchNoBarcode
                                 : product.barcode,
                           ),
                           TextSpan(
@@ -270,7 +274,7 @@ class _SearchResultsCard extends ConsumerWidget {
                               width: 48,
                               height: 48,
                             ),
-                            tooltip: 'Add ${product.name}',
+                            tooltip: l10n.searchAddProductNamed(product.name),
                             icon: const Icon(Icons.add_circle_outline),
                             onPressed: () => onAdd(product),
                           ),
@@ -297,17 +301,21 @@ class _StockChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     if (outOfStock) {
-      return const StatusChip(label: 'Out of stock', tone: StatusTone.danger);
+      return StatusChip(label: l10n.searchOutOfStock, tone: StatusTone.danger);
     }
     if (isLow) {
       return PosChip(
-        '$stock in stock · LOW',
+        l10n.searchStockLowCount(stock),
         icon: Icons.warning_amber_outlined,
         tone: PosTone.low,
         uppercase: false,
       );
     }
-    return StatusChip(label: '$stock in stock', tone: StatusTone.success);
+    return StatusChip(
+      label: l10n.searchStockCount(stock),
+      tone: StatusTone.success,
+    );
   }
 }

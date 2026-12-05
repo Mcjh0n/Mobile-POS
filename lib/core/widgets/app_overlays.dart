@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/design_tokens.dart';
+import '../utils/app_text.dart';
 import 'app_button_column.dart';
 import 'app_buttons.dart';
 import 'app_fields.dart';
@@ -168,7 +169,7 @@ class _AppConfirmDialogState extends State<AppConfirmDialog> {
                 : null,
           ),
           AppButton(
-            label: 'Cancel',
+            label: appText(context).cancel,
             kind: AppButtonKind.text,
             onPressed: () => Navigator.pop(context),
           ),
@@ -190,7 +191,10 @@ abstract final class AppSnackbar {
         behavior: SnackBarBehavior.floating,
         action: onUndo == null
             ? null
-            : SnackBarAction(label: 'Undo', onPressed: onUndo),
+            : SnackBarAction(
+                label: appText(context).inventoryUndo,
+                onPressed: onUndo,
+              ),
       ),
     );
   }

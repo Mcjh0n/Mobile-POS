@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
+import '../../../l10n/generated/app_localizations.dart';
+import '../../../l10n/generated/app_localizations_en.dart';
 import '../../../core/auth/auto_lock_activity.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/audit_log.dart';
@@ -55,18 +57,14 @@ class PrinterRepository {
     if (session == null ||
         session.mustChangePin ||
         (admin && !session.isAdmin)) {
-      throw const PrinterException(
-        'You do not have access to this printer action.',
-      );
+      throw const PrinterException(PrinterFailure.noAccess);
     }
     return session;
   }
 
   Future<T> _exclusive<T>(Future<T> Function() action) async {
     if (_busy) {
-      throw const PrinterException(
-        'The printer is busy. Try again in a moment.',
-      );
+      throw const PrinterException(PrinterFailure.busy);
     }
     _busy = true;
     try {
@@ -116,19 +114,15 @@ class PrinterRepository {
 
   Future<void> _requireBluetooth({required bool requestPermission}) async {
     if (!supported) {
-      throw const PrinterException(
-        'Bluetooth printing is available on Android.',
-      );
+      throw const PrinterException(PrinterFailure.androidRequired);
     }
     if (!await _hasPermission() &&
         (!requestPermission ||
             !await PrintBluetoothThermal.isPermissionBluetoothGranted)) {
-      throw const PrinterException(
-        'Allow Nearby devices access for Motor Parts POS in Android app settings.',
-      );
+      throw const PrinterException(PrinterFailure.nearbyPermission);
     }
     if (!await PrintBluetoothThermal.bluetoothEnabled) {
-      throw const PrinterException('Turn on Bluetooth and try again.');
+      throw const PrinterException(PrinterFailure.bluetoothOff);
     }
   }
 
@@ -147,7 +141,7 @@ class PrinterRepository {
         .customSelect('SELECT printer FROM settings WHERE id = 1')
         .getSingle();
     if (!identical(session, _authorize(admin: false))) {
-      throw const PrinterException('Your session changed.');
+      throw const PrinterException(PrinterFailure.sessionChanged);
     }
     return row.readNullable<String>('printer');
   }
@@ -155,7 +149,7 @@ class PrinterRepository {
   Future<void> openPairing() async {
     _authorize(admin: true);
     if (!supported) {
-      throw const PrinterException('Pair printers from an Android device.');
+      throw const PrinterException(PrinterFailure.androidPairing);
     }
     await _platform.invokeMethod<void>('openBluetoothSettings');
   }
@@ -166,21 +160,17 @@ class PrinterRepository {
       await _requireBluetooth(requestPermission: true);
       final paired = await PrintBluetoothThermal.pairedBluetooths;
       if (!paired.any((device) => device.macAdress == address)) {
-        throw const PrinterException(
-          'Pair the printer in Android Bluetooth settings first.',
-        );
+        throw const PrinterException(PrinterFailure.pairFirst);
       }
       if (!identical(session, _authorize())) {
-        throw const PrinterException('Your session changed.');
+        throw const PrinterException(PrinterFailure.sessionChanged);
       }
       if (!await PrintBluetoothThermal.connect(macPrinterAddress: address)) {
-        throw const PrinterException(
-          'Could not connect. Check that the printer is on and try again.',
-        );
+        throw const PrinterException(PrinterFailure.connectionFailed);
       }
       if (!identical(session, _session())) {
         await PrintBluetoothThermal.disconnect;
-        throw const PrinterException('Your session changed.');
+        throw const PrinterException(PrinterFailure.sessionChanged);
       }
       await _db.customStatement(
         'UPDATE settings SET printer = ? WHERE id = 1',
@@ -223,11 +213,16 @@ class PrinterRepository {
   Future<void> printReceipt(Receipt receipt) =>
       _print(() => receiptBytes(receipt));
 
-  Future<void> testPrint(String shopName) =>
-      _print(() => testPrintBytes(shopName));
+  Future<void> testPrint(String shopName, {String languageCode = 'en'}) =>
+      _print(() => testPrintBytes(shopName, languageCode: languageCode));
 
-  Future<void> printRecoveryCode(String shopName, String code) =>
-      _print(() => recoveryCodeBytes(shopName, code));
+  Future<void> printRecoveryCode(
+    String shopName,
+    String code, {
+    String languageCode = 'en',
+  }) => _print(
+    () => recoveryCodeBytes(shopName, code, languageCode: languageCode),
+  );
 
   Future<void> _print(Future<List<int>> Function() buildBytes) async {
     final activityToken = autoLockActivity?.begin();
@@ -236,17 +231,15 @@ class PrinterRepository {
       await _exclusive(() async {
         await _requireBluetooth(requestPermission: false);
         if (!await PrintBluetoothThermal.connectionStatus) {
-          throw const PrinterException('Connect a Bluetooth printer first.');
+          throw const PrinterException(PrinterFailure.connectFirst);
         }
         final bytes = await buildBytes();
         if (!identical(session, _authorize())) {
-          throw const PrinterException('Your session changed.');
+          throw const PrinterException(PrinterFailure.sessionChanged);
         }
         if (!await PrintBluetoothThermal.writeBytes(bytes)) {
           await PrintBluetoothThermal.disconnect;
-          throw const PrinterException(
-            'Could not send the print job. Reconnect the printer and retry.',
-          );
+          throw const PrinterException(PrinterFailure.writeFailed);
         }
       });
     } finally {
@@ -255,8 +248,41 @@ class PrinterRepository {
   }
 }
 
-class PrinterException implements Exception {
-  const PrinterException(this.message);
+enum PrinterFailure {
+  noAccess,
+  busy,
+  androidRequired,
+  nearbyPermission,
+  bluetoothOff,
+  sessionChanged,
+  androidPairing,
+  pairFirst,
+  connectionFailed,
+  connectFirst,
+  writeFailed,
+}
 
-  final String message;
+class PrinterException implements Exception {
+  const PrinterException(this.failure);
+
+  final PrinterFailure failure;
+
+  String get message => localizedMessage(AppLocalizationsEn());
+
+  String localizedMessage(AppLocalizations text) => switch (failure) {
+    PrinterFailure.noAccess => text.printerNoAccess,
+    PrinterFailure.busy => text.printerBusy,
+    PrinterFailure.androidRequired => text.printerAndroidRequired,
+    PrinterFailure.nearbyPermission => text.printerNearbyPermission,
+    PrinterFailure.bluetoothOff => text.printerBluetoothOff,
+    PrinterFailure.sessionChanged => text.sessionChanged,
+    PrinterFailure.androidPairing => text.printerAndroidPairing,
+    PrinterFailure.pairFirst => text.printerPairFirst,
+    PrinterFailure.connectionFailed => text.printerConnectionFailed,
+    PrinterFailure.connectFirst => text.printerConnectBluetooth,
+    PrinterFailure.writeFailed => text.printerWriteFailed,
+  };
+
+  @override
+  String toString() => message;
 }

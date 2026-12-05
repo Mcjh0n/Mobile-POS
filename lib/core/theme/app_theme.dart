@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'design_tokens.dart';
+import '../utils/app_text.dart';
 
 part 'pos_theme_helpers.dart';
 part 'pos_header.dart';

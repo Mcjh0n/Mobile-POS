@@ -102,6 +102,9 @@ void main() {
           'DROP TABLE sale_reversals',
           'DROP INDEX sales_by_date',
           'DROP INDEX sale_items_by_sale',
+          "UPDATE settings SET shop_name = 'Motor Parts POS'",
+          'ALTER TABLE settings DROP COLUMN language_code',
+          'ALTER TABLE settings DROP COLUMN store_template',
           'PRAGMA user_version = 1',
           'ALTER TABLE sales DROP COLUMN receipt_snapshot',
           'ALTER TABLE settings DROP COLUMN phone',
@@ -134,11 +137,14 @@ void main() {
       addTearDown(db.close);
       final settings = await db
           .customSelect(
-            'SELECT shop_name, auto_lock_minutes FROM settings WHERE id = 1',
+            'SELECT shop_name, auto_lock_minutes, language_code, store_template '
+            'FROM settings WHERE id = 1',
           )
           .getSingle();
       expect(settings.read<String>('shop_name'), 'Motor Parts POS');
       expect(settings.read<int>('auto_lock_minutes'), 0);
+      expect(settings.read<String>('language_code'), 'system');
+      expect(settings.read<String>('store_template'), 'auto_motor_parts');
       var updates = 0;
       final sales = SalesRepository(db, () => session, () => updates++);
       session = admin;

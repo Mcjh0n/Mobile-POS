@@ -125,6 +125,17 @@ void main() {
       '#,##0.00',
     );
     expect(excel['Items Sold'].rows.last[3]?.value, isA<FormulaCellValue>());
+    final filipinoExcel = Excel.decodeBytes(
+      await repository.exportRange(range, items: true, languageCode: 'fil'),
+    );
+    expect(
+      filipinoExcel['Items Sold'].rows[8][0]?.value,
+      TextCellValue('Produkto'),
+    );
+    expect(
+      filipinoExcel['Items Sold'].rows[8][2]?.value,
+      TextCellValue('Dami'),
+    );
     final transactionsExcel = Excel.decodeBytes(
       await repository.exportRange(range, items: false),
     );

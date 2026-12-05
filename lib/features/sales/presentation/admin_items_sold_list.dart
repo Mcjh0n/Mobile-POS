@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_fields.dart';
 import '../../../core/widgets/app_overlays.dart';
@@ -43,6 +43,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
     valueListenable: _query,
     builder: (context, query, _) {
+      final l10n = appText(context);
       final ranked = [...widget.data.items]
         ..sort((a, b) {
           final count = b.quantity.compareTo(a.quantity);
@@ -65,36 +66,36 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
         itemBuilder: (context, index) {
           if (ranked.isEmpty) {
             return index == 0
-                ? const Padding(
+                ? Padding(
                     padding: AppSpace.page,
-                    child: AppSectionHeader(title: 'Items sold'),
+                    child: AppSectionHeader(title: l10n.salesItemsSold),
                   )
                 : _empty(
-                    message: 'No items sold in this period.',
+                    message: l10n.salesNoItemsInPeriod,
                     icon: Icons.inventory_2_outlined,
-                    action: 'Change period',
+                    action: l10n.salesChangePeriod,
                     onAction: widget.onPickPeriod,
                   );
           }
-          if (index == 0) return _topFive(ranked);
-          if (index == 1) return _searchField();
-          if (index == 2) return _sortMenu();
+          if (index == 0) return _topFive(context, ranked);
+          if (index == 1) return _searchField(context);
+          if (index == 2) return _sortMenu(context);
           if (index == 3) {
-            return const Padding(
+            return Padding(
               padding: EdgeInsets.fromLTRB(
                 AppSpace.lg,
                 AppSpace.xs,
                 AppSpace.lg,
                 AppSpace.sm,
               ),
-              child: AppSectionHeader(title: 'Items sold'),
+              child: AppSectionHeader(title: l10n.salesItemsSold),
             );
           }
           if (visible.isEmpty) {
             return _empty(
-              message: 'No items match this search.',
+              message: l10n.salesNoItemsMatch,
               icon: Icons.search_off_outlined,
-              action: 'Clear search',
+              action: l10n.salesClearSearch,
               onAction: () {
                 _controller.clear();
                 _query.value = '';
@@ -125,7 +126,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
     }
   }
 
-  Widget _topFive(List<SoldItem> ranked) => Padding(
+  Widget _topFive(BuildContext context, List<SoldItem> ranked) => Padding(
     padding: const EdgeInsets.fromLTRB(
       AppSpace.lg,
       AppSpace.lg,
@@ -136,7 +137,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AppSectionHeader(title: 'Top 5 best sellers'),
+          AppSectionHeader(title: appText(context).salesTopFive),
           const SizedBox(height: AppSpace.md),
           for (final (index, item) in ranked.take(5).indexed) ...[
             Row(
@@ -144,7 +145,10 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
                 Expanded(
                   child: Text(item.name, style: AppType.row, maxLines: 1),
                 ),
-                Text(posCount(item.quantity, 'unit'), style: AppType.secondary),
+                Text(
+                  appText(context).salesUnitCount(item.quantity),
+                  style: AppType.secondary,
+                ),
               ],
             ),
             const SizedBox(height: AppSpace.xs),
@@ -153,7 +157,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
               minHeight: AppSpace.sm,
               borderRadius: AppSpace.pill,
               semanticsLabel:
-                  '${item.name}: ${posCount(item.quantity, 'unit')}',
+                  '${item.name}: ${appText(context).salesUnitCount(item.quantity)}',
             ),
             if (index < 4 && index < ranked.length - 1)
               const SizedBox(height: AppSpace.md),
@@ -163,7 +167,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
     ),
   );
 
-  Widget _searchField() => Padding(
+  Widget _searchField(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(
       AppSpace.lg,
       0,
@@ -171,21 +175,24 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
       AppSpace.sm,
     ),
     child: AppSearchField(
-      label: 'Search by name or barcode',
-      hint: 'Product name or barcode',
+      label: appText(context).salesSearchByNameOrBarcode,
+      hint: appText(context).salesProductNameOrBarcode,
       controller: _controller,
       onChanged: (value) => _query.value = value.trim().toLowerCase(),
     ),
   );
 
-  Widget _sortMenu() => Align(
+  Widget _sortMenu(BuildContext context) => Align(
     alignment: Alignment.centerRight,
     child: PopupMenuButton<_ItemSort>(
-      tooltip: 'Sort items',
+      tooltip: appText(context).salesSortItems,
       onSelected: (value) => setState(() => _sort = value),
       itemBuilder: (_) => [
         for (final option in _ItemSort.values)
-          PopupMenuItem(value: option, child: Text(_sortLabel(option))),
+          PopupMenuItem(
+            value: option,
+            child: Text(_sortLabel(context, option)),
+          ),
       ],
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -197,19 +204,22 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
           children: [
             const Icon(Icons.sort_outlined),
             const SizedBox(width: AppSpace.xs),
-            Text(_sortLabel(_sort)),
+            Text(_sortLabel(context, _sort)),
           ],
         ),
       ),
     ),
   );
 
-  String _sortLabel(_ItemSort value) => switch (value) {
-    _ItemSort.quantity => 'Most sold',
-    _ItemSort.amount => 'Highest sales',
-    _ItemSort.profit => 'Highest profit',
-    _ItemSort.name => 'A to Z',
-  };
+  String _sortLabel(BuildContext context, _ItemSort value) {
+    final l10n = appText(context);
+    return switch (value) {
+      _ItemSort.quantity => l10n.salesMostSold,
+      _ItemSort.amount => l10n.salesHighestSales,
+      _ItemSort.profit => l10n.salesHighestProfit,
+      _ItemSort.name => l10n.salesAlphabetical,
+    };
+  }
 
   Widget _itemCard(SoldItem item) => Padding(
     padding: const EdgeInsets.fromLTRB(
@@ -233,7 +243,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
                 children: [
                   Expanded(child: Text(item.name, style: AppType.row)),
                   AppBadge(
-                    label: posCount(item.quantity, 'unit'),
+                    label: appText(context).countUnits(item.quantity),
                     foreground: AppColors.info,
                     background: AppColors.background,
                   ),
@@ -241,7 +251,10 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
               ),
               if (item.barcode?.isNotEmpty == true) ...[
                 const SizedBox(height: AppSpace.xs),
-                Text('Barcode ${item.barcode}', style: AppType.secondary),
+                Text(
+                  appText(context).salesBarcodeValue(item.barcode!),
+                  style: AppType.secondary,
+                ),
               ],
               const SizedBox(height: AppSpace.sm),
               Row(
@@ -250,7 +263,10 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Sales', style: AppType.secondary),
+                        Text(
+                          appText(context).salesItemSales,
+                          style: AppType.secondary,
+                        ),
                         MoneyText(item.amount),
                       ],
                     ),
@@ -260,7 +276,10 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text('Est. profit', style: AppType.secondary),
+                          Text(
+                            appText(context).salesEstimatedProfit,
+                            style: AppType.secondary,
+                          ),
                           MoneyText(profit),
                         ],
                       ),
@@ -300,9 +319,10 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
   );
 
   Future<void> _showItemTransactions(SoldItem item) async {
+    final l10n = appText(context);
     final receiptId = await AppSheet.show<int>(
       context,
-      title: 'Item transactions',
+      title: l10n.salesItemTransactions,
       aboveDockedNavigation: true,
       builder: (sheetContext) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,7 +341,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
                     style: AppType.row,
                   ),
                   subtitle: Text(
-                    '${sale.cashier} · ${posCount(sale.quantity, 'unit')}',
+                    '${sale.cashier} · ${l10n.salesUnitCount(sale.quantity)}',
                     style: AppType.secondary,
                   ),
                   trailing: MoneyText(sale.amount),

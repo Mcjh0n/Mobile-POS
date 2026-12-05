@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/auth/pin_hash.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
@@ -28,18 +30,6 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
 
   int get _limit => 4;
 
-  String get _title => switch (_stage) {
-    _PinStage.current => 'Current PIN',
-    _PinStage.next => 'New PIN',
-    _PinStage.confirm => 'Confirm new PIN',
-  };
-
-  String get _hint => switch (_stage) {
-    _PinStage.current => 'Enter your current PIN.',
-    _PinStage.next => 'Choose 4 digits other than 1234 or repeated digits.',
-    _PinStage.confirm => 'Enter the new PIN again.',
-  };
-
   void _press(String key) {
     setState(() {
       _error = null;
@@ -58,7 +48,7 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
   Future<void> _continue() async {
     if (_stage == _PinStage.current) {
       if (!PinHash.isValid(_digits)) {
-        setState(() => _error = 'Enter 4 digits.');
+        setState(() => _error = appText(context).changePinEnterFourDigits);
         return;
       }
       setState(() {
@@ -70,15 +60,11 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
     }
     if (_stage == _PinStage.next) {
       if (!PinHash.isFourDigitPin(_digits) || PinHash.isWeak(_digits)) {
-        setState(
-          () => _error = 'Choose 4 digits other than 1234 or repeated digits.',
-        );
+        setState(() => _error = appText(context).changePinChooseNew);
         return;
       }
       if (_digits == _currentPin) {
-        setState(
-          () => _error = 'Choose a PIN different from your current PIN.',
-        );
+        setState(() => _error = appText(context).changePinDifferent);
         return;
       }
       setState(() {
@@ -92,7 +78,7 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
       setState(() {
         _digits = '';
         _stage = _PinStage.next;
-        _error = 'PINs do not match. Enter your new PIN again.';
+        _error = appText(context).changePinEnterAgain;
       });
       return;
     }
@@ -107,17 +93,21 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
           .changeOwnPin(currentPin: _currentPin, newPin: _newPin);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PIN changed successfully.')),
+        SnackBar(content: Text(appText(context).changePinSuccess)),
       );
       context.pop();
     } catch (error) {
       if (mounted) {
         setState(() {
           _digits = '';
-          _error = error is SettingsException
-              ? error.message
-              : 'Could not change the PIN. Please try again.';
-          if (_error!.contains('Incorrect') || _error!.contains('Try again')) {
+          final resetCurrent =
+              error is SettingsException &&
+              (error.message.contains('Incorrect') ||
+                  error.message.contains('Try again'));
+          _error = resetCurrent
+              ? appText(context).changePinIncorrectCurrent
+              : appText(context).changePinFailed;
+          if (resetCurrent) {
             _stage = _PinStage.current;
             _currentPin = '';
             _newPin = '';
@@ -131,6 +121,7 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final capacity = _stage == _PinStage.current ? 6 : 4;
     return Scaffold(
@@ -146,17 +137,27 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Change PIN',
+                      l10n.pinChangeTitle,
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     const SizedBox(height: PosStyle.gap),
-                    Text(_title, style: PosStyle.cardTitle),
+                    Text(switch (_stage) {
+                      _PinStage.current => l10n.changePinCurrent,
+                      _PinStage.next => l10n.pinNew,
+                      _PinStage.confirm => l10n.pinConfirmNew,
+                    }, style: PosStyle.cardTitle),
                     const SizedBox(height: PosStyle.small),
-                    Text(_hint, style: PosStyle.body),
+                    Text(switch (_stage) {
+                      _PinStage.current => l10n.changePinEnterCurrent,
+                      _PinStage.next => l10n.changePinChooseNew,
+                      _PinStage.confirm => l10n.changePinEnterAgain,
+                    }, style: PosStyle.body),
                     const SizedBox(height: PosStyle.gap),
                     Semantics(
-                      label:
-                          '${_digits.length} of $capacity PIN digits entered',
+                      label: l10n.pinDigitsEnteredTotal(
+                        _digits.length,
+                        capacity,
+                      ),
                       excludeSemantics: true,
                       child: Text(
                         List.generate(
@@ -179,7 +180,9 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
                           _busy || _digits.length < 4 || _digits.length > _limit
                           ? null
                           : _continue,
-                      child: Text(_busy ? 'Please wait…' : 'Continue'),
+                      child: Text(
+                        _busy ? l10n.pleaseWait : l10n.recoveryContinue,
+                      ),
                     ),
                   ],
                 ),

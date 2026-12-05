@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
+import '../utils/app_text.dart';
 
 class PinKeypad extends StatefulWidget {
   const PinKeypad({
@@ -78,9 +79,9 @@ class _PinKeypadState extends State<PinKeypad> {
                       overlayColor: PosStyle.blueTint,
                     ),
                     child: switch (key) {
-                      'clear' => const Text('Clear'),
-                      'backspace' => const Tooltip(
-                        message: 'Backspace',
+                      'clear' => Text(appText(context).pinClear),
+                      'backspace' => Tooltip(
+                        message: appText(context).pinBackspace,
                         child: Icon(Icons.backspace_outlined),
                       ),
                       _ => Text(key, style: PosStyle.pinDigit),

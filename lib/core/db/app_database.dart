@@ -2,19 +2,20 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart';
 
+import '../config/store_template.dart';
 import '../auth/pin_hash.dart';
 import '../../features/cashier/domain/receipt.dart';
 
 enum UserRole { admin, cashier }
 
-const defaultShopName = 'Motor Parts POS';
+const defaultShopName = 'My shop';
 
 class AppDatabase extends GeneratedDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -47,6 +48,7 @@ class AppDatabase extends GeneratedDatabase {
         await _addItemDiscounts();
         await _addExpenseSchema();
         await _addInventoryDisplaySettings();
+        await _addLanguageAndTemplateSettings();
       });
     },
     onUpgrade: (_, from, to) async {
@@ -65,6 +67,7 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 11) await _addItemDiscounts();
         if (from < 12) await _addExpenseSchema();
         if (from < 13) await _addInventoryDisplaySettings();
+        if (from < 14) await _addLanguageAndTemplateSettings();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -98,6 +101,15 @@ class AppDatabase extends GeneratedDatabase {
         'DEFAULT 1 CHECK($column IN (0,1))',
       );
     }
+  }
+
+  Future<void> _addLanguageAndTemplateSettings() async {
+    await customStatement(
+      "ALTER TABLE settings ADD COLUMN language_code TEXT NOT NULL DEFAULT 'system'",
+    );
+    await customStatement(
+      "ALTER TABLE settings ADD COLUMN store_template TEXT NOT NULL DEFAULT 'auto_motor_parts'",
+    );
   }
 
   Future<void> _addExpenseSchema() async {
@@ -539,22 +551,7 @@ const _schema = [
   ''',
 ];
 
-const defaultProductCategories = [
-  'Engine',
-  'Transmission and Drive',
-  'Brakes',
-  'Tires and Wheels',
-  'Electrical and Battery',
-  'Lights and Bulbs',
-  'Suspension',
-  'Filters',
-  'Oils and Lubricants',
-  'Body and Frame',
-  'Cables and Controls',
-  'Accessories',
-  'Tools',
-  'Others',
-];
+const defaultProductCategories = defaultMotorPartsCategories;
 
 String canonicalCategoryName(String original) {
   final normalized = original.trim().toLowerCase();

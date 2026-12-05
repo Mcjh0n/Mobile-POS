@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_fields.dart';
 import '../../../core/widgets/app_surfaces.dart';
@@ -57,6 +58,7 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
   }
 
   Widget _buildTransactions(String query) {
+    final l10n = appText(context);
     final needle = query.trim().replaceFirst(RegExp(r'^#'), '');
     final visible = widget.data.transactions
         .where((sale) => sale.id.toString().contains(needle))
@@ -74,8 +76,8 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
     }
     const leadingCount = 4;
     final empty = widget.data.transactions.isEmpty
-        ? 'No transactions in this period.'
-        : 'No receipts match this search.';
+        ? l10n.salesNoTransactionsInPeriod
+        : l10n.salesNoReceiptsMatch;
     return SliverList.builder(
       itemCount: leadingCount + (rows.isEmpty ? 1 : rows.length),
       itemBuilder: (context, index) {
@@ -110,8 +112,8 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
               AppSpace.md,
             ),
             child: AppSearchField(
-              label: 'Search receipt number',
-              hint: 'Receipt number',
+              label: l10n.salesReceiptNumberSearchLabel,
+              hint: l10n.salesReceiptNumberSearchHint,
               controller: _searchController,
               onChanged: (value) => _search.value = value.trim().toLowerCase(),
             ),
@@ -127,7 +129,10 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
             ),
             child: Semantics(
               header: true,
-              child: Text('Transactions', style: AppType.section),
+              child: Text(
+                l10n.salesTransactionsHeading,
+                style: AppType.section,
+              ),
             ),
           );
         }
@@ -167,17 +172,22 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
   }
 
   Widget _trendCard() {
+    final l10n = appText(context);
     final profit = widget.data.adminProfit;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AppSectionHeader(title: 'Sales trend'),
+          AppSectionHeader(title: l10n.salesTrend),
           if (profit != null) ...[
             const SizedBox(height: AppSpace.md),
             AppSegmentedControl<int>(
-              label: 'Chart metric',
-              options: const {0: 'Sales', 1: 'Profit', 2: 'Expenses'},
+              label: l10n.salesChartMetric,
+              options: {
+                0: l10n.salesMetricSales,
+                1: l10n.salesMetricProfit,
+                2: l10n.salesMetricExpenses,
+              },
               value: _chartMode,
               onChanged: (value) => setState(() => _chartMode = value),
             ),
@@ -222,8 +232,8 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
                   },
             child: Text(
               widget.data.transactions.isEmpty
-                  ? 'Change period'
-                  : 'Clear search',
+                  ? appText(context).salesChangePeriod
+                  : appText(context).salesClearSearch,
             ),
           ),
         ],

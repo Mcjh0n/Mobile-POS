@@ -28,97 +28,100 @@ class PosHeader extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => AnnotatedRegion(
-    value: PosStyle.overlay,
-    child: ClipRRect(
-      borderRadius: PosStyle.headerRadius,
-      child: CustomPaint(
-        painter: const _HeaderCircles(),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: full
-                ? PosStyle.page
-                : EdgeInsets.symmetric(
-                    horizontal: PosStyle.inset,
-                    vertical: bottom == null ? PosStyle.ring : PosStyle.inset,
-                  ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    if (full || showMark)
-                      Container(
-                        width: PosStyle.target,
-                        height: PosStyle.target,
-                        decoration: const BoxDecoration(
-                          color: PosStyle.glass,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          _avatarInitial,
-                          maxLines: 1,
-                          style: PosStyle.cardTitle.copyWith(
-                            color: PosStyle.white,
+  Widget build(BuildContext context) {
+    final l10n = appText(context);
+    return AnnotatedRegion(
+      value: PosStyle.overlay,
+      child: ClipRRect(
+        borderRadius: PosStyle.headerRadius,
+        child: CustomPaint(
+          painter: const _HeaderCircles(),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: full
+                  ? PosStyle.page
+                  : EdgeInsets.symmetric(
+                      horizontal: PosStyle.inset,
+                      vertical: bottom == null ? PosStyle.ring : PosStyle.inset,
+                    ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      if (full || showMark)
+                        Container(
+                          width: PosStyle.target,
+                          height: PosStyle.target,
+                          decoration: const BoxDecoration(
+                            color: PosStyle.glass,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            _avatarInitial,
+                            maxLines: 1,
+                            style: PosStyle.cardTitle.copyWith(
+                              color: PosStyle.white,
+                            ),
                           ),
                         ),
-                      ),
-                    if (full || showMark) const SizedBox(width: PosStyle.gap),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            user == null
-                                ? shop
-                                : full
-                                ? 'Hi, $user!'
-                                : 'Hi, $user! · $shop',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                (full ? PosStyle.greeting : PosStyle.rowTitle)
-                                    .copyWith(color: PosStyle.white),
-                          ),
-                          if (user != null && full)
+                      if (full || showMark) const SizedBox(width: PosStyle.gap),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              shop,
+                              user == null
+                                  ? shop
+                                  : full
+                                  ? l10n.headerGreeting(user!)
+                                  : l10n.headerGreetingWithShop(user!, shop),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: PosStyle.body.copyWith(
-                                color: PosStyle.headerText,
-                              ),
+                              style:
+                                  (full ? PosStyle.greeting : PosStyle.rowTitle)
+                                      .copyWith(color: PosStyle.white),
                             ),
-                        ],
-                      ),
-                    ),
-                    if (onAlerts != null)
-                      IconButton(
-                        tooltip: 'Low stock alerts',
-                        onPressed: onAlerts,
-                        style: IconButton.styleFrom(
-                          backgroundColor: PosStyle.glass,
-                          foregroundColor: PosStyle.white,
-                          minimumSize: const Size.square(PosStyle.target),
+                            if (user != null && full)
+                              Text(
+                                shop,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: PosStyle.body.copyWith(
+                                  color: PosStyle.headerText,
+                                ),
+                              ),
+                          ],
                         ),
-                        icon: const Icon(Icons.notifications_none_outlined),
                       ),
-                    ?action,
+                      if (onAlerts != null)
+                        IconButton(
+                          tooltip: l10n.lowStockAlerts,
+                          onPressed: onAlerts,
+                          style: IconButton.styleFrom(
+                            backgroundColor: PosStyle.glass,
+                            foregroundColor: PosStyle.white,
+                            minimumSize: const Size.square(PosStyle.target),
+                          ),
+                          icon: const Icon(Icons.notifications_none_outlined),
+                        ),
+                      ?action,
+                    ],
+                  ),
+                  if (bottom != null) ...[
+                    const SizedBox(height: PosStyle.gap),
+                    bottom!,
                   ],
-                ),
-                if (bottom != null) ...[
-                  const SizedBox(height: PosStyle.gap),
-                  bottom!,
                 ],
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 EdgeInsets posPagePadding(

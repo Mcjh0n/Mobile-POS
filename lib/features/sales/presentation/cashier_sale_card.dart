@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_surfaces.dart';
+import '../domain/sales_report.dart';
 import '../domain/sales_range.dart';
 
 class CashierSaleCard extends StatelessWidget {
@@ -14,6 +15,12 @@ class CashierSaleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
+    final reversalLabel = switch (sale.reversal) {
+      SaleReversal.voided => l10n.saleVoided,
+      SaleReversal.refunded => l10n.saleRefunded,
+      null => l10n.salesPaidStatus,
+    };
     final time = MaterialLocalizations.of(context)
         .formatTimeOfDay(TimeOfDay.fromDateTime(sale.createdAt));
     final date = MaterialLocalizations.of(context)
@@ -38,7 +45,7 @@ class CashierSaleCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Receipt #${sale.id}', style: AppType.row),
+                    Text(l10n.salesReceiptNumber(sale.id), style: AppType.row),
                     const SizedBox(height: AppSpace.xs),
                     Text(
                       '$date · $time · ${sale.cashier}',
@@ -50,13 +57,13 @@ class CashierSaleCard extends StatelessWidget {
                       runSpacing: AppSpace.xs,
                       children: [
                         StatusChip(
-                          label: sale.reversal?.label ?? 'Paid',
+                          label: reversalLabel,
                           tone: sale.reversal == null
                               ? StatusTone.success
                               : StatusTone.danger,
                         ),
                         AppBadge(
-                          label: posCount(sale.quantity, 'item'),
+                          label: l10n.salesItemCount(sale.quantity),
                           foreground: AppColors.secondary,
                           background: AppColors.background,
                         ),

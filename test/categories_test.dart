@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/auth/route_access.dart';
+import 'package:pos_mobile/core/config/store_template.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/core/db/database_provider.dart';
 import 'package:pos_mobile/core/theme/app_theme.dart';
@@ -82,11 +83,14 @@ void main() {
 
     final settings = await db
         .customSelect(
-          'SELECT shop_name, auto_lock_minutes FROM settings WHERE id = 1',
+          'SELECT shop_name, auto_lock_minutes, language_code, store_template '
+          'FROM settings WHERE id = 1',
         )
         .getSingle();
     expect(settings.read<String>('shop_name'), 'Legacy shop');
     expect(settings.read<int>('auto_lock_minutes'), 0);
+    expect(settings.read<String>('language_code'), 'system');
+    expect(settings.read<String>('store_template'), 'auto_motor_parts');
 
     final products = await db
         .customSelect(
@@ -204,6 +208,38 @@ void main() {
     },
   );
 
+  test('template application adds missing categories without changing existing data', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final categories = CategoryRepository(db, () => _admin, () {});
+    final custom = await categories.create('Paint');
+    await categories.setActive(custom.id, false);
+    final before = await categories.list(includeInactive: true);
+
+    await categories.applyStoreTemplate(StoreTemplate.hardware);
+
+    final after = await categories.list(includeInactive: true);
+    for (final category in before) {
+      final preserved = after.singleWhere((value) => value.id == category.id);
+      expect(preserved.name, category.name);
+      expect(preserved.isActive, category.isActive);
+      expect(preserved.isDefault, category.isDefault);
+    }
+    final paint = after.singleWhere((category) => category.id == custom.id);
+    expect(paint.name, 'Paint');
+    expect(paint.isActive, isFalse);
+    expect(paint.isDefault, isFalse);
+    expect(after.map((category) => category.name), contains('Hand Tools'));
+    expect(after.where((category) => category.name == 'Paint'), hasLength(1));
+    expect(
+      (await db
+              .customSelect('SELECT store_template FROM settings WHERE id = 1')
+              .getSingle())
+          .read<String>('store_template'),
+      StoreTemplate.hardware.id,
+    );
+  });
+
   test('Excel import requires an unknown-category choice and supports both choices', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -268,6 +304,22 @@ void main() {
     expect(workbook.tables.keys, containsAll(['Sheet1', 'Categories']));
     expect(workbook['Categories'].rows[1][0]?.value, TextCellValue('Brakes'));
     expect(workbook['Categories'].rows[2][1]?.value, TextCellValue('Hidden'));
+  });
+
+  test('inventory export labels follow the selected language', () {
+    final workbook = Excel.decodeBytes(
+      exportInventoryWorkbook(
+        const [],
+        categories: const [(name: 'Brake Parts', active: true)],
+        languageCode: 'fil',
+      ),
+    );
+    expect(workbook['Sheet1'].rows.first[0]?.value, TextCellValue('Produkto'));
+    expect(
+      workbook['Categories'].rows.first[0]?.value,
+      TextCellValue('Kategorya'),
+    );
+    expect(workbook['Categories'].rows[1][1]?.value, TextCellValue('Aktibo'));
   });
 
   testWidgets('category picker searches and selects a category', (

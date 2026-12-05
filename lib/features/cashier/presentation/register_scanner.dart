@@ -106,11 +106,12 @@ class _CashierScannerState extends State<_CashierScanner>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     if (_permissionDenied) {
       return Scaffold(
         backgroundColor: PosStyle.scannerBackdrop,
         appBar: AppBar(
-          title: Text(widget.shopName),
+          title: Text(localizedShopName(context, widget.shopName)),
           backgroundColor: PosStyle.transparent,
           foregroundColor: PosStyle.scannerOnBackdrop,
         ),
@@ -127,8 +128,8 @@ class _CashierScannerState extends State<_CashierScanner>
                     size: 64,
                   ),
                   const SizedBox(height: PosStyle.gap),
-                  const Text(
-                    'Camera permission is required to scan barcodes.',
+                  Text(
+                    l10n.scannerPermissionRequired,
                     style: TextStyle(
                       color: PosStyle.scannerOnBackdrop,
                       fontSize: 16,
@@ -142,7 +143,7 @@ class _CashierScannerState extends State<_CashierScanner>
                       // so just pop back
                       Navigator.of(context).pop();
                     },
-                    child: const Text('Back to search'),
+                    child: Text(l10n.scannerBackToSearch),
                   ),
                 ],
               ),
@@ -162,18 +163,18 @@ class _CashierScannerState extends State<_CashierScanner>
               child: MobileScanner(
                 controller: _camera,
                 onDetect: (capture) => unawaited(_detect(capture)),
-                errorBuilder: (_, error) {
+                errorBuilder: (context, error) {
                   if (error.errorCode ==
                       MobileScannerErrorCode.permissionDenied) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) setState(() => _permissionDenied = true);
                     });
                   }
-                  return const Center(
+                  return Center(
                     child: Padding(
-                      padding: EdgeInsets.all(PosStyle.inset),
+                      padding: const EdgeInsets.all(PosStyle.inset),
                       child: Text(
-                        'Camera unavailable. Go back to search by barcode.',
+                        l10n.scannerCameraUnavailable,
                         style: TextStyle(color: PosStyle.scannerOnBackdrop),
                         textAlign: TextAlign.center,
                       ),
@@ -214,7 +215,7 @@ class _CashierScannerState extends State<_CashierScanner>
                         foregroundColor: PosStyle.scannerOnBackdrop,
                       ),
                       icon: const Icon(Icons.close),
-                      tooltip: 'Close scanner',
+                      tooltip: l10n.scannerClose,
                     ),
                     Expanded(
                       child: DecoratedBox(
@@ -225,7 +226,7 @@ class _CashierScannerState extends State<_CashierScanner>
                         child: Padding(
                           padding: const EdgeInsets.all(AppSpace.sm),
                           child: Text(
-                            widget.shopName,
+                            localizedShopName(context, widget.shopName),
                             style: AppType.row.copyWith(
                               color: AppColors.surface,
                             ),
@@ -241,7 +242,7 @@ class _CashierScannerState extends State<_CashierScanner>
                         foregroundColor: PosStyle.scannerOnBackdrop,
                       ),
                       icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
-                      tooltip: 'Toggle torch',
+                      tooltip: l10n.scannerToggleTorch,
                     ),
                   ],
                 ),

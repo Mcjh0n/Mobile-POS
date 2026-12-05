@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/stock_repository.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_text.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
 import 'inventory_error.dart';
@@ -27,10 +28,14 @@ Future<StockChange?> openQuickAddStock(
         SnackBar(
           duration: const Duration(seconds: 8),
           content: Text(
-            'Added ${change.quantity} to ${change.productName} (now ${change.stock})',
+            appText(context).inventoryStockAddedMessage(
+              change.quantity,
+              change.productName,
+              change.stock,
+            ),
           ),
           action: SnackBarAction(
-            label: 'Undo',
+            label: appText(context).inventoryUndo,
             onPressed: () => _undoRestock(context, ref, change.logId),
           ),
         ),
@@ -52,7 +57,8 @@ Future<void> _undoRestock(
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Restock undone for ${change.productName} (now ${change.stock})',
+          appText(context)
+              .inventoryStockUndoMessage(change.productName, change.stock),
         ),
       ),
     );
@@ -85,12 +91,12 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
       _amount <= StockRepository.maxStock - widget.product.stock;
 
   String? get _inputHint {
-    if (_amount == 0) return 'Choose or enter an amount to continue.';
+    if (_amount == 0) return appText(context).inventoryStockAmountPrompt;
     if (_amount > StockRepository.maxStock) {
-      return 'Enter no more than 100,000 units.';
+      return appText(context).inventoryMaxStockQuantity;
     }
     if (_amount > StockRepository.maxStock - widget.product.stock) {
-      return 'Stock cannot exceed 100,000 units.';
+      return appText(context).inventoryStockLimitReached;
     }
     return null;
   }
@@ -112,11 +118,11 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
   Future<void> _save() async {
     final amount = _amount;
     if (amount < 1 || amount > StockRepository.maxStock) {
-      setState(() => _error = 'Enter a quantity from 1 to 100,000.');
+      setState(() => _error = appText(context).inventoryStockQuantityRange);
       return;
     }
     if (amount > StockRepository.maxStock - widget.product.stock) {
-      setState(() => _error = 'Stock cannot exceed 100,000 units.');
+      setState(() => _error = appText(context).inventoryStockLimitReached);
       return;
     }
     if (amount > 1000) {
@@ -124,16 +130,19 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
-          title: const Text('Confirm large restock'),
-          content: Text('Add $amount units to ${widget.product.name}?'),
+          title: Text(appText(context).inventoryConfirmLargeRestock),
+          content: Text(
+            appText(context)
+                .inventoryConfirmRestockName(amount, widget.product.name),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text(appText(context).inventoryCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm restock'),
+              child: Text(appText(context).inventoryConfirmRestock),
             ),
           ],
         ),
@@ -144,9 +153,12 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
     int? newCost;
     if (_newCost.text.trim().isNotEmpty) {
       try {
-        newCost = centavosFromPesoInput(_newCost.text.trim(), label: 'Cost');
-      } on FormatException catch (error) {
-        setState(() => _error = error.message);
+        newCost = centavosFromPesoInput(
+          _newCost.text.trim(),
+          label: appText(context).inventoryCostPrice,
+        );
+      } on FormatException {
+        setState(() => _error = appText(context).inventoryInvalidCostPrice);
         return;
       }
     }
@@ -197,7 +209,10 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
           children: [
             Text(widget.product.name, style: PosStyle.section),
             const SizedBox(height: PosStyle.small),
-            Text('Now: ${widget.product.stock}', style: PosStyle.subtitle),
+            Text(
+              appText(context).inventoryNowStock(widget.product.stock),
+              style: PosStyle.subtitle,
+            ),
             const SizedBox(height: PosStyle.gap),
             Wrap(
               spacing: PosStyle.small,
@@ -215,7 +230,7 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton.filledTonal(
-                  tooltip: 'Decrease quantity',
+                  tooltip: appText(context).inventoryDecreaseQuantity,
                   onPressed: _saving || _amount == 0 ? null : () => _add(-1),
                   icon: const Icon(Icons.remove),
                   constraints: const BoxConstraints.tightFor(
@@ -228,7 +243,10 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
                   width: 112,
                   child: Column(
                     children: [
-                      Text('Quantity', style: PosStyle.fieldLabel),
+                      Text(
+                        appText(context).inventoryQuantity,
+                        style: PosStyle.fieldLabel,
+                      ),
                       const SizedBox(height: PosStyle.ring),
                       TextField(
                         controller: _quantity,
@@ -249,7 +267,7 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
                 ),
                 const SizedBox(width: PosStyle.gap),
                 IconButton.filledTonal(
-                  tooltip: 'Increase quantity',
+                  tooltip: appText(context).inventoryIncreaseQuantity,
                   onPressed: _saving ? null : () => _add(1),
                   icon: const Icon(Icons.add),
                   constraints: const BoxConstraints.tightFor(
@@ -267,29 +285,35 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
             ),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('Add note'),
+              title: Text(appText(context).inventoryAddNote),
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('Note', style: PosStyle.fieldLabel),
+                  child: Text(
+                    appText(context).inventoryNote,
+                    style: PosStyle.fieldLabel,
+                  ),
                 ),
                 TextField(
                   controller: _note,
                   enabled: !_saving,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    hintText: 'Supplier or delivery receipt',
+                  decoration: InputDecoration(
+                    hintText: appText(context).inventorySupplierReceiptHint,
                   ),
                 ),
               ],
             ),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('Update cost price'),
+              title: Text(appText(context).inventoryUpdateCostPrice),
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('New cost price', style: PosStyle.fieldLabel),
+                  child: Text(
+                    appText(context).inventoryNewCostPrice,
+                    style: PosStyle.fieldLabel,
+                  ),
                 ),
                 TextField(
                   controller: _newCost,
@@ -306,13 +330,13 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
                   onChanged: (_) => setState(() => _error = null),
                 ),
                 if (differs)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(
                       top: PosStyle.small,
                       bottom: PosStyle.gap,
                     ),
                     child: PosChip(
-                      'New cost differs from the current cost.',
+                      appText(context).inventoryRestockCostDiffers,
                       tone: PosTone.low,
                       icon: Icons.warning_amber_outlined,
                       uppercase: false,
@@ -327,7 +351,11 @@ class _QuickAddStockSheetState extends ConsumerState<QuickAddStockSheet> {
             const SizedBox(height: PosStyle.gap),
             FilledButton(
               onPressed: _saving || !_validStock ? null : _save,
-              child: Text(_saving ? 'Saving…' : 'Add $_amount stock'),
+              child: Text(
+                _saving
+                    ? appText(context).saving
+                    : appText(context).inventoryAddStockAmount(_amount),
+              ),
             ),
           ],
         ),

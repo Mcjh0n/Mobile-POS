@@ -49,7 +49,7 @@ class _RegisterCart extends StatelessWidget {
       return Column(
         children: [
           search,
-          Expanded(child: cart.isEmpty ? _empty() : _list()),
+          Expanded(child: cart.isEmpty ? _empty(context) : _list()),
           _RegisterSummary(
             totals: totals,
             compact: compact,
@@ -65,37 +65,40 @@ class _RegisterCart extends StatelessWidget {
     },
   );
 
-  Widget _empty() => Center(
-    child: ListView(
-      shrinkWrap: true,
-      padding: AppSpace.page,
-      children: [
-        const Icon(
-          Icons.shopping_cart_outlined,
-          size: AppSpace.xxl,
-          color: AppColors.secondary,
-        ),
-        const SizedBox(height: AppSpace.sm),
-        Text(
-          'Cart is empty',
-          style: AppType.section,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: AppSpace.xs),
-        Text(
-          'Scan or search a product to start a sale.',
-          style: AppType.secondary,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: AppSpace.md),
-        AppButton(
-          label: 'Scan an item',
-          kind: AppButtonKind.secondary,
-          onPressed: onScan,
-        ),
-      ],
-    ),
-  );
+  Widget _empty(BuildContext context) {
+    final l10n = appText(context);
+    return Center(
+      child: ListView(
+        shrinkWrap: true,
+        padding: AppSpace.page,
+        children: [
+          const Icon(
+            Icons.shopping_cart_outlined,
+            size: AppSpace.xxl,
+            color: AppColors.secondary,
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            l10n.registerCartEmpty,
+            style: AppType.section,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            l10n.registerScanSearch,
+            style: AppType.secondary,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpace.md),
+          AppButton(
+            label: l10n.registerScanItem,
+            kind: AppButtonKind.secondary,
+            onPressed: onScan,
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _list() => ListView.builder(
     controller: controller,
@@ -105,14 +108,18 @@ class _RegisterCart extends StatelessWidget {
     ),
     itemCount: order.length + 1,
     itemBuilder: (context, index) {
+      final l10n = appText(context);
       if (index == 0) {
         return Row(
           children: [
             Expanded(
-              child: Text('Cart (${cart.length})', style: AppType.section),
+              child: Text(
+                l10n.registerCartCount(cart.length),
+                style: AppType.section,
+              ),
             ),
             AppButton(
-              label: 'Clear',
+              label: l10n.registerClear,
               kind: AppButtonKind.text,
               onPressed: paying ? null : onClear,
             ),
@@ -182,14 +189,15 @@ class _RegisterSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final total = totals.total;
     final canPay = !paying && hasItems && total != null && total >= 0;
     final reason = paying
-        ? 'Saving sale…'
+        ? l10n.registerSavingSale
         : !hasItems
-        ? 'Add an item to enable payment.'
+        ? l10n.registerAddItemToEnable
         : total == null
-        ? 'Review the cart total and discount.'
+        ? l10n.registerReviewTotal
         : null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -210,7 +218,9 @@ class _RegisterSummary extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: discountLabel != null
                       ? InputChip(
-                          label: Text('Discount $discountLabel'),
+                          label: Text(
+                            l10n.registerDiscountLabel(discountLabel!),
+                          ),
                           onPressed: paying ? null : onDiscount,
                           deleteIcon: const Icon(
                             Icons.close,
@@ -220,7 +230,7 @@ class _RegisterSummary extends StatelessWidget {
                           backgroundColor: AppColors.infoSurface,
                         )
                       : AppButton(
-                          label: 'Add discount',
+                          label: l10n.registerAddDiscount,
                           icon: Icons.percent_outlined,
                           kind: AppButtonKind.secondary,
                           onPressed: paying ? null : onDiscount,
@@ -228,15 +238,18 @@ class _RegisterSummary extends StatelessWidget {
                 ),
               if (hasItems) const SizedBox(height: AppSpace.sm),
               if (totals.subtotal case final subtotal?)
-                _totalRow('Subtotal', subtotal),
+                _totalRow(l10n.registerSubtotal, subtotal),
               if ((totals.discount ?? 0) > 0)
-                _totalRow('Discount', -totals.discount!),
-              if (total != null) _totalRow('Total', total, prominent: true),
+                _totalRow(l10n.registerDiscount, -totals.discount!),
+              if (total != null)
+                _totalRow(l10n.registerTotal, total, prominent: true),
               if (reason != null) Text(reason, style: AppType.secondary),
               const SizedBox(height: AppSpace.sm),
             ],
             AppButton(
-              label: total == null ? 'Pay' : 'Pay ${pesos(total)}',
+              label: total == null
+                  ? l10n.registerPay
+                  : l10n.registerPayAmount(pesos(total)),
               large: true,
               onPressed: canPay
                   ? () => onPay(total, totals.discount ?? 0)

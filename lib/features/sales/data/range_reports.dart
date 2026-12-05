@@ -420,7 +420,12 @@ extension SalesDateReporting on SalesRepository {
     return [for (final item in builders.values) item.build()];
   }
 
-  Future<Uint8List> exportRange(SalesRange range, {required bool items}) async {
+  Future<Uint8List> exportRange(
+    SalesRange range, {
+    required bool items,
+    String languageCode = 'en',
+  }) async {
+    final l10n = lookupAppLocalizations(Locale(languageCode));
     final session = _authorize(admin: true);
     final report = await rangeReport(range);
     _checkSession(session);
@@ -440,54 +445,54 @@ extension SalesDateReporting on SalesRepository {
     workbook.rename('Sheet1', name);
     final sheet = workbook[name];
     sheet.appendRow([
-      TextCellValue('Period'),
-      TextCellValue('${isoDay(report.start)} to ${isoDay(range.end)}'),
-    ]);
-    sheet.appendRow([
-      TextCellValue('Net sales (PHP)'),
-      excelPesos(report.total),
-    ]);
-    sheet.appendRow([
-      TextCellValue('Estimated profit'),
+      TextCellValue(l10n.salesExportPeriod),
       TextCellValue(
-        'Estimated profit; excludes rent, salaries and other expenses',
+        l10n.salesExportFromTo(isoDay(report.start), isoDay(range.end)),
       ),
     ]);
     sheet.appendRow([
-      TextCellValue('Est. cost (PHP)'),
+      TextCellValue(l10n.salesExportNetSales),
+      excelPesos(report.total),
+    ]);
+    sheet.appendRow([
+      TextCellValue(l10n.salesExportEstimatedProfit),
+      TextCellValue(l10n.salesExportProfitNote),
+    ]);
+    sheet.appendRow([
+      TextCellValue(l10n.salesExportEstimatedCost),
       excelPesos(profit.cost),
     ]);
     sheet.appendRow([
-      TextCellValue('Est. profit (PHP)'),
+      TextCellValue(l10n.salesExportEstimatedProfitPhp),
       excelPesos(profit.profit),
     ]);
     sheet.appendRow([
-      TextCellValue('Margin (%)'),
+      TextCellValue(l10n.salesExportMargin),
       DoubleCellValue(report.total == 0 ? 0 : profit.profit / report.total),
     ]);
     if (items) {
       sheet.appendRow([
-        TextCellValue('Units sold'),
+        TextCellValue(l10n.salesExportUnitsSold),
         IntCellValue(report.quantity),
       ]);
       sheet.appendRow([
-        TextCellValue('Different products'),
+        TextCellValue(l10n.salesExportDifferentProducts),
         IntCellValue(report.items.length),
       ]);
       const headerRow = 8;
       const firstDataRow = 9;
       sheet.appendRow(
         _headers([
-          'Product',
-          'Barcode',
-          'Quantity',
-          'Amount (PHP)',
-          'Cost (PHP)',
-          'Profit (PHP)',
-          'Margin (%)',
-          'Gross (PHP)',
-          'Item discount (PHP)',
-          'Net (PHP)',
+          l10n.exportProduct,
+          l10n.exportBarcode,
+          l10n.salesExportQuantity,
+          l10n.salesExportAmount,
+          l10n.salesExportCost,
+          l10n.salesExportProfit,
+          l10n.salesExportMargin,
+          l10n.salesExportGross,
+          l10n.salesExportItemDiscount,
+          l10n.salesExportNet,
         ]),
       );
       for (final item in report.items) {
@@ -507,7 +512,7 @@ extension SalesDateReporting on SalesRepository {
       }
       final totalRow = firstDataRow + report.items.length;
       sheet.appendRow([
-        TextCellValue('TOTAL'),
+        TextCellValue(l10n.exportTotal),
         null,
         excelSum(2, firstDataRow, totalRow - 1),
         excelSum(3, firstDataRow, totalRow - 1),
@@ -541,26 +546,26 @@ extension SalesDateReporting on SalesRepository {
     const headerRow = 9;
     const firstDataRow = 10;
     sheet.appendRow([
-      TextCellValue('Completed transactions'),
+      TextCellValue(l10n.salesExportCompletedTransactions),
       IntCellValue(report.count),
     ]);
     sheet.appendRow([
-      TextCellValue('Expenses (PHP)'),
+      TextCellValue(l10n.salesExportExpenses),
       excelPesos(expenseTotal),
     ]);
     sheet.appendRow([
-      TextCellValue('Net after expenses (PHP)'),
+      TextCellValue(l10n.salesExportNetAfterExpenses),
       excelPesos(profit.profit - expenseTotal),
     ]);
     sheet.appendRow([]);
     sheet.appendRow(
       _headers([
-        'Chart period start',
-        'Amount (PHP)',
-        'Completed transactions',
-        'Cost (PHP)',
-        'Profit (PHP)',
-        'Margin (%)',
+        l10n.salesExportChartPeriodStart,
+        l10n.salesExportAmount,
+        l10n.salesExportCompletedTransactions,
+        l10n.salesExportCost,
+        l10n.salesExportProfit,
+        l10n.salesExportMargin,
       ]),
     );
     for (final bucket in report.buckets) {
@@ -580,7 +585,7 @@ extension SalesDateReporting on SalesRepository {
     }
     final totalRow = firstDataRow + report.buckets.length;
     sheet.appendRow([
-      TextCellValue('TOTAL'),
+      TextCellValue(l10n.exportTotal),
       excelSum(1, firstDataRow, totalRow - 1),
       excelSum(2, firstDataRow, totalRow - 1),
       excelPesos(profit.cost),
@@ -602,21 +607,21 @@ extension SalesDateReporting on SalesRepository {
     final transactions = workbook['Transactions'];
     transactions.appendRow(
       _headers([
-        'Receipt',
-        'Date and time',
-        'Cashier',
-        'Quantity',
-        'Amount (PHP)',
-        'Discount (PHP)',
-        'Cash (PHP)',
-        'Change (PHP)',
-        'Status',
-        'Cost (PHP)',
-        'Profit (PHP)',
-        'Margin (%)',
-        'Gross (PHP)',
-        'Item discount (PHP)',
-        'Net (PHP)',
+        l10n.receiptNumberLabel,
+        l10n.salesExportDateTime,
+        l10n.salesExportCashier,
+        l10n.salesExportQuantity,
+        l10n.salesExportAmount,
+        l10n.salesExportDiscount,
+        l10n.salesExportCash,
+        l10n.salesExportChange,
+        l10n.exportStatus,
+        l10n.salesExportCost,
+        l10n.salesExportProfit,
+        l10n.salesExportMargin,
+        l10n.salesExportGross,
+        l10n.salesExportItemDiscount,
+        l10n.salesExportNet,
       ]),
     );
     for (final sale in report.transactions) {
@@ -631,7 +636,11 @@ extension SalesDateReporting on SalesRepository {
         excelPesos(sale.discount),
         excelPesos(sale.cash),
         excelPesos(sale.cash - sale.total),
-        TextCellValue(sale.reversal?.label ?? 'Paid'),
+        TextCellValue(switch (sale.reversal) {
+          SaleReversal.refunded => l10n.salesExportRefunded,
+          SaleReversal.voided => l10n.salesExportVoided,
+          null => l10n.salesExportPaid,
+        }),
         excelPesos(saleProfit?.cost ?? 0),
         excelPesos(saleProfit?.profit ?? 0),
         DoubleCellValue(
@@ -647,14 +656,14 @@ extension SalesDateReporting on SalesRepository {
     final transactionTotalRow = report.transactions.length + 1;
     final firstExcelRow = 2;
     transactions.appendRow([
-      TextCellValue('TOTAL'),
+      TextCellValue(l10n.exportTotal),
       null,
       null,
       for (final column in ['D', 'E', 'F', 'G', 'H'])
         report.transactions.isEmpty
             ? FormulaCellValue('SUM(0)')
             : FormulaCellValue(
-                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"Paid",$column$firstExcelRow:$column$transactionTotalRow)',
+                'SUMIF(I$firstExcelRow:I$transactionTotalRow,"${l10n.salesExportPaid}",$column$firstExcelRow:$column$transactionTotalRow)',
               ),
       null,
       for (final column in ['J', 'K'])

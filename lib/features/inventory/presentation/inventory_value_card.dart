@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_overlays.dart';
@@ -29,108 +29,117 @@ class InventoryValueCard extends StatelessWidget {
   final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) => AppCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text('Inventory value', style: AppType.section)),
-            AppIconButton(
-              tooltip: 'About inventory value',
-              icon: Icons.info_outline,
-              onPressed: () => _showExplanation(context),
-            ),
-            const SizedBox(width: AppSpace.xs),
-            AppIconButton(
-              tooltip: expanded
-                  ? 'Collapse inventory value'
-                  : 'Expand inventory value',
-              icon: expanded
-                  ? Icons.expand_less_outlined
-                  : Icons.expand_more_outlined,
-              onPressed: onToggle,
-            ),
-          ],
-        ),
-        if (expanded) ...[
-          const SizedBox(height: AppSpace.md),
-          if (loading)
-            const LoadingSkeleton(label: 'Loading inventory value')
-          else if (unavailable || value == null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Could not load inventory value.',
-                  style: AppType.secondary,
-                ),
-                if (onRetry != null) ...[
-                  const SizedBox(height: AppSpace.sm),
-                  AppButton(
-                    label: 'Retry',
-                    kind: AppButtonKind.secondary,
-                    onPressed: onRetry,
-                  ),
-                ],
-              ],
-            )
-          else ...[
-            Text('Total cost', style: AppType.secondary),
-            const SizedBox(height: AppSpace.xs),
-            MoneyText(value!.cost),
-            const SizedBox(height: AppSpace.md),
-            _MoneyLine(label: 'Retail value', centavos: value!.retail),
-            const SizedBox(height: AppSpace.xs),
-            _MoneyLine(
-              label: 'Potential profit',
-              centavos: value!.potentialProfit,
-            ),
-            const SizedBox(height: AppSpace.sm),
-            Text(
-              '${posCount(value!.products, 'product')} · ${posCount(value!.units, 'unit')}',
-              style: AppType.secondary,
-            ),
-            const SizedBox(height: AppSpace.sm),
-            AppButton(
-              label: 'View by category',
-              icon: Icons.bar_chart_outlined,
-              kind: AppButtonKind.secondary,
-              onPressed: () => _showCategories(context, value!),
-            ),
-            if (value!.missingCost > 0) ...[
-              const SizedBox(height: AppSpace.sm),
-              StatusChip(
-                label:
-                    '${posCount(value!.missingCost, 'product')} without a cost price',
-                tone: StatusTone.warning,
+  Widget build(BuildContext context) {
+    final l10n = appText(context);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(l10n.inventoryValue, style: AppType.section),
               ),
-              const SizedBox(height: AppSpace.xs),
-              TextButton(
-                onPressed: onMissingCost,
-                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                child: const Text('View products with no cost'),
+              AppIconButton(
+                tooltip: l10n.inventoryAboutValue,
+                icon: Icons.info_outline,
+                onPressed: () => _showExplanation(context),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              AppIconButton(
+                tooltip: expanded
+                    ? l10n.inventoryCollapseValue
+                    : l10n.inventoryExpandValue,
+                icon: expanded
+                    ? Icons.expand_less_outlined
+                    : Icons.expand_more_outlined,
+                onPressed: onToggle,
               ),
             ],
-            if (value!.negativeStock > 0) ...[
-              const SizedBox(height: AppSpace.sm),
-              StatusChip(
-                label:
-                    '${posCount(value!.negativeStock, 'product')} with negative stock excluded',
-                tone: StatusTone.danger,
+          ),
+          if (expanded) ...[
+            const SizedBox(height: AppSpace.md),
+            if (loading)
+              LoadingSkeleton(label: l10n.inventoryLoadingValue)
+            else if (unavailable || value == null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.inventoryCouldNotLoadValue,
+                    style: AppType.secondary,
+                  ),
+                  if (onRetry != null) ...[
+                    const SizedBox(height: AppSpace.sm),
+                    AppButton(
+                      label: l10n.inventoryRetry,
+                      kind: AppButtonKind.secondary,
+                      onPressed: onRetry,
+                    ),
+                  ],
+                ],
+              )
+            else ...[
+              Text(l10n.inventoryTotalCost, style: AppType.secondary),
+              const SizedBox(height: AppSpace.xs),
+              MoneyText(value!.cost),
+              const SizedBox(height: AppSpace.md),
+              _MoneyLine(
+                label: l10n.inventoryRetailValue,
+                centavos: value!.retail,
               ),
+              const SizedBox(height: AppSpace.xs),
+              _MoneyLine(
+                label: l10n.inventoryPotentialProfit,
+                centavos: value!.potentialProfit,
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Text(
+                '${l10n.inventoryProductCount(value!.products)} · ${l10n.countUnits(value!.units)}',
+                style: AppType.secondary,
+              ),
+              const SizedBox(height: AppSpace.sm),
+              AppButton(
+                label: l10n.inventoryViewByCategory,
+                icon: Icons.bar_chart_outlined,
+                kind: AppButtonKind.secondary,
+                onPressed: () => _showCategories(context, value!),
+              ),
+              if (value!.missingCost > 0) ...[
+                const SizedBox(height: AppSpace.sm),
+                StatusChip(
+                  label: l10n.inventoryMissingCostCount(value!.missingCost),
+                  tone: StatusTone.warning,
+                ),
+                const SizedBox(height: AppSpace.xs),
+                TextButton(
+                  onPressed: onMissingCost,
+                  style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+                  child: Text(l10n.inventoryViewNoCost),
+                ),
+              ],
+              if (value!.negativeStock > 0) ...[
+                const SizedBox(height: AppSpace.sm),
+                StatusChip(
+                  label: l10n.inventoryNegativeStockCount(value!.negativeStock),
+                  tone: StatusTone.danger,
+                ),
+              ],
             ],
           ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 
   Future<void> _showExplanation(BuildContext context) => AppSheet.show<void>(
     context,
-    title: 'Inventory value',
+    title: appText(context).inventoryValue,
     aboveDockedNavigation: true,
-    builder: (_) => const Text(inventoryValueExplanation, style: AppType.body),
+    builder: (sheetContext) => Text(
+      appText(sheetContext).inventoryValueExplanation,
+      style: AppType.body,
+    ),
   );
 
   Future<void> _showCategories(
@@ -138,14 +147,12 @@ class InventoryValueCard extends StatelessWidget {
     InventoryValue totals,
   ) => AppSheet.show<void>(
     context,
-    title: 'Inventory value by category',
+    title: appText(context).inventoryValueByCategory,
     aboveDockedNavigation: true,
     builder: (_) {
+      final l10n = appText(context);
       if (totals.categories.isEmpty) {
-        return const Text(
-          'No products with stock on hand.',
-          style: AppType.body,
-        );
+        return Text(l10n.inventoryNoStockOnHand, style: AppType.body);
       }
       final maximum = totals.categories.fold<int>(
         0,
@@ -162,11 +169,14 @@ class InventoryValueCard extends StatelessWidget {
                   Text(category.name, style: AppType.row),
                   const SizedBox(height: AppSpace.xs),
                   Text(
-                    '${posCount(category.products, 'product')} · ${posCount(category.units, 'unit')}',
+                    '${l10n.inventoryProductCount(category.products)} · ${l10n.countUnits(category.units)}',
                     style: AppType.secondary,
                   ),
                   const SizedBox(height: AppSpace.sm),
-                  _MoneyLine(label: 'Retail value', centavos: category.retail),
+                  _MoneyLine(
+                    label: l10n.inventoryRetailValue,
+                    centavos: category.retail,
+                  ),
                   const SizedBox(height: AppSpace.xs),
                   LinearProgressIndicator(
                     value: maximum == 0 ? 0 : category.retail / maximum,
@@ -174,7 +184,10 @@ class InventoryValueCard extends StatelessWidget {
                     borderRadius: AppSpace.pill,
                   ),
                   const SizedBox(height: AppSpace.sm),
-                  _MoneyLine(label: 'Total cost', centavos: category.cost),
+                  _MoneyLine(
+                    label: l10n.inventoryTotalCost,
+                    centavos: category.cost,
+                  ),
                   const SizedBox(height: AppSpace.xs),
                   LinearProgressIndicator(
                     value: maximum == 0 ? 0 : category.cost / maximum,
@@ -184,7 +197,7 @@ class InventoryValueCard extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpace.sm),
                   _MoneyLine(
-                    label: 'Potential profit',
+                    label: l10n.inventoryPotentialProfit,
                     centavos: category.retail - category.cost,
                   ),
                 ],

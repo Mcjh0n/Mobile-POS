@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/design_tokens.dart';
+import '../utils/app_text.dart';
 import 'app_overlays.dart';
 
 class AppTextField extends StatelessWidget {
@@ -161,14 +162,14 @@ class AppDropdownField<T extends Object> extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
-    this.placeholder = 'Select an option',
+    this.placeholder,
   });
 
   final String label;
   final Map<T, String> options;
   final T? value;
   final ValueChanged<T>? onChanged;
-  final String placeholder;
+  final String? placeholder;
 
   Future<void> _pick(BuildContext context) async {
     final result = await AppSheet.show<T>(
@@ -208,7 +209,12 @@ class AppDropdownField<T extends Object> extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(options[value] ?? placeholder, style: AppType.body),
+              child: Text(
+                options[value] ??
+                    placeholder ??
+                    appText(context).commonChooseOption,
+                style: AppType.body,
+              ),
             ),
             const Icon(Icons.expand_more_outlined, size: AppSpace.icon),
           ],

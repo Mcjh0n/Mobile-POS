@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/core/theme/app_theme.dart';
 import 'package:pos_mobile/core/widgets/app_surfaces.dart';
@@ -16,6 +17,7 @@ import 'package:pos_mobile/features/sales/presentation/sales_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initializeDateFormatting);
 
   for (final size in [const Size(360, 800), const Size(412, 915)]) {
     for (final scale in [1.0, 1.3]) {

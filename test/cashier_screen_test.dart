@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
+import 'package:pos_mobile/core/config/app_language.dart';
+import 'package:pos_mobile/core/config/store_template.dart';
 import 'package:pos_mobile/core/router/app_router.dart';
 import 'package:pos_mobile/core/theme/app_theme.dart';
 import 'package:pos_mobile/core/widgets/app_fields.dart';
@@ -106,6 +108,13 @@ void main() {
           printerStartupProvider.overrideWith((ref) async {}),
           printerConnectedProvider.overrideWith((ref) async => false),
           autoLockMinutesProvider.overrideWith((ref) async => 5),
+          appLanguageProvider.overrideWith((ref) async => AppLanguage.english),
+          storeTemplateProvider.overrideWith(
+            (ref) async => StoreTemplate.autoMotorParts,
+          ),
+          receiptLanguageProvider.overrideWith(
+            (ref) async => AppLanguage.system,
+          ),
           productCategoriesProvider.overrideWith(
             (ref) async => const [
               ProductCategory(
@@ -267,6 +276,13 @@ void main() {
           printerStartupProvider.overrideWith((ref) async {}),
           printerConnectedProvider.overrideWith((ref) async => false),
           autoLockMinutesProvider.overrideWith((ref) async => 5),
+          appLanguageProvider.overrideWith((ref) async => AppLanguage.english),
+          storeTemplateProvider.overrideWith(
+            (ref) async => StoreTemplate.autoMotorParts,
+          ),
+          receiptLanguageProvider.overrideWith(
+            (ref) async => AppLanguage.system,
+          ),
           productCategoriesProvider.overrideWith(
             (ref) async => const [
               ProductCategory(
@@ -525,6 +541,15 @@ void main() {
             printerStartupProvider.overrideWith((ref) async {}),
             printerConnectedProvider.overrideWith((ref) async => false),
             autoLockMinutesProvider.overrideWith((ref) async => 5),
+            appLanguageProvider.overrideWith(
+              (ref) async => AppLanguage.english,
+            ),
+            storeTemplateProvider.overrideWith(
+              (ref) async => StoreTemplate.autoMotorParts,
+            ),
+            receiptLanguageProvider.overrideWith(
+              (ref) async => AppLanguage.system,
+            ),
             productCategoriesProvider.overrideWith(
               (ref) async => const [
                 ProductCategory(

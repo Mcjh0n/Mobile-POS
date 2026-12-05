@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/generated/app_localizations_en.dart';
 import '../../../core/auth/admin_pin.dart';
 import '../../../core/auth/lockout.dart';
 import '../../../core/auth/pin_hash.dart';
@@ -115,9 +116,7 @@ class RecoveryRepository {
     required String newPin,
   }) async {
     if (!PinHash.isFourDigitPin(newPin) || PinHash.isWeak(newPin)) {
-      return const RecoveryResult(
-        message: 'Choose a 4-digit PIN that is not 1234 or all the same digit.',
-      );
+      return RecoveryResult(message: AppLocalizationsEn().forgotPinRule);
     }
     final lockouts = LockoutManager(_db, _clock);
     final locked = await lockouts.status('recovery', userId);

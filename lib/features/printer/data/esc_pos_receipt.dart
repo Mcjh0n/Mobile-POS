@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
+import 'package:flutter/widgets.dart' show Locale;
 
 import '../../cashier/domain/receipt.dart';
+import '../../../l10n/generated/app_localizations.dart';
 
 Future<List<int>> receiptBytes(Receipt receipt) async {
   final columns = receiptColumns(receipt.paperWidth);
@@ -39,28 +41,37 @@ Future<List<int>> receiptBytes(Receipt receipt) async {
   return bytes;
 }
 
-Future<List<int>> testPrintBytes(String shopName) async {
+Future<List<int>> testPrintBytes(
+  String shopName, {
+  String languageCode = 'en',
+}) async {
   final generator = Generator(PaperSize.mm58, await CapabilityProfile.load());
+  final l10n = lookupAppLocalizations(Locale(languageCode));
   return [
     ...generator.reset(),
     ..._text(generator, shopName, center: true, bold: true),
     ...generator.hr(),
-    ..._text(generator, 'Bluetooth test print', center: true),
+    ..._text(generator, l10n.printerTestPrintLine, center: true),
     ...generator.feed(3),
   ];
 }
 
-Future<List<int>> recoveryCodeBytes(String shopName, String code) async {
+Future<List<int>> recoveryCodeBytes(
+  String shopName,
+  String code, {
+  String languageCode = 'en',
+}) async {
   final generator = Generator(PaperSize.mm58, await CapabilityProfile.load());
+  final l10n = lookupAppLocalizations(Locale(languageCode));
   return [
     ...generator.reset(),
     ..._text(generator, shopName, center: true, bold: true),
     ...generator.hr(),
-    ..._text(generator, 'Admin recovery code', center: true, bold: true),
+    ..._text(generator, l10n.recoveryCodePrintTitle, center: true, bold: true),
     ..._text(generator, code, center: true, bold: true, doubleHeight: true),
     ...generator.feed(1),
-    ..._text(generator, 'Store this securely.'),
-    ..._text(generator, 'Anyone with this code can reset the admin PIN.'),
+    ..._text(generator, l10n.recoveryStoreSecurely),
+    ..._text(generator, l10n.recoveryAnyoneCanReset),
     ...generator.feed(3),
   ];
 }

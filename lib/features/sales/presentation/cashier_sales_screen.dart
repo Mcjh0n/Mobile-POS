@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_fields.dart';
@@ -24,7 +25,7 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
   bool _items = false;
   bool _sortByName = false;
   SalesRange? _range;
-  String _period = 'Today';
+  String _period = '';
 
   @override
   void dispose() {
@@ -48,7 +49,8 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final today = localDay(DateTime.now());
+    final l10n = appText(context);
+    final today = localDay(ref.read(salesCalendarClockProvider)());
     final range = _range ?? SalesRange(today, today);
     final provider = cashierSalesProvider(range);
     final data = ref.watch(provider);
@@ -69,7 +71,7 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
             ),
             child: Semantics(
               header: true,
-              child: Text('Sales', style: AppType.title),
+              child: Text(l10n.salesTitle, style: AppType.title),
             ),
           ),
         ),
@@ -77,9 +79,19 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
             child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Transactions')),
-                ButtonSegment(value: true, label: Text('Items sold')),
+              segments: [
+                ButtonSegment(
+                  value: false,
+                  label: Text(
+                    l10n.salesTabReceipts,
+                    semanticsLabel: l10n.salesTransactions,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                ButtonSegment(
+                  value: true,
+                  label: Text(l10n.salesTabItems, textAlign: TextAlign.center),
+                ),
               ],
               selected: {_items},
               showSelectedIcon: false,
@@ -111,7 +123,9 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
                 children: [
                   const Icon(Icons.calendar_today_outlined),
                   const SizedBox(width: AppSpace.sm),
-                  Expanded(child: Text(_period)),
+                  Expanded(
+                    child: Text(_period.isEmpty ? l10n.salesToday : _period),
+                  ),
                   const Icon(Icons.keyboard_arrow_down_outlined),
                 ],
               ),
@@ -139,9 +153,11 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
             ),
             child: AppSearchField(
               label: _items
-                  ? 'Search name or barcode'
-                  : 'Search receipt number',
-              hint: _items ? 'Name or barcode' : 'Receipt number',
+                  ? l10n.salesSearchNameBarcode
+                  : l10n.salesSearchReceiptNumber,
+              hint: _items
+                  ? l10n.salesSearchNameBarcodeHint
+                  : l10n.salesReceiptNumberHint,
               controller: _searchController,
               onChanged: (value) => _search.value = value.trim().toLowerCase(),
             ),
@@ -152,11 +168,14 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
             child: Align(
               alignment: Alignment.centerRight,
               child: PopupMenuButton<bool>(
-                tooltip: 'Sort items',
+                tooltip: l10n.salesSortItems,
                 onSelected: (value) => setState(() => _sortByName = value),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: false, child: Text('Most sold')),
-                  PopupMenuItem(value: true, child: Text('A to Z')),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: false, child: Text(l10n.salesMostSold)),
+                  PopupMenuItem(
+                    value: true,
+                    child: Text(l10n.salesAlphabetical),
+                  ),
                 ],
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -168,7 +187,11 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
                     children: [
                       const Icon(Icons.sort_outlined),
                       const SizedBox(width: AppSpace.xs),
-                      Text(_sortByName ? 'A to Z' : 'Most sold'),
+                      Text(
+                        _sortByName
+                            ? l10n.salesAlphabetical
+                            : l10n.salesMostSold,
+                      ),
                     ],
                   ),
                 ),
@@ -176,11 +199,11 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
             ),
           ),
         ...data.when(
-          loading: () => const [
+          loading: () => [
             SliverToBoxAdapter(
               child: Padding(
                 padding: AppSpace.page,
-                child: LoadingSkeleton(label: 'Loading sales'),
+                child: LoadingSkeleton(label: l10n.salesLoading),
               ),
             ),
           ],
@@ -189,7 +212,7 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
               child: Padding(
                 padding: AppSpace.page,
                 child: ErrorState(
-                  message: 'Could not load sales.',
+                  message: l10n.salesCouldNotLoad,
                   retry: () => ref.invalidate(provider),
                 ),
               ),
@@ -214,7 +237,7 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
                     itemCount: items.isEmpty ? 1 : items.length,
                     itemBuilder: (context, index) => items.isEmpty
                         ? _empty(
-                            'No items sold in this period.',
+                            l10n.salesNoItemsInPeriod,
                             Icons.inventory_2_outlined,
                           )
                         : Padding(
@@ -246,9 +269,8 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
                                   ),
                                   const SizedBox(width: AppSpace.sm),
                                   AppBadge(
-                                    label: posCount(
+                                    label: l10n.countUnits(
                                       items[index].quantity,
-                                      'unit',
                                     ),
                                     foreground: AppColors.info,
                                     background: AppColors.background,
@@ -279,7 +301,7 @@ class _CashierSalesScreenState extends ConsumerState<CashierSalesScreen> {
                   itemBuilder: (context, index) {
                     if (rows.isEmpty) {
                       return _empty(
-                        'No transactions in this period.',
+                        l10n.salesNoTransactionsInPeriod,
                         Icons.receipt_long_outlined,
                       );
                     }

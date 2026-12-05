@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../inventory/domain/product.dart';
 import '../../../core/theme/app_theme.dart';
@@ -46,6 +47,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
 
   Future<void> _print({bool automatic = false}) async {
     if (!mounted || _printing) return;
+    final l10n = appText(context);
     final printer = ref.read(printerRepositoryProvider);
     if (!printer.supported) return;
     final receipt = widget.receipt;
@@ -59,15 +61,15 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
       if (!mounted) return;
       _printFailed = false;
       _printSent = true;
-      _printMessage = 'Print job sent.';
+      _printMessage = l10n.printJobSent;
     } on PrinterException catch (error) {
       if (!mounted) return;
       _printFailed = true;
-      _printMessage = error.message;
-    } catch (error) {
+      _printMessage = error.localizedMessage(l10n);
+    } catch (_) {
       if (!mounted) return;
       _printFailed = true;
-      _printMessage = 'Could not print receipt ($error). The sale is saved.';
+      _printMessage = l10n.couldNotPrintReceipt;
     } finally {
       if (mounted) {
         ref.invalidate(printerConnectedProvider);
@@ -83,6 +85,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
 
   Future<void> _share() async {
     if (_sharing) return;
+    final l10n = appText(context);
     setState(() => _sharing = true);
     final receipt = widget.receipt;
     try {
@@ -98,11 +101,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
       );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Receipt could not be shared. Please try again.'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.receiptCouldNotBeShared)));
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
@@ -110,6 +110,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final receipt = widget.receipt;
     final status = ref.watch(printerConnectedProvider);
     final connected = status.asData?.value == true;
@@ -123,16 +124,16 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         ),
         const SizedBox(height: PosStyle.gap),
         Text(
-          'Payment complete',
+          l10n.paymentComplete,
           textAlign: TextAlign.center,
           style: AppType.title,
         ),
-        const Center(
-          child: StatusChip(label: 'Paid', tone: StatusTone.success),
+        Center(
+          child: StatusChip(label: l10n.paid, tone: StatusTone.success),
         ),
         const SizedBox(height: AppSpace.md),
         Text(
-          'Receipt #${receipt.receiptNumber}',
+          '${l10n.receiptNumberLabel} ${receipt.receiptNumber}',
           textAlign: TextAlign.center,
           style: AppType.row,
         ),
@@ -141,7 +142,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Sale summary', style: PosStyle.cardTitle),
+              Text(l10n.saleSummary, style: PosStyle.cardTitle),
               const SizedBox(height: PosStyle.small),
               for (final (index, item) in receipt.items.indexed)
                 if (_itemsExpanded || index < 3) ...[
@@ -176,17 +177,24 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                       setState(() => _itemsExpanded = !_itemsExpanded),
                   child: Text(
                     _itemsExpanded
-                        ? 'Show fewer items'
-                        : 'Show all ${receipt.items.length} items',
+                        ? l10n.showFewerItems
+                        : l10n.showAllItems(receipt.items.length),
                   ),
                 ),
               const Divider(height: PosStyle.roomy),
-              _paymentRow('Subtotal', receipt.total + receipt.discount),
+              _paymentRow(
+                l10n.receiptSubtotal,
+                receipt.total + receipt.discount,
+              ),
               if (receipt.discount > 0)
-                _paymentRow('Discount', receipt.discount),
-              _paymentRow('Total', receipt.total),
-              _paymentRow('Cash', receipt.cash),
-              _paymentRow('Change', receipt.change, color: AppColors.success),
+                _paymentRow(l10n.receiptDiscount, receipt.discount),
+              _paymentRow(l10n.receiptTotal, receipt.total),
+              _paymentRow(l10n.receiptCash, receipt.cash),
+              _paymentRow(
+                l10n.receiptChange,
+                receipt.change,
+                color: AppColors.success,
+              ),
             ],
           ),
         ),
@@ -194,7 +202,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         AppCard(
           child: ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            title: const Text('Receipt preview', style: PosStyle.cardTitle),
+            title: Text(l10n.receiptPreview, style: PosStyle.cardTitle),
             children: [ReceiptPreview(receipt: receipt)],
           ),
         ),
@@ -202,7 +210,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         if (_printing) ...[
           const LinearProgressIndicator(),
           const SizedBox(height: PosStyle.small),
-          const Text('Sending print job…'),
+          Text(l10n.sendingPrintJob),
         ],
         if (_printMessage case final message?) ...[
           Text(
@@ -217,11 +225,11 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
             AppButton(
               label: connected
                   ? (_printFailed
-                        ? 'Retry print'
+                        ? l10n.retryPrint
                         : _printSent
-                        ? 'Print receipt again'
-                        : 'Print receipt')
-                  : 'Connect printer to print',
+                        ? l10n.printReceiptAgain
+                        : l10n.printReceipt)
+                  : l10n.connectPrinterToPrint,
               large: true,
               icon: connected
                   ? Icons.print_outlined
@@ -233,18 +241,18 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                   : _connect,
             ),
             AppButton(
-              label: 'Share receipt',
+              label: l10n.shareReceipt,
               kind: AppButtonKind.secondary,
               icon: Icons.share_outlined,
               onPressed: _sharing ? null : _share,
             ),
             AppButton(
-              label: 'New sale',
+              label: l10n.newSale,
               kind: AppButtonKind.secondary,
               onPressed: widget.onDone,
             ),
             AppButton(
-              label: 'Skip',
+              label: l10n.skip,
               kind: AppButtonKind.text,
               onPressed: widget.onDone,
             ),

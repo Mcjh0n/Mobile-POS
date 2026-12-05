@@ -5,14 +5,17 @@ typedef _CashPayment = ({int cash, String? customer, String? vehicle});
 Future<_CashPayment?> _requestCashPayment(
   BuildContext context, {
   required int total,
+  required bool showCustomerNote,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   return AppSheet.show<_CashPayment>(
     context,
-    title: 'Cash payment',
+    title: appText(context).cashPayment,
     aboveDockedNavigation: true,
     scrollContent: false,
-    builder: (_) => AutoLockPause(child: _PaySheet(total: total)),
+    builder: (_) => AutoLockPause(
+      child: _PaySheet(total: total, showCustomerNote: showCustomerNote),
+    ),
   );
 }
 
@@ -25,6 +28,8 @@ Future<Receipt> _saveRegisterPayment(
   required String? pin,
   required String? customer,
   required String? vehicle,
+  required String languageCode,
+  required AppLocalizations uiText,
 }) => repository.checkout(
   [
     for (final line in lines)
@@ -41,12 +46,15 @@ Future<Receipt> _saveRegisterPayment(
   requestId: requestId,
   customer: customer,
   vehicle: vehicle,
+  languageCode: languageCode,
+  uiText: uiText,
 );
 
 class _PaySheet extends StatefulWidget {
-  const _PaySheet({required this.total});
+  const _PaySheet({required this.total, required this.showCustomerNote});
 
   final int total;
+  final bool showCustomerNote;
 
   @override
   State<_PaySheet> createState() => _PaySheetState();
@@ -59,7 +67,7 @@ class _PaySheetState extends State<_PaySheet> {
   bool _confirming = false;
 
   static const _choices = [
-    (label: 'Exact', value: null),
+    (label: null, value: null),
     (label: 'P100', value: 10000),
     (label: 'P200', value: 20000),
     (label: 'P500', value: 50000),
@@ -74,6 +82,7 @@ class _PaySheetState extends State<_PaySheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final cash = _amount(_cashController.text);
     final change = cash == null ? null : cash - widget.total;
     final canConfirm = !_confirming && cash != null && cash >= widget.total;
@@ -86,11 +95,11 @@ class _PaySheetState extends State<_PaySheet> {
           child: ListView(
             shrinkWrap: true,
             children: [
-              Text('Total', style: AppType.secondary),
+              Text(l10n.receiptTotal, style: AppType.secondary),
               MoneyText(widget.total),
               const SizedBox(height: AppSpace.md),
               AppAmountField(
-                label: 'Cash received',
+                label: l10n.cashReceived,
                 controller: _cashController,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
@@ -102,7 +111,7 @@ class _PaySheetState extends State<_PaySheet> {
                 children: [
                   for (final choice in _choices)
                     AppFilterChip(
-                      label: choice.label,
+                      label: choice.label ?? l10n.registerExactCash,
                       solidSelected: true,
                       selected: cash == (choice.value ?? widget.total),
                       onSelected: (_) => setState(() {
@@ -120,46 +129,42 @@ class _PaySheetState extends State<_PaySheet> {
               const SizedBox(height: AppSpace.sm),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
-                title: const Text('Add customer'),
+                title: Text(l10n.addCustomer),
                 children: [
                   AppTextField(
-                    label: 'Name (optional)',
+                    label: l10n.customerNameOptional,
                     onChanged: (value) => _customer = value,
                   ),
-                  const SizedBox(height: AppSpace.md),
-                  AppTextField(
-                    label: 'Motorcycle model / plate (optional)',
-                    onChanged: (value) => _vehicle = value,
-                  ),
+                  if (widget.showCustomerNote) ...[
+                    const SizedBox(height: AppSpace.md),
+                    AppTextField(
+                      label: l10n.customerNoteOptional,
+                      onChanged: (value) => _vehicle = value,
+                    ),
+                  ],
                 ],
               ),
             ],
           ),
         ),
         if (change == null)
-          Text(
-            'Enter the cash received to enable payment.',
-            style: AppType.secondary,
-          )
+          Text(l10n.enterCashToEnable, style: AppType.secondary)
         else if (change < 0 && _cashController.text.isNotEmpty)
           StatusChip(
-            label: 'Short by ${pesos(-change)}',
+            label: l10n.registerCashShortBy(pesos(-change)),
             tone: StatusTone.danger,
           )
         else if (change < 0)
-          Text(
-            'Enter the cash received to enable payment.',
-            style: AppType.secondary,
-          )
+          Text(l10n.enterCashToEnable, style: AppType.secondary)
         else
           Row(
             children: [
-              Expanded(child: Text('Change', style: AppType.row)),
+              Expanded(child: Text(l10n.change, style: AppType.row)),
               Flexible(child: MoneyText(change, color: AppColors.success)),
             ],
           ),
         AppButton(
-          label: _confirming ? 'Processing…' : 'Complete sale',
+          label: _confirming ? l10n.processing : l10n.completeSale,
           large: true,
           onPressed: canConfirm
               ? () {

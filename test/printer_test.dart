@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:pos_mobile/core/auth/route_access.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
@@ -9,6 +10,7 @@ import 'package:pos_mobile/features/printer/data/printer_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initializeDateFormatting);
 
   test(
     'cashier can reach printer settings and cannot pair or change auto-print',
@@ -67,8 +69,8 @@ void main() {
       for (final line in [
         'Parts Shop',
         'Manila',
-        'Receipt #000012',
-        '2026-11-30 15:30:00',
+        'Receipt # 000012',
+        'Nov 30, 2026 3:30 PM',
         'Cashier: Cashier One',
         'Oil Filter',
         '2 x P12.50',
@@ -87,6 +89,18 @@ void main() {
         String.fromCharCodes(await testPrintBytes('Parts Shop')),
         contains('Bluetooth test print'),
       );
+      final filipinoTestPrint = String.fromCharCodes(
+        await testPrintBytes('Parts Shop', languageCode: 'fil'),
+      );
+      expect(
+        filipinoTestPrint,
+        contains('Test print sa Bluetooth'),
+      );
+      final filipinoRecoveryPrint = String.fromCharCodes(
+        await recoveryCodeBytes('Parts Shop', 'ABCD', languageCode: 'fil'),
+      );
+      expect(filipinoRecoveryPrint, contains('Recovery code ng admin'));
+      expect(filipinoRecoveryPrint, contains('Itago ito sa ligtas na lugar.'));
     },
   );
 
@@ -131,5 +145,42 @@ void main() {
       16,
     ]);
     expect(wrapReceiptText('A' * 80, 48).map((line) => line.length), [48, 32]);
+  });
+
+  test('old receipt snapshots remain readable and new receipts print in Filipino', () {
+    const legacy =
+        '''{"id":7,"createdAt":"2026-11-30T15:30:00.000","cashier":"Cashier","shopName":"Parts Shop","address":"","footer":"","customer":"Nina","vehicle":"Wave 125 · ABC 1234","items":[{"name":"Oil Filter","price":1250,"quantity":1}],"total":1250,"discount":0,"cash":2000}''';
+    final oldReceipt = Receipt.decode(legacy);
+    expect(oldReceipt.vehicle, 'Wave 125 · ABC 1234');
+    expect(oldReceipt.languageCode, 'en');
+    final oldText = receiptPrintLines(
+      oldReceipt,
+      columns: 48,
+    ).map((line) => line.text).join(' ');
+    expect(oldText, contains('Customer note: Wave 125'));
+    expect(oldText, isNot(contains('Vehicle:')));
+
+    final filipino = Receipt(
+      id: 8,
+      createdAt: DateTime(2026, 11, 30, 15, 30),
+      cashier: 'Cashier',
+      shopName: 'Parts Shop',
+      address: '',
+      footer: '',
+      items: const [(name: 'Oil Filter', price: 1250, quantity: 1)],
+      total: 1250,
+      discount: 0,
+      cash: 2000,
+      customer: 'Nina',
+      vehicle: 'Wave 125 · ABC 1234',
+      languageCode: 'fil',
+    );
+    final filipinoText = receiptPrintLines(
+      filipino,
+      columns: 48,
+    ).map((line) => line.text).join(' ');
+    expect(filipinoText, contains('Tala ng customer: Wave 125'));
+    expect(filipinoText, contains('KABUUAN'));
+    expect(filipinoText, contains('Buod: 1 item - 1 piraso'));
   });
 }

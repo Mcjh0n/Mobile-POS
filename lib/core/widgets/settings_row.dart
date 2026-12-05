@@ -58,19 +58,9 @@ class SettingsRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: PosStyle.rowTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  Text(title, style: PosStyle.rowTitle),
                   if (subtitle case final text?)
-                    Text(
-                      text,
-                      style: PosStyle.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    Text(text, style: PosStyle.subtitle),
                 ],
               ),
             ),

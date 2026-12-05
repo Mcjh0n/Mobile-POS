@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_fields.dart';
+import '../../settings/data/settings_repository.dart';
 import '../data/category_repository.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product.dart';
@@ -16,6 +18,7 @@ import '../domain/product_category.dart';
 import 'category_picker_sheet.dart';
 import 'product_barcode_scanner.dart';
 import 'product_editor_widgets.dart';
+import 'inventory_error.dart';
 
 class ProductForm extends ConsumerStatefulWidget {
   const ProductForm({super.key, this.product});
@@ -27,7 +30,7 @@ class ProductForm extends ConsumerStatefulWidget {
 
 class ProductFormState extends ConsumerState<ProductForm> {
   late final List<TextEditingController> _fields;
-  late final List<String> _initialValues;
+  late List<String> _initialValues;
   int? _initialCategoryId;
   final _reason = TextEditingController();
   String _stockReason = 'Count correction';
@@ -35,6 +38,8 @@ class ProductFormState extends ConsumerState<ProductForm> {
   bool _confirmingExit = false;
   String? _error;
   int? _selectedCategoryId;
+  bool _lowStockTouched = false;
+  bool _templateDefaultApplied = false;
 
   @override
   void initState() {
@@ -108,6 +113,7 @@ class ProductFormState extends ConsumerState<ProductForm> {
   }
 
   Future<void> _save() async {
+    final l10n = appText(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -115,15 +121,16 @@ class ProductFormState extends ConsumerState<ProductForm> {
     try {
       final product = Product.fromFields(
         _fields.map((field) => field.text).toList(),
+        text: l10n,
       );
       if (_selectedCategoryId == null) {
-        throw const FormatException('Select a category.');
+        throw FormatException(l10n.productSelectCategory);
       }
       final selected = await ref
           .read(categoryRepositoryProvider)
           .findByName(_fields[2].text);
       if (selected == null || selected.id != _selectedCategoryId) {
-        throw const FormatException('Select a valid category.');
+        throw FormatException(l10n.productSelectValidCategory);
       }
       final categorizedProduct = Product(
         id: product.id,
@@ -152,8 +159,8 @@ class ProductFormState extends ConsumerState<ProductForm> {
         setState(
           () => _error = switch (error) {
             FormatException() => error.message,
-            InventoryException() => error.message,
-            _ => 'Could not save product. Please try again.',
+            InventoryException() => inventoryErrorText(context, error),
+            _ => l10n.productSaveError,
           },
         );
       }
@@ -178,20 +185,18 @@ class ProductFormState extends ConsumerState<ProductForm> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           scrollable: true,
-          title: const Text('Discard unsaved changes?'),
-          content: const Text(
-            'Your product changes will be lost if you leave this page.',
-          ),
+          title: Text(appText(context).inventoryDiscardUnsavedTitle),
+          content: Text(appText(context).inventoryProductDiscardMessage),
           actions: [
             AppButtonColumn(
               children: [
                 AppButton(
-                  label: 'Discard changes',
+                  label: appText(context).inventoryDiscardChanges,
                   kind: AppButtonKind.danger,
                   onPressed: () => Navigator.pop(dialogContext, true),
                 ),
                 AppButton(
-                  label: 'Keep editing',
+                  label: appText(context).inventoryKeepEditing,
                   kind: AppButtonKind.text,
                   onPressed: () => Navigator.pop(dialogContext, false),
                 ),
@@ -208,6 +213,17 @@ class ProductFormState extends ConsumerState<ProductForm> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
+    final template = ref.watch(storeTemplateProvider).asData?.value;
+    if (widget.product == null &&
+        template != null &&
+        !_templateDefaultApplied) {
+      _templateDefaultApplied = true;
+      if (!_lowStockTouched) {
+        _fields[6].text = template.defaultLowStockLevel.toString();
+        _initialValues = List.unmodifiable(_fields.map((field) => field.text));
+      }
+    }
     final categoriesState = ref.watch(allProductCategoriesProvider);
     final allCategories =
         categoriesState.asData?.value ?? const <ProductCategory>[];
@@ -237,21 +253,21 @@ class ProductFormState extends ConsumerState<ProductForm> {
               ),
               children: [
                 ProductEditorSection(
-                  title: 'Basics',
+                  title: l10n.productBasics,
                   children: [
                     ProductEditorInput(
-                      label: 'Name',
+                      label: l10n.productName,
                       controller: _fields[0],
                       enabled: !_busy,
                       textCapitalization: TextCapitalization.words,
                       onChanged: _changed,
                     ),
                     ProductEditorInput(
-                      label: 'Barcode',
+                      label: l10n.productBarcode,
                       controller: _fields[1],
                       enabled: !_busy,
                       trailing: IconButton(
-                        tooltip: 'Scan barcode',
+                        tooltip: l10n.scanBarcode,
                         onPressed: _busy ? null : _scan,
                         icon: const Icon(Icons.qr_code_scanner_outlined),
                       ),
@@ -271,10 +287,10 @@ class ProductFormState extends ConsumerState<ProductForm> {
                 ),
                 const SizedBox(height: AppSpace.xl),
                 ProductEditorSection(
-                  title: 'Pricing',
+                  title: l10n.productPricing,
                   children: [
                     ProductEditorInput(
-                      label: 'Cost price',
+                      label: l10n.productCostPrice,
                       controller: _fields[3],
                       enabled: !_busy,
                       prefixText: 'P ',
@@ -284,7 +300,7 @@ class ProductFormState extends ConsumerState<ProductForm> {
                       onChanged: (_) => setState(() {}),
                     ),
                     ProductEditorInput(
-                      label: 'Selling price',
+                      label: l10n.productSellingPrice,
                       controller: _fields[4],
                       enabled: !_busy,
                       prefixText: 'P ',
@@ -294,43 +310,46 @@ class ProductFormState extends ConsumerState<ProductForm> {
                       onChanged: (_) => setState(() {}),
                     ),
                     if (_belowCost)
-                      const ProductEditorWarning(
-                        message: 'The selling price is below cost. Each sale may lose money.',
+                      ProductEditorWarning(
+                        message: l10n.productBelowCostWarning,
                       ),
                   ],
                 ),
                 const SizedBox(height: AppSpace.xl),
                 ProductEditorSection(
-                  title: 'Stock',
+                  title: l10n.productStock,
                   children: [
                     ProductEditorInput(
                       label: widget.product == null
-                          ? 'Starting stock'
-                          : 'Adjust or correct stock',
+                          ? l10n.productStartingStock
+                          : l10n.productAdjustStock,
                       controller: _fields[5],
                       enabled: !_busy,
                       keyboardType: TextInputType.number,
                       helper: widget.product == null
-                          ? 'Enter the quantity on hand.'
-                          : 'Any stock change is recorded in stock history.',
+                          ? l10n.productStockOnHandHelper
+                          : l10n.productStockHistoryHelper,
                       onChanged: (_) => setState(() {}),
                     ),
                     ProductEditorInput(
-                      label: 'Low stock alert at',
+                      label: l10n.productLowStockAlert,
                       controller: _fields[6],
                       enabled: !_busy,
                       keyboardType: TextInputType.number,
-                      helper: 'The item is marked low at or below this amount.',
-                      onChanged: _changed,
+                      helper: l10n.productLowStockHelper,
+                      onChanged: (_) {
+                        _lowStockTouched = true;
+                        _changed('');
+                      },
                     ),
                     if (_stockChanged) ...[
                       AppDropdownField<String>(
-                        label: 'Reason for stock change',
-                        options: const {
-                          'Damaged': 'Damaged',
-                          'Lost': 'Lost',
-                          'Count correction': 'Count correction',
-                          'Other': 'Other',
+                        label: l10n.productStockReason,
+                        options: {
+                          'Damaged': l10n.reasonDamaged,
+                          'Lost': l10n.reasonLost,
+                          'Count correction': l10n.reasonCountCorrection,
+                          'Other': l10n.reasonOther,
                         },
                         value: _stockReason,
                         onChanged: _busy
@@ -339,7 +358,7 @@ class ProductFormState extends ConsumerState<ProductForm> {
                       ),
                       if (_stockReason == 'Other')
                         ProductEditorInput(
-                          label: 'Reason',
+                          label: l10n.reason,
                           controller: _reason,
                           enabled: !_busy,
                           textCapitalization: TextCapitalization.sentences,

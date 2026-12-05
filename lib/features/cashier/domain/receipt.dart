@@ -1,5 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart' as intl;
+
+import '../../../l10n/generated/app_localizations.dart';
 import '../../inventory/domain/product.dart' show pesos;
 
 typedef CartLine = ({int id, String barcode, int price, int quantity});
@@ -26,6 +30,7 @@ class Receipt {
     this.returnPolicy = '',
     this.customer,
     this.vehicle,
+    this.languageCode = 'en',
     this.paymentMethod = 'Cash',
     this.paperWidth = 58,
     this.copies = 1,
@@ -48,6 +53,7 @@ class Receipt {
   final String returnPolicy;
   final String? customer;
   final String? vehicle;
+  final String languageCode;
   final String paymentMethod;
   final int paperWidth;
   final int copies;
@@ -72,6 +78,8 @@ class Receipt {
   int get change => cash - total;
   int get quantity => items.fold(0, (sum, item) => sum + item.quantity);
   String get receiptNumber => id.toString().padLeft(6, '0');
+  AppLocalizations get text =>
+      lookupAppLocalizations(Locale(languageCode == 'fil' ? 'fil' : 'en'));
 
   Receipt copyWith({bool? duplicate, bool? voided}) => Receipt(
     id: id,
@@ -85,6 +93,7 @@ class Receipt {
     returnPolicy: returnPolicy,
     customer: customer,
     vehicle: vehicle,
+    languageCode: languageCode,
     paymentMethod: paymentMethod,
     paperWidth: paperWidth,
     copies: copies,
@@ -113,6 +122,7 @@ class Receipt {
     'returnPolicy': returnPolicy,
     'customer': customer,
     'vehicle': vehicle,
+    'languageCode': languageCode,
     'paymentMethod': paymentMethod,
     'paperWidth': paperWidth,
     'copies': copies,
@@ -151,6 +161,7 @@ class Receipt {
       returnPolicy: json['returnPolicy'] as String? ?? '',
       customer: json['customer'] as String?,
       vehicle: json['vehicle'] as String?,
+      languageCode: json['languageCode'] as String? ?? 'en',
       paymentMethod: json['paymentMethod'] as String? ?? 'Cash',
       paperWidth: json['paperWidth'] as int? ?? 58,
       copies: json['copies'] as int? ?? 1,
@@ -231,10 +242,21 @@ List<String> wrapReceiptText(String value, int columns, {int? maxLines}) {
   return lines;
 }
 
+String receiptDateTime(Receipt receipt) {
+  final locale = receipt.languageCode == 'fil' ? 'fil' : 'en_US';
+  return intl.DateFormat.yMMMd(locale)
+      .add_jm()
+      .format(receipt.createdAt.toLocal());
+}
+
 List<ReceiptPrintLine> receiptPrintLines(
   Receipt receipt, {
   required int columns,
 }) {
+  final text = receipt.text;
+  final dateTime = receiptDateTime(receipt)
+      .replaceAll('\u202f', ' ')
+      .replaceAll('\u00a0', ' ');
   final output = <ReceiptPrintLine>[];
   void add(
     String value, {
@@ -271,15 +293,19 @@ List<ReceiptPrintLine> receiptPrintLines(
   if (receipt.phone.isNotEmpty) add(receipt.phone, center: true);
   if (receipt.tin.isNotEmpty) add(receipt.tin, center: true);
   rule();
-  if (receipt.duplicate) add('DUPLICATE COPY', center: true, bold: true);
-  if (receipt.voided) add('VOID', center: true, bold: true);
-  add('Receipt #${receipt.receiptNumber}');
-  add(receipt.createdAt.toLocal().toString().substring(0, 19));
-  if (receipt.showCashier) add('Cashier: ${receipt.cashier}');
-  if (receipt.showCustomer && receipt.customer != null) {
-    add('Customer: ${receipt.customer}');
+  if (receipt.duplicate) {
+    add(text.duplicateCopy, center: true, bold: true);
   }
-  if (receipt.vehicle?.isNotEmpty == true) add('Vehicle: ${receipt.vehicle}');
+  if (receipt.voided) add(text.voidReceipt, center: true, bold: true);
+  add('${text.receiptNumberLabel} ${receipt.receiptNumber}');
+  add(dateTime);
+  if (receipt.showCashier) add('${text.receiptCashier} ${receipt.cashier}');
+  if (receipt.showCustomer && receipt.customer != null) {
+    add('${text.receiptCustomer} ${receipt.customer}');
+  }
+  if (receipt.vehicle?.isNotEmpty == true) {
+    add('${text.receiptNote} ${receipt.vehicle}');
+  }
   rule();
   for (final (index, item) in receipt.items.indexed) {
     add(item.name, maxLines: 2);
@@ -301,19 +327,19 @@ List<ReceiptPrintLine> receiptPrintLines(
     }
   }
   rule();
-  add(pair('Subtotal', pesos(receipt.total + receipt.discount)));
+  add(pair(text.receiptSubtotal, pesos(receipt.total + receipt.discount)));
   if (receipt.discount > 0) {
-    add(pair('Discount', pesos(receipt.discount)));
+    add(pair(text.receiptDiscount, pesos(receipt.discount)));
   }
-  add(pair('TOTAL', pesos(receipt.total)), bold: true, doubleHeight: true);
-  add(pair('Cash', pesos(receipt.cash)));
-  add(pair('Change', pesos(receipt.change)));
-  add('Payment: ${receipt.paymentMethod}');
   add(
-    'Summary: ${receipt.items.length} '
-    '${receipt.items.length == 1 ? 'item' : 'items'} · '
-    '${receipt.quantity} ${receipt.quantity == 1 ? 'unit' : 'units'}',
+    pair(text.receiptTotal, pesos(receipt.total)),
+    bold: true,
+    doubleHeight: true,
   );
+  add(pair(text.receiptCash, pesos(receipt.cash)));
+  add(pair(text.receiptChange, pesos(receipt.change)));
+  add('${text.receiptPayment} ${receipt.paymentMethod}');
+  add(text.receiptSummary(receipt.items.length, receipt.quantity));
   if (receipt.footer.isNotEmpty) {
     rule();
     add(receipt.footer, center: true);
@@ -322,7 +348,7 @@ List<ReceiptPrintLine> receiptPrintLines(
     add(receipt.returnPolicy, center: true);
   }
   if (receipt.showDisclaimer) {
-    add('This is not an official receipt', center: true);
+    add(text.receiptDisclaimer, center: true);
   }
   return output;
 }

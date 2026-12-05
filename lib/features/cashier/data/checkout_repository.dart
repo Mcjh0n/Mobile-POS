@@ -14,6 +14,8 @@ import '../../auth/domain/session.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../sales/data/sales_repository.dart';
 import '../domain/receipt.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../../../l10n/generated/app_localizations_en.dart';
 
 final checkoutRepositoryProvider = Provider<CheckoutRepository>((ref) {
   return CheckoutRepository(
@@ -44,14 +46,17 @@ class CheckoutRepository {
     String? requestId,
     String? customer,
     String? vehicle,
+    String languageCode = 'en',
+    AppLocalizations? uiText,
   }) async {
+    final text = uiText ?? AppLocalizationsEn();
     final session = _session();
     if (session == null || session.mustChangePin) {
-      throw const CheckoutException('Please sign in to check out.');
+      throw CheckoutException(text.checkoutSignIn);
     }
     final lines = List<CartLine>.of(cart);
     if (lines.isEmpty || discount < 0 || cash < 0) {
-      throw const CheckoutException('Enter valid payment details.');
+      throw CheckoutException(text.checkoutInvalidPayment);
     }
     final payload = jsonEncode([
       session.user.id,
@@ -81,10 +86,10 @@ class CheckoutRepository {
             variables: [Variable(requestId)],
           )
           .getSingleOrNull();
-      _checkSession(session);
+      _checkSession(session, text);
       if (row == null) return null;
       if (row.read<String>('request_payload') != payload) {
-        throw const CheckoutException('Payment request has changed.');
+        throw CheckoutException(text.checkoutRequestChanged);
       }
       return Receipt.decode(row.read<String>('receipt_snapshot'));
     }
@@ -93,22 +98,22 @@ class CheckoutRepository {
     if (existing != null) return existing;
     final approvalRequired = discount > 0 && !session.isAdmin;
     if (approvalRequired && !PinHash.isValid(adminPin ?? '')) {
-      throw const CheckoutException('Enter a 4-digit admin PIN.');
+      throw CheckoutException(text.checkoutEnterAdminPin);
     }
 
     int? cartApprover;
     if (approvalRequired) {
       final approval = await _db.transaction(
-        () => verifyAdminPin(_db, adminPin!),
+        () => verifyAdminPin(_db, adminPin!, text: text),
       );
       cartApprover = approval.approverId;
       if (!approval.accepted) {
-        throw CheckoutException(approval.message ?? 'Incorrect admin PIN.');
+        throw CheckoutException(approval.message ?? text.pinIncorrectAdmin);
       }
     }
 
     final receipt = await _db.transaction(() async {
-      _checkSession(session);
+      _checkSession(session, text);
       final previous = await priorSale();
       if (previous != null) return previous;
       final ids = <int>{};
@@ -116,7 +121,7 @@ class CheckoutRepository {
       var subtotal = 0;
       for (final line in lines) {
         if (line.quantity < 1 || !ids.add(line.id)) {
-          throw const CheckoutException('Invalid cart quantity.');
+          throw CheckoutException(text.checkoutInvalidQuantity);
         }
         final product = await _db
             .customSelect(
@@ -125,19 +130,17 @@ class CheckoutRepository {
             )
             .getSingleOrNull();
         if (product == null) {
-          throw const CheckoutException('A cart item is no longer available.');
+          throw CheckoutException(text.checkoutItemUnavailable);
         }
         final name = product.read<String>('name');
         final stock = product.read<int>('stock');
         final price = product.read<int>('price');
         final cost = product.read<int>('cost');
         if (stock < line.quantity || price != line.price) {
-          throw CheckoutException(
-            'Stock or price changed for $name. Review the cart.',
-          );
+          throw CheckoutException(text.checkoutStockOrPriceChanged(name));
         }
         if (price > (0x7fffffffffffffff - subtotal) ~/ line.quantity) {
-          throw const CheckoutException('The cart total is too large.');
+          throw CheckoutException(text.checkoutTotalTooLarge);
         }
         subtotal += price * line.quantity;
         validated.add((
@@ -148,18 +151,18 @@ class CheckoutRepository {
       }
 
       if (discount > subtotal) {
-        throw const CheckoutException('Discount exceeds the subtotal.');
+        throw CheckoutException(text.registerDiscountExceeds);
       }
       final total = subtotal - discount;
       if (cash < total) {
-        throw const CheckoutException('Cash received is below the total.');
+        throw CheckoutException(text.checkoutInsufficientCash);
       }
 
       final settings = await _db
           .customSelect(
             'SELECT shop_name, address, receipt_footer, phone, tin, return_policy, '
             'paper_width, receipt_copies, show_cashier, show_customer, '
-            'show_barcode, show_disclaimer FROM settings WHERE id = 1',
+            'show_barcode, show_disclaimer, language_code FROM settings WHERE id = 1',
           )
           .getSingle();
       final createdAt = DateTime.now();
@@ -209,7 +212,7 @@ class CheckoutRepository {
         );
         await stocks.deductSaleItem(id, line.id);
       }
-      _checkSession(session);
+      _checkSession(session, text);
       final receipt = Receipt(
         id: id,
         createdAt: createdAt,
@@ -222,6 +225,7 @@ class CheckoutRepository {
         returnPolicy: settings.read<String>('return_policy'),
         customer: customer?.trim().isEmpty == true ? null : customer?.trim(),
         vehicle: vehicle?.trim().isEmpty == true ? null : vehicle?.trim(),
+        languageCode: languageCode == 'fil' ? 'fil' : 'en',
         paperWidth: settings.read<int>('paper_width'),
         copies: settings.read<int>('receipt_copies'),
         showCashier: settings.read<int>('show_cashier') == 1,
@@ -253,9 +257,9 @@ class CheckoutRepository {
     return receipt;
   }
 
-  void _checkSession(Session session) {
+  void _checkSession(Session session, AppLocalizations text) {
     if (!identical(session, _session())) {
-      throw const CheckoutException('Your session changed.');
+      throw CheckoutException(text.sessionChanged);
     }
   }
 }

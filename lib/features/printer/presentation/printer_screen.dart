@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
@@ -88,7 +90,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
     final options = ref.read(receiptOptionsProvider).asData?.value;
     if (options == null) {
       if (mounted) {
-        setState(() => _message = 'Receipt settings are still loading.');
+        setState(() => _message = appText(context).printerSettingsLoading);
       }
       return;
     }
@@ -117,9 +119,9 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
       await ref.read(printerStartupProvider.future);
       if (mounted) await action();
     } on PrinterException catch (error) {
-      if (mounted) _message = error.message;
+      if (mounted) _message = error.localizedMessage(appText(context));
     } catch (_) {
-      if (mounted) _message = 'Printer action failed. Please try again.';
+      if (mounted) _message = appText(context).printerActionFailed;
     } finally {
       if (mounted) {
         ref.invalidate(printerConnectedProvider);
@@ -130,6 +132,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final shopName =
         ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
@@ -142,9 +145,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
     if (_configuredAddress != null) {
       for (final device in _devices) {
         if (device.macAdress == _configuredAddress) {
-          connectedName = device.name.isEmpty
-              ? 'Bluetooth printer'
-              : device.name;
+          connectedName = device.name.isEmpty ? l10n.printerTitle : device.name;
           break;
         }
       }
@@ -155,7 +156,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
         toolbarHeight: 72,
         automaticallyImplyLeading: false,
         leading: IconButton(
-          tooltip: 'Back',
+          tooltip: l10n.printerBack,
           onPressed: () {
             if (context.canPop()) {
               context.pop();
@@ -169,9 +170,12 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Printer', style: Theme.of(context).textTheme.titleLarge),
             Text(
-              shopName,
+              l10n.printerTitle,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Text(
+              localizedShopName(context, shopName),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall,
@@ -198,16 +202,18 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                 ),
                 title: Text(
                   connected
-                      ? 'Connected to ${connectedName ?? 'printer'}'
+                      ? l10n.printerConnectedTo(
+                          connectedName ?? l10n.printerTitle,
+                        )
                       : !supported
-                      ? 'Available on Android'
+                      ? l10n.printerAvailableOnAndroid
                       : status.isLoading
-                      ? 'Checking connection...'
-                      : 'Not connected',
+                      ? l10n.printerCheckingConnection
+                      : l10n.printerNotConnected,
                   style: PosStyle.cardTitle,
                 ),
                 subtitle: Text(
-                  '${options?.paperWidth ?? 58} mm paper · ESC/POS',
+                  l10n.printerPaperType(options?.paperWidth ?? 58),
                 ),
               ),
             ),
@@ -219,7 +225,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                 child: Text(message),
               ),
             if (supported) ...[
-              const Text('Printer', style: PosStyle.section),
+              Text(l10n.printerTitle, style: PosStyle.section),
               const SizedBox(height: PosStyle.gap),
               AppButtonColumn(
                 children: [
@@ -229,7 +235,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                       child: FilledButton.icon(
                         onPressed: _working ? null : _openBluetoothSettings,
                         icon: const Icon(Icons.add_link_outlined),
-                        label: const Text('Add / Pair printer'),
+                        label: Text(l10n.printerAddPair),
                       ),
                     ),
                   SizedBox(
@@ -239,7 +245,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                           ? null
                           : () => _load(requestPermission: true),
                       icon: const Icon(Icons.bluetooth_searching),
-                      label: const Text('Find paired printers'),
+                      label: Text(l10n.printerFindPaired),
                     ),
                   ),
                   SizedBox(
@@ -248,8 +254,11 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                       onPressed: _working || !connected
                           ? null
                           : () => _run(() async {
-                              await _printer.testPrint(shopName);
-                              if (mounted) _message = 'Test print sent.';
+                              await _printer.testPrint(
+                                shopName,
+                                languageCode: l10n.localeName,
+                              );
+                              if (mounted) _message = l10n.printerTestSent;
                             }),
                       style: OutlinedButton.styleFrom(
                         backgroundColor: connected
@@ -260,7 +269,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                         foregroundColor: PosStyle.ink,
                       ),
                       icon: const Icon(Icons.print_outlined),
-                      label: const Text('Test print'),
+                      label: Text(l10n.printerTest),
                     ),
                   ),
                 ],
@@ -269,7 +278,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: PosStyle.small),
                   child: Text(
-                    'Connect a printer first',
+                    l10n.printerConnectFirst,
                     style: PosStyle.hintText,
                   ),
                 ),
@@ -285,10 +294,10 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                           color: PosStyle.hint,
                         ),
                         const SizedBox(height: PosStyle.small),
-                        const Text('No printer yet', style: PosStyle.cardTitle),
+                        Text(l10n.printerNone, style: PosStyle.cardTitle),
                         const SizedBox(height: PosStyle.small),
                         Text(
-                          'Pair a printer in Android Bluetooth settings first.',
+                          l10n.printerPairInAndroid,
                           textAlign: TextAlign.center,
                           style: PosStyle.subtitle,
                         ),
@@ -305,7 +314,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                       children: [
                         Text(
                           device.name.isEmpty
-                              ? 'Bluetooth device'
+                              ? l10n.printerBluetoothDevice
                               : device.name,
                           style: PosStyle.cardTitle,
                         ),
@@ -320,8 +329,8 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                           children: [
                             if (connected &&
                                 device.macAdress == _configuredAddress)
-                              const PosChip(
-                                'Connected',
+                              PosChip(
+                                l10n.printerConnected,
                                 icon: Icons.check_circle_outline,
                                 tone: PosTone.success,
                               )
@@ -335,17 +344,17 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                                         );
                                         _configuredAddress = device.macAdress;
                                       }),
-                                child: const Text('Connect'),
+                                child: Text(l10n.printerConnect),
                               ),
                             if (admin)
                               Tooltip(
-                                message: 'Forget this device in Android Bluetooth settings',
+                                message: l10n.printerForgetDevice,
                                 child: TextButton.icon(
                                   onPressed: _working
                                       ? null
                                       : _openBluetoothSettings,
                                   icon: const Icon(Icons.bluetooth_disabled),
-                                  label: const Text('Forget'),
+                                  label: Text(l10n.printerForget),
                                 ),
                               ),
                           ],
@@ -356,9 +365,9 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
                 ),
             ],
             const SizedBox(height: PosStyle.roomy),
-            const Text('Options', style: PosStyle.section),
+            Text(l10n.printerOptions, style: PosStyle.section),
             const SizedBox(height: PosStyle.gap),
-            const Text('Paper width', style: PosStyle.cardTitle),
+            Text(l10n.printerPaperWidth, style: PosStyle.cardTitle),
             const SizedBox(height: PosStyle.small),
             SegmentedButton<int>(
               segments: const [
@@ -374,8 +383,8 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
             if (admin && _autoPrint != null)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Auto-print receipt'),
-                subtitle: const Text('Print after payment when connected'),
+                title: Text(l10n.printerAutoPrint),
+                subtitle: Text(l10n.printerAutoPrintHelper),
                 value: _autoPrint!,
                 onChanged: _working
                     ? null

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_surfaces.dart';
 import '../domain/product_category.dart';
@@ -133,7 +134,7 @@ class ProductEditorCategoryField extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text('Category', style: AppType.row),
+      Text(appText(context).inventoryCategories, style: AppType.row),
       const SizedBox(height: AppSpace.xs),
       OutlinedButton(
         key: const ValueKey('product-category-dropdown'),
@@ -149,8 +150,9 @@ class ProductEditorCategoryField extends StatelessWidget {
             Expanded(
               child: Text(
                 loading
-                    ? 'Loading categories…'
-                    : selected?.name ?? 'Select a category',
+                    ? appText(context).inventoryLoadingCategories
+                    : selected?.name ??
+                          appText(context).inventorySelectCategoryPrompt,
                 style: AppType.body,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -166,7 +168,7 @@ class ProductEditorCategoryField extends StatelessWidget {
           child: TextButton.icon(
             onPressed: onRetry,
             icon: const Icon(Icons.refresh_outlined),
-            label: const Text('Could not load categories. Retry'),
+            label: Text(appText(context).inventoryCategoryLoadFailed),
           ),
         ),
     ],
@@ -208,17 +210,17 @@ class ProductEditorSaveBar extends StatelessWidget {
           children: [
             AppButton(
               label: busy
-                  ? 'Saving…'
+                  ? appText(context).saving
                   : editing
-                  ? 'Save changes'
-                  : 'Save product',
+                  ? appText(context).inventorySaveChanges
+                  : appText(context).inventorySaveProduct,
               large: true,
               loading: busy,
               onPressed: busy ? null : onSave,
             ),
             const SizedBox(height: AppSpace.xs),
             AppButton(
-              label: 'Cancel',
+              label: appText(context).inventoryCancel,
               kind: AppButtonKind.secondary,
               onPressed: busy ? null : onCancel,
             ),

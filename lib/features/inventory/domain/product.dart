@@ -1,5 +1,8 @@
 export '../../../core/utils/money_format.dart';
 
+import '../../../l10n/generated/app_localizations.dart';
+import '../../../l10n/generated/app_localizations_en.dart';
+
 class Product {
   const Product({
     this.id,
@@ -25,43 +28,56 @@ class Product {
 
   bool get isLow => stock <= lowStockLevel;
 
-  factory Product.fromFields(List<String> fields) {
+  factory Product.fromFields(List<String> fields, {AppLocalizations? text}) {
+    text ??= AppLocalizationsEn();
     final [name, barcode, category, cost, price, stock, low] = fields
         .map((field) => field.trim())
         .toList();
     if (name.isEmpty || barcode.isEmpty || category.isEmpty) {
-      throw const FormatException('Name, barcode and category are required.');
+      throw FormatException(text.productRequiredFields);
     }
 
     return Product(
       name: name,
       barcode: barcode,
       category: category,
-      cost: centavosFromPesoInput(cost, label: 'Cost'),
-      price: centavosFromPesoInput(price, label: 'Selling price'),
-      stock: _quantity(stock, 'Stock'),
-      lowStockLevel: _quantity(low, 'Low stock level'),
+      cost: centavosFromPesoInput(
+        cost,
+        label: text.productCostField,
+        text: text,
+      ),
+      price: centavosFromPesoInput(
+        price,
+        label: text.productSellingPrice,
+        text: text,
+      ),
+      stock: _quantity(stock, text.inventoryStock, text),
+      lowStockLevel: _quantity(low, text.productLowStockLevel, text),
     );
   }
 }
 
-int _quantity(String value, String label) {
+int _quantity(String value, String label, AppLocalizations text) {
   final number = int.tryParse(value, radix: 10);
   if (number == null || number < 0 || !RegExp(r'^\d+$').hasMatch(value)) {
-    throw FormatException('$label must be a nonnegative whole number.');
+    throw FormatException(text.productNonnegativeQuantity(label));
   }
   return number;
 }
 
-int centavosFromPesoInput(String value, {String label = 'Amount'}) {
+int centavosFromPesoInput(
+  String value, {
+  String? label,
+  AppLocalizations? text,
+}) {
+  text ??= AppLocalizationsEn();
+  final field = label ?? text.expenseAmount;
   if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value)) {
-    throw FormatException(
-      '$label must be a peso amount with up to two decimal places.',
-    );
+    throw FormatException(text.productInvalidMoney(field));
   }
   final parts = value.split('.');
   final cents = parts.length == 1 ? '00' : parts[1].padRight(2, '0');
-  return _quantity('${parts.first}$cents', label);
+  return _quantity('${parts.first}$cents', field, text);
 }
 
 String pesoInput(int centavos) =>

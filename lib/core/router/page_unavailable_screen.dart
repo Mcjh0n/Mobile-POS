@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/data/authentication.dart';
 import '../db/app_database.dart';
 import '../theme/design_tokens.dart';
+import '../utils/app_text.dart';
 import '../widgets/app_buttons.dart';
 import '../widgets/app_surfaces.dart';
 
@@ -41,18 +42,18 @@ class PageUnavailableScreen extends ConsumerWidget {
                         Semantics(
                           header: true,
                           child: Text(
-                            "This page isn't available",
+                            appText(context).pageUnavailable,
                             textAlign: TextAlign.center,
                             style: AppType.title,
                           ),
                         ),
                         const SizedBox(height: AppSpace.xl),
                         AppButton(
-                          label: 'Go to Home',
+                          label: appText(context).pageGoHome,
                           onPressed: () => context.go('/home'),
                         ),
                         AppButton(
-                          label: 'Back',
+                          label: appText(context).shopInfoBack,
                           kind: AppButtonKind.text,
                           onPressed: () {
                             if (context.canPop()) {

@@ -10,7 +10,7 @@ Future<({_DiscountChoice choice, String? pin})?> _requestCartDiscount(
 }) async {
   final choice = await AppSheet.show<_DiscountChoice>(
     context,
-    title: 'Add Discount',
+    title: appText(context).registerAddDiscountTitle,
     aboveDockedNavigation: true,
     builder: (_) => _DiscountSheet(
       needsPin: needsPin,
@@ -58,6 +58,7 @@ class _DiscountSheetState extends State<_DiscountSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final value = _amount(_controller.text);
     final valid = value != null && value > 0 && (!_isPercent || value <= 10000);
     final subtotal = widget.subtotal;
@@ -74,8 +75,11 @@ class _DiscountSheetState extends State<_DiscountSheet> {
       spacing: AppSpace.md,
       children: [
         AppSegmentedControl(
-          label: 'Discount type',
-          options: const {false: 'Fixed peso', true: 'Percentage'},
+          label: l10n.registerDiscountType,
+          options: {
+            false: l10n.registerFixedPeso,
+            true: l10n.registerPercentage,
+          },
           value: _isPercent,
           onChanged: (value) => setState(() {
             _isPercent = value;
@@ -84,15 +88,17 @@ class _DiscountSheetState extends State<_DiscountSheet> {
         ),
         if (_isPercent)
           AppTextField(
-            label: 'Percentage (%)',
+            label: l10n.registerPercentageLabel,
             controller: _controller,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
-            error: value != null && value > 10000 ? 'Max 100%' : null,
+            error: value != null && value > 10000
+                ? l10n.registerMaxPercent
+                : null,
           )
         else
           AppAmountField(
-            label: 'Amount (P)',
+            label: l10n.registerAmountPeso,
             controller: _controller,
             onChanged: (_) => setState(() {}),
           ),
@@ -111,14 +117,17 @@ class _DiscountSheetState extends State<_DiscountSheet> {
         if (preview != null)
           Text(
             preview > subtotal!
-                ? 'Discount exceeds the subtotal.'
-                : 'Discount ${pesos(preview)} · New total ${pesos(subtotal - preview)}',
+                ? l10n.registerDiscountExceeds
+                : l10n.registerDiscountNewTotal(
+                    pesos(preview),
+                    pesos(subtotal - preview),
+                  ),
             style: AppType.body,
           ),
         if (widget.needsPin)
-          Text('Admin PIN required to apply', style: AppType.secondary),
+          Text(l10n.registerAdminPinRequired, style: AppType.secondary),
         AppButton(
-          label: 'Apply',
+          label: l10n.registerApply,
           large: true,
           onPressed: valid
               ? () => Navigator.pop(context, (
@@ -132,7 +141,7 @@ class _DiscountSheetState extends State<_DiscountSheet> {
         ),
         if (widget.previous != null)
           AppButton(
-            label: 'Remove',
+            label: l10n.registerRemove,
             kind: AppButtonKind.text,
             onPressed: () =>
                 Navigator.pop(context, (cents: 0, isPercent: false, label: '')),
@@ -147,7 +156,7 @@ Future<String?> _requestDiscountPin(
   required String reason,
 }) => AppSheet.show<String>(
   context,
-  title: 'Approve discount',
+  title: appText(context).registerApproveDiscount,
   aboveDockedNavigation: true,
   builder: (_) => _DiscountApprovalSheet(reason: reason),
 );
@@ -203,44 +212,49 @@ class _DiscountApprovalSheetState
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: AppSpace.md,
-    children: [
-      Text(widget.reason, style: AppType.body),
-      PinDots(entered: _pin.length, label: 'Admin PIN'),
-      if (_seconds > 0)
-        const StatusChip(
-          label: 'Owner approval is temporarily locked.',
-          tone: StatusTone.danger,
+  Widget build(BuildContext context) {
+    final l10n = appText(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpace.md,
+      children: [
+        Text(widget.reason, style: AppType.body),
+        PinDots(entered: _pin.length, label: l10n.registerAdminPin),
+        if (_seconds > 0)
+          StatusChip(
+            label: l10n.registerOwnerApprovalLocked,
+            tone: StatusTone.danger,
+          ),
+        PinKeypad(
+          compact: true,
+          enabled: true,
+          onKey: (key) => setState(() {
+            _pin = switch (key) {
+              'clear' => '',
+              'backspace' when _pin.isNotEmpty => _pin.substring(
+                0,
+                _pin.length - 1,
+              ),
+              'backspace' => '',
+              _ when _pin.length < 4 => '$_pin$key',
+              _ => _pin,
+            };
+          }),
         ),
-      PinKeypad(
-        compact: true,
-        enabled: true,
-        onKey: (key) => setState(() {
-          _pin = switch (key) {
-            'clear' => '',
-            'backspace' when _pin.isNotEmpty => _pin.substring(
-              0,
-              _pin.length - 1,
-            ),
-            'backspace' => '',
-            _ when _pin.length < 4 => '$_pin$key',
-            _ => _pin,
-          };
-        }),
-      ),
-      AppButton(
-        label: 'Approve',
-        onPressed: _pin.length == 4 ? () => Navigator.pop(context, _pin) : null,
-      ),
-      AppButton(
-        label: 'Cancel',
-        kind: AppButtonKind.text,
-        onPressed: () => Navigator.pop(context),
-      ),
-    ],
-  );
+        AppButton(
+          label: l10n.registerApprove,
+          onPressed: _pin.length == 4
+              ? () => Navigator.pop(context, _pin)
+              : null,
+        ),
+        AppButton(
+          label: l10n.cancel,
+          kind: AppButtonKind.text,
+          onPressed: () => Navigator.pop(context),
+        ),
+      ],
+    );
+  }
 }
 
 class _QuantityEditor extends StatefulWidget {
@@ -264,6 +278,7 @@ class _QuantityEditorState extends State<_QuantityEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final value = int.tryParse(_controller.text);
     final valid = value != null && value >= 1 && value <= widget.maximum;
     return Column(
@@ -275,14 +290,14 @@ class _QuantityEditorState extends State<_QuantityEditor> {
           children: [
             AppIconButton(
               icon: Icons.remove,
-              tooltip: 'Decrease quantity',
+              tooltip: l10n.registerDecreaseQuantity,
               onPressed: value != null && value > 1
                   ? () => setState(() => _controller.text = '${value - 1}')
                   : null,
             ),
             Expanded(
               child: AppTextField(
-                label: 'Quantity',
+                label: l10n.registerQuantity,
                 controller: _controller,
                 keyboardType: TextInputType.number,
                 formatters: [FilteringTextInputFormatter.digitsOnly],
@@ -291,20 +306,20 @@ class _QuantityEditorState extends State<_QuantityEditor> {
             ),
             AppIconButton(
               icon: Icons.add,
-              tooltip: 'Increase quantity',
+              tooltip: l10n.registerIncreaseQuantity,
               onPressed: value != null && value < widget.maximum
                   ? () => setState(() => _controller.text = '${value + 1}')
                   : null,
             ),
           ],
         ),
-        Text('Only ${widget.maximum} in stock', style: AppType.secondary),
+        Text(l10n.cartOnlyStock(widget.maximum), style: AppType.secondary),
         AppButton(
-          label: 'Done',
+          label: l10n.done,
           onPressed: valid ? () => Navigator.pop(context, value) : null,
         ),
         AppButton(
-          label: 'Cancel',
+          label: l10n.cancel,
           kind: AppButtonKind.text,
           onPressed: () => Navigator.pop(context),
         ),

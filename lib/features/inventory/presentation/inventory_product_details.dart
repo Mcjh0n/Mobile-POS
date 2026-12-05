@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_choices.dart';
@@ -25,18 +26,20 @@ class ProductDetails extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     return InventoryActionPage(
-      title: 'Product details',
+      title: appText(context).inventoryProductDetails,
       child: ref
           .watch(inventoryProductsProvider)
           .when(
-            loading: () => const Padding(
+            loading: () => Padding(
               padding: AppSpace.page,
-              child: LoadingSkeleton(label: 'Loading product'),
+              child: LoadingSkeleton(
+                label: appText(context).inventoryLoadingProduct,
+              ),
             ),
             error: (_, _) => Padding(
               padding: AppSpace.page,
               child: ErrorState(
-                message: 'Could not load product.',
+                message: appText(context).inventoryCouldNotLoadProduct,
                 retry: () => ref.invalidate(inventoryProductsProvider),
               ),
             ),
@@ -93,7 +96,7 @@ class _ProductHeader extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: AppSpace.md),
-        _stockStatus(product),
+        _stockStatus(context, product),
       ],
     ),
   );
@@ -108,15 +111,21 @@ class _ProductPricing extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const _SectionTitle('Pricing'),
+      _SectionTitle(appText(context).inventoryPricing),
       const SizedBox(height: AppSpace.sm),
       AppCard(
         child: Column(
           children: [
-            _DetailLine(label: 'Selling price', value: pesos(product.price)),
+            _DetailLine(
+              label: appText(context).inventorySellingPrice,
+              value: pesos(product.price),
+            ),
             if (admin && product.cost != null) ...[
               const Divider(height: AppSpace.xl),
-              _DetailLine(label: 'Cost price', value: pesos(product.cost!)),
+              _DetailLine(
+                label: appText(context).inventoryCostPrice,
+                value: pesos(product.cost!),
+              ),
             ],
           ],
         ),
@@ -133,22 +142,20 @@ class _ProductStock extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const _SectionTitle('Stock'),
+      _SectionTitle(appText(context).inventoryStock),
       const SizedBox(height: AppSpace.sm),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _DetailLine(
-              label: 'On hand',
-              value:
-                  '${product.stock} ${product.stock == 1 ? 'unit' : 'units'}',
+              label: appText(context).inventoryOnHand,
+              value: appText(context).salesUnitCount(product.stock),
             ),
             const Divider(height: AppSpace.xl),
             _DetailLine(
-              label: 'Low stock alert at',
-              value:
-                  '${product.lowStockLevel} ${product.lowStockLevel == 1 ? 'unit' : 'units'}',
+              label: appText(context).inventoryLowStockAlertAt,
+              value: appText(context).salesUnitCount(product.lowStockLevel),
             ),
           ],
         ),
@@ -165,16 +172,21 @@ class _ProductDetailsSection extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const _SectionTitle('Details'),
+      _SectionTitle(appText(context).inventoryDetails),
       const SizedBox(height: AppSpace.sm),
       AppCard(
         child: Column(
           children: [
-            _DetailLine(label: 'Category', value: product.category),
+            _DetailLine(
+              label: appText(context).inventoryCategories,
+              value: product.category,
+            ),
             const Divider(height: AppSpace.xl),
             _DetailLine(
-              label: 'Barcode',
-              value: product.barcode.isEmpty ? 'No barcode' : product.barcode,
+              label: appText(context).productBarcode,
+              value: product.barcode.isEmpty
+                  ? appText(context).inventoryNoBarcode
+                  : product.barcode,
             ),
           ],
         ),
@@ -192,12 +204,12 @@ class _ProductActions extends ConsumerWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       AppButton(
-        label: 'Edit product',
+        label: appText(context).inventoryEditProduct,
         onPressed: () => context.push('/inventory/edit/${product.id}'),
       ),
       const SizedBox(height: AppSpace.sm),
       AppButton(
-        label: '+ Stock',
+        label: appText(context).inventoryAddStock,
         icon: Icons.add_outlined,
         kind: AppButtonKind.secondary,
         onPressed: () => openQuickAddStock(context, ref, product),
@@ -210,7 +222,7 @@ class _ProductActions extends ConsumerWidget {
           foregroundColor: AppColors.danger,
         ),
         icon: const Icon(Icons.archive_outlined),
-        label: const Text('Delete or archive product'),
+        label: Text(appText(context).inventoryDeleteOrArchiveProduct),
       ),
     ],
   );
@@ -225,27 +237,32 @@ Future<void> _confirmRemoval(
     final repository = ref.read(inventoryRepositoryProvider);
     final hasSales = await repository.hasSales(product.id!);
     if (!context.mounted) return;
-    final action = hasSales ? 'Archive' : 'Delete';
+    final l10n = appText(context);
+    final action = hasSales ? l10n.inventoryArchive : l10n.inventoryDelete;
     final confirmed = await showPosDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        title: Text('$action ${product.name}?'),
+        title: Text(
+          hasSales
+              ? l10n.inventoryArchiveProductTitle(product.name)
+              : l10n.inventoryDeleteProductTitle(product.name),
+        ),
         content: Text(
           hasSales
-              ? 'This product has past sales. Archiving keeps receipt history intact.'
-              : 'This removes the product from inventory. Stock history is retained.',
+              ? l10n.inventoryArchiveProductMessage
+              : l10n.inventoryDeleteProductMessage,
         ),
         actions: [
           AppButtonColumn(
             children: [
               AppButton(
-                label: '$action product',
+                label: l10n.inventoryProductAction(action),
                 kind: AppButtonKind.danger,
                 onPressed: () => Navigator.pop(dialogContext, true),
               ),
               AppButton(
-                label: 'Cancel',
+                label: l10n.inventoryCancel,
                 kind: AppButtonKind.text,
                 onPressed: () => Navigator.pop(dialogContext, false),
               ),
@@ -302,10 +319,10 @@ class _ProductUnavailable extends StatelessWidget {
   const _ProductUnavailable();
 
   @override
-  Widget build(BuildContext context) => const AppCard(
+  Widget build(BuildContext context) => AppCard(
     child: _InlineEmpty(
       icon: Icons.inventory_2_outlined,
-      message: 'This product is not available.',
+      message: appText(context).inventoryProductUnavailable,
     ),
   );
 }
@@ -325,18 +342,20 @@ class _InlineEmpty extends StatelessWidget {
   );
 }
 
-Widget _stockStatus(Product product) {
+Widget _stockStatus(BuildContext context, Product product) {
+  final l10n = appText(context);
   if (product.stock <= 0) {
-    return const StatusChip(label: 'Out of stock', tone: StatusTone.danger);
+    return StatusChip(label: l10n.inventoryOutOfStock, tone: StatusTone.danger);
   }
   if (product.isLow) {
     return StatusChip(
-      label: '${product.stock} in stock · Low',
+      label:
+          '${l10n.inventoryInStock(product.stock)} · ${l10n.inventoryLowStatus}',
       tone: StatusTone.warning,
     );
   }
   return StatusChip(
-    label: '${product.stock} in stock',
+    label: l10n.inventoryInStock(product.stock),
     tone: StatusTone.success,
   );
 }

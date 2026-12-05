@@ -8,6 +8,7 @@ import 'package:pos_mobile/core/theme/app_theme.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
 import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/settings/presentation/audit_log_screen.dart';
+import 'package:pos_mobile/l10n/generated/app_localizations.dart';
 
 const _admin = Session(
   user: LoginUser(1, 'Admin'),
@@ -18,17 +19,33 @@ const _admin = Session(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-    'known action keys have friendly titles and unknown keys are prettified',
-    () {
-      for (final entry in auditKnownActionTitles.entries) {
-        expect(auditActionTitle(entry.key), entry.value, reason: entry.key);
-        expect(auditActionTitle(entry.key), isNot(contains('_')));
-      }
-      expect(auditActionTitle('future_new_event'), 'Future new event');
-      expect(auditActionTitle(''), 'Activity recorded');
-    },
-  );
+  testWidgets('audit action titles follow the selected language', (
+    tester,
+  ) async {
+    Widget build(Locale locale) => MaterialApp(
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Builder(
+        builder: (context) => Column(
+          children: [
+            Text(auditActionTitle(context, 'login_success')),
+            Text(auditActionTitle(context, 'sale_refunded')),
+            Text(auditActionTitle(context, 'future_new_event')),
+          ],
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(build(const Locale('en')));
+    expect(find.text('Logged in'), findsOneWidget);
+    expect(find.text('Sale refunded'), findsOneWidget);
+    expect(find.text('Activity recorded'), findsOneWidget);
+    await tester.pumpWidget(build(const Locale('fil')));
+    expect(find.text('Naka-sign in'), findsOneWidget);
+    expect(find.text('Ni-refund ang benta'), findsOneWidget);
+    expect(find.text('Naitala ang aktibidad'), findsOneWidget);
+  });
 
   test('sensitive values are hidden before displaying audit details', () {
     expect(

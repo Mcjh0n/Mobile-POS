@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
+import 'package:flutter/widgets.dart' show Locale;
 
 import '../../../core/utils/excel_utils.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../domain/product.dart';
 import '../domain/inventory_value.dart';
 
@@ -30,18 +32,17 @@ class ImportRow {
   final String? error;
 }
 
-List<ImportRow> previewWorkbook(Uint8List bytes) {
+List<ImportRow> previewWorkbook(Uint8List bytes, {String languageCode = 'en'}) {
+  final text = lookupAppLocalizations(Locale(languageCode));
   if (bytes.length > maxInventoryImportBytes) {
-    throw const FormatException('Excel files must be 10 MB or smaller.');
+    throw FormatException(text.inventoryImportLimit);
   }
   final workbook = Excel.decodeBytes(bytes);
   final sheet = workbook.tables.values.firstOrNull;
   final rows = sheet?.rows ?? [];
-  if (rows.isEmpty) throw const FormatException('The workbook is empty.');
+  if (rows.isEmpty) throw FormatException(text.inventoryImportWorkbookEmpty);
   if (rows.length - 1 > maxInventoryImportRows) {
-    throw const FormatException(
-      'Excel files can contain up to 10,000 data rows.',
-    );
+    throw FormatException(text.inventoryImportTooManyRows);
   }
 
   final headers = rows.first
@@ -52,9 +53,7 @@ List<ImportRow> previewWorkbook(Uint8List bytes) {
       inventoryColumns.any(
         (column) => headers.where((value) => value == column).length != 1,
       )) {
-    throw const FormatException(
-      'The first worksheet must contain each required column once in row 1.',
-    );
+    throw FormatException(text.inventoryImportMissingColumns);
   }
 
   final seenBarcodes = <String>{};
@@ -71,25 +70,23 @@ List<ImportRow> previewWorkbook(Uint8List bytes) {
           position < row.length
               ? _value(row[position]?.value) ??
                     (throw FormatException(
-                      'Unsupported cell value in ${headers[position]}.',
+                      text.inventoryImportUnsupportedCell(headers[position]!),
                     ))
               : '',
-      ]);
+      ], text: text);
       if (product.name.length > maxInventoryTextLength ||
           product.barcode.length > maxInventoryBarcodeLength ||
           product.category.length > maxInventoryCategoryLength) {
-        throw const FormatException(
-          'Name, barcode, or category text is longer than allowed.',
-        );
+        throw FormatException(text.inventoryImportTooLong);
       }
       if (product.stock > maxInventoryQuantity ||
           product.lowStockLevel > maxInventoryQuantity ||
           product.price > maxInventoryMoneyCentavos ||
           (product.cost ?? 0) > maxInventoryMoneyCentavos) {
-        throw const FormatException('A number is outside the supported range.');
+        throw FormatException(text.inventoryImportNumberRange);
       }
       if (!seenBarcodes.add(product.barcode)) {
-        throw const FormatException('Duplicate barcode in this workbook.');
+        throw FormatException(text.inventoryImportDuplicateBarcode);
       }
       preview.add(ImportRow(number, product: product));
     } on FormatException catch (error) {
@@ -103,22 +100,24 @@ Uint8List exportInventoryWorkbook(
   List<Product> products, {
   List<({String name, bool active})>? categories,
   InventoryValue? totals,
+  String languageCode = 'en',
 }) {
+  final l10n = lookupAppLocalizations(Locale(languageCode));
   final workbook = Excel.createExcel();
   final sheet = workbook['Sheet1'];
   const headerRow = 0;
   const firstDataRow = 1;
   sheet.appendRow(
     [
-      'Product',
-      'Barcode',
-      'Category',
-      'Stock',
-      'Low stock alert at',
-      'Unit price (PHP)',
-      'Cost (PHP)',
-      'Total cost (PHP)',
-      'Retail value (PHP)',
+      l10n.exportProduct,
+      l10n.exportBarcode,
+      l10n.exportCategory,
+      l10n.exportStock,
+      l10n.exportLowStockLevel,
+      l10n.exportUnitPricePhp,
+      l10n.exportCostPhp,
+      l10n.exportTotalCostPhp,
+      l10n.exportRetailValuePhp,
     ].map(TextCellValue.new).toList(),
   );
   for (var index = 0; index < products.length; index++) {
@@ -138,7 +137,7 @@ Uint8List exportInventoryWorkbook(
   }
   final totalRow = firstDataRow + products.length;
   sheet.appendRow([
-    TextCellValue('TOTAL'),
+    TextCellValue(l10n.exportTotal),
     null,
     null,
     products.isEmpty
@@ -159,7 +158,10 @@ Uint8List exportInventoryWorkbook(
     moneyColumns: [5, 6, 7, 8],
   );
   final categorySheet = workbook['Categories'];
-  categorySheet.appendRow([TextCellValue('Category'), TextCellValue('Status')]);
+  categorySheet.appendRow([
+    TextCellValue(l10n.exportCategory),
+    TextCellValue(l10n.exportStatus),
+  ]);
   final reference =
       categories ??
       products
@@ -170,7 +172,7 @@ Uint8List exportInventoryWorkbook(
   for (final category in reference) {
     categorySheet.appendRow([
       safeExcelText(category.name),
-      TextCellValue(category.active ? 'Active' : 'Hidden'),
+      TextCellValue(category.active ? l10n.exportActive : l10n.exportHidden),
     ]);
   }
   formatExcelHeader(categorySheet, 0, 2);
@@ -184,17 +186,17 @@ Uint8List exportInventoryWorkbook(
     final summary = workbook['Summary'];
     summary.appendRow([
       for (final label in [
-        'Category',
-        'Products',
-        'Units',
-        'Total cost (PHP)',
-        'Retail value (PHP)',
-        'Potential profit (PHP)',
+        l10n.exportCategory,
+        l10n.inventoryExportProducts,
+        l10n.inventoryExportUnits,
+        l10n.inventoryExportTotalCost,
+        l10n.inventoryExportRetail,
+        l10n.inventoryExportPotentialProfit,
       ])
         TextCellValue(label),
     ]);
     summary.appendRow([
-      TextCellValue('All products'),
+      TextCellValue(l10n.inventoryExportAllProducts),
       IntCellValue(totals.products),
       IntCellValue(totals.units),
       excelPesos(totals.cost),

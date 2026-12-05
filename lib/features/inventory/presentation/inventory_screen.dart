@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_overlays.dart';
@@ -86,22 +87,27 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final bytes = await ref.read(inventoryRepositoryProvider).exportExcel();
+      final l10n = appText(context);
+      final bytes = await ref
+          .read(inventoryRepositoryProvider)
+          .exportExcel(languageCode: l10n.localeName);
       if (!mounted) return;
       final path = await FilePicker.saveFile(
         fileName: 'inventory.xlsx',
         bytes: bytes,
         mimeType:
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        dialogTitle: 'Export inventory',
+        dialogTitle: l10n.inventoryExportExcel,
       );
       if (mounted && path != null) {
-        AppSnackbar.show(context, 'Inventory report saved.');
+        AppSnackbar.show(context, l10n.inventorySaved);
       }
     } on InventoryException catch (error) {
       if (mounted) showInventoryError(context, error);
     } catch (_) {
-      if (mounted) showInventoryError(context, 'Could not export inventory.');
+      if (mounted) {
+        showInventoryError(context, appText(context).inventoryExportFailed);
+      }
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -135,6 +141,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final products = ref.watch(inventoryProductsProvider);
     final categoriesState = ref.watch(allProductCategoriesProvider);
@@ -156,7 +163,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             ),
             child: Semantics(
               header: true,
-              child: Text('Inventory', style: AppType.title),
+              child: Text(l10n.inventoryTitle, style: AppType.title),
             ),
           ),
         ),
@@ -223,14 +230,14 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     child: Row(
                       children: [
                         AppFilterChip(
-                          label: 'All',
+                          label: l10n.inventoryAll,
                           selected: !_lowOnly,
                           solidSelected: true,
                           onSelected: (_) => setState(() => _lowOnly = false),
                         ),
                         const SizedBox(width: AppSpace.sm),
                         AppFilterChip(
-                          label: 'Low stock',
+                          label: l10n.inventoryLowStock,
                           selected: _lowOnly,
                           solidSelected: true,
                           onSelected: (_) => setState(() => _lowOnly = true),
@@ -238,7 +245,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                         if (admin && _missingCostOnly) ...[
                           const SizedBox(width: AppSpace.sm),
                           AppFilterChip(
-                            label: 'No cost price',
+                            label: l10n.inventoryNoCostPrice,
                             selected: true,
                             solidSelected: true,
                             onSelected: (_) =>
@@ -254,7 +261,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   AppIconButton(
                     key: const ValueKey('inventory-action-add'),
                     icon: Icons.add_outlined,
-                    tooltip: 'Add product',
+                    tooltip: l10n.inventoryAddProduct,
                     filled: true,
                     onPressed: () => context.push('/inventory/add'),
                   ),
@@ -262,7 +269,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   AppIconButton(
                     key: const ValueKey('inventory-action-more'),
                     icon: Icons.more_horiz,
-                    tooltip: 'More inventory actions',
+                    tooltip: l10n.inventoryActions,
                     onPressed: _openActions,
                   ),
                 ],
@@ -272,17 +279,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         ),
         products.when(
           skipLoadingOnRefresh: false,
-          loading: () => const SliverToBoxAdapter(
+          loading: () => SliverToBoxAdapter(
             child: Padding(
               padding: AppSpace.page,
-              child: LoadingSkeleton(label: 'Loading inventory'),
+              child: LoadingSkeleton(label: l10n.inventoryLoading),
             ),
           ),
           error: (_, _) => SliverToBoxAdapter(
             child: Padding(
               padding: AppSpace.page,
               child: ErrorState(
-                message: 'Could not load inventory.',
+                message: l10n.inventoryCouldNotLoad,
                 retry: () => ref.invalidate(inventoryProductsProvider),
               ),
             ),
@@ -313,7 +320,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       child: Semantics(
                         liveRegion: true,
                         child: Text(
-                          posCount(visible.length, 'product'),
+                          l10n.inventoryProductCount(visible.length),
                           style: AppType.row,
                         ),
                       ),

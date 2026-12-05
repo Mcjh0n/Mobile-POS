@@ -9,6 +9,9 @@ import '../../../core/db/app_database.dart';
 import '../../../core/db/audit_log.dart';
 import '../../../core/db/database_provider.dart';
 import '../domain/session.dart';
+import '../../../l10n/generated/app_localizations_en.dart';
+
+final _english = AppLocalizationsEn();
 
 final loginUsersProvider = FutureProvider.autoDispose<List<LoginUser>>((
   ref,
@@ -80,12 +83,10 @@ class SessionController extends Notifier<Session?> {
 
   Future<LoginAttemptResult> login(int userId, String pin) async {
     if (_busy || state != null || !PinHash.isValid(pin)) {
-      return const LoginAttemptResult(message: 'Enter a 4-digit PIN.');
+      return LoginAttemptResult(message: _english.pinEnterFour);
     }
     if (_pendingUserId case final pending? when pending != userId) {
-      return const LoginAttemptResult(
-        message: 'Enter the current user’s PIN to unlock this register.',
-      );
+      return LoginAttemptResult(message: _english.loginUnlockCurrentUser);
     }
     _busy = true;
     try {
@@ -97,9 +98,7 @@ class SessionController extends Notifier<Session?> {
           )
           .getSingleOrNull();
       if (user == null) {
-        return const LoginAttemptResult(
-          message: 'This account is unavailable.',
-        );
+        return LoginAttemptResult(message: _english.loginAccountUnavailable);
       }
       final name = user.read<String>('name');
       final lock = await _lockouts.status('login', userId);
@@ -135,7 +134,7 @@ class SessionController extends Notifier<Session?> {
         return LoginAttemptResult(
           message: result.isLocked
               ? _countdownMessage(result.secondsRemaining)
-              : 'Temporary PIN expired. Ask an admin to reset it.',
+              : _english.loginTemporaryPinExpired,
           lockout: result.remaining,
         );
       }
@@ -162,7 +161,7 @@ class SessionController extends Notifier<Session?> {
         return LoginAttemptResult(
           message: result.isLocked
               ? _countdownMessage(result.secondsRemaining)
-              : 'Incorrect PIN. Try again.',
+              : _english.pinIncorrect,
           lockout: result.remaining,
         );
       }
@@ -376,7 +375,8 @@ class SessionController extends Notifier<Session?> {
   }
 }
 
-String _countdownMessage(int seconds) =>
-    'Try again in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}.';
+String _countdownMessage(int seconds) => _english.pinLockout(
+  '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+);
 
 bool _verify((String, String) input) => PinHash.matches(input.$1, input.$2);

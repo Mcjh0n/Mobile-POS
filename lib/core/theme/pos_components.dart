@@ -242,7 +242,10 @@ class PosState extends StatelessWidget {
         const SizedBox(height: PosStyle.small),
         Text(message, textAlign: TextAlign.center),
         if (onRetry != null)
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          TextButton(
+            onPressed: onRetry,
+            child: Text(appText(context).saleRetry),
+          ),
       ],
     ),
   );
@@ -253,7 +256,7 @@ class PosSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Loading',
+    label: appText(context).commonLoading,
     child: ExcludeSemantics(
       child: PosSurface(
         child: Column(

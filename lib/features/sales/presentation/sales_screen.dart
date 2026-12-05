@@ -1,7 +1,9 @@
 import 'package:file_picker/file_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
@@ -26,13 +28,13 @@ class SalesScreen extends ConsumerStatefulWidget {
 
 class _SalesScreenState extends ConsumerState<SalesScreen> {
   late SalesRange _range;
-  String _periodLabel = 'Today';
+  String _periodLabel = '';
   bool _exporting = false;
 
   @override
   void initState() {
     super.initState();
-    final today = localDay(DateTime.now());
+    final today = localDay(ref.read(salesCalendarClockProvider)());
     _range = SalesRange(today, today);
   }
 
@@ -51,6 +53,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   }
 
   Future<void> _export(RangeSalesReport report) async {
+    final l10n = appText(context);
     if (_exporting) return;
     setState(() => _exporting = true);
     final view = ref.read(salesItemsViewProvider);
@@ -58,20 +61,24 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     try {
       final bytes = await ref
           .read(salesRepositoryProvider)
-          .exportRange(report.range, items: items);
+          .exportRange(
+            report.range,
+            items: items,
+            languageCode: l10n.localeName,
+          );
       if (!mounted) return;
       final path = await FilePicker.saveFile(
         fileName: '${items ? 'items-sold' : 'sales'}_${report.filePeriod}.xlsx',
         bytes: bytes,
         mimeType:
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        dialogTitle: 'Save sales report',
+        dialogTitle: l10n.salesSaveReport,
       );
-      if (mounted && path != null) _message('Sales report saved.');
-    } on SalesException catch (error) {
-      if (mounted) _message(error.message);
+      if (mounted && path != null) _message(l10n.salesReportSaved);
+    } on SalesException {
+      if (mounted) _message(l10n.salesExportFailed);
     } catch (_) {
-      if (mounted) _message('Could not export the sales report.');
+      if (mounted) _message(l10n.salesExportFailed);
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -84,9 +91,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   }
 
   String _periodText() {
+    final l10n = appText(context);
     final end = _range.end;
     if (_range.start == null) {
-      return 'All time through ${MaterialLocalizations.of(context).formatMediumDate(end)}';
+      return l10n.salesAllTimeThrough(
+        MaterialLocalizations.of(context).formatMediumDate(end),
+      );
     }
     final start = _range.start!;
     if (start == end) {
@@ -100,6 +110,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     if (ref.watch(sessionProvider)?.isAdmin != true) {
       return const CashierSalesScreen();
     }
@@ -135,7 +146,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               ),
               child: Semantics(
                 header: true,
-                child: Text('Sales', style: AppType.title),
+                child: Text(l10n.salesTitle, style: AppType.title),
               ),
             ),
           ),
@@ -144,7 +155,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
             delegate: SalesFilterHeaderDelegate(
               child: SalesFilterHeader(
                 period: periodText,
-                label: _periodLabel == 'Pick date' ? periodText : _periodLabel,
+                label: _periodLabel.isEmpty ? l10n.salesToday : _periodLabel,
                 onPeriod: _pickPeriod,
                 onExport: data == null || _exporting
                     ? () {}
@@ -160,7 +171,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                 hasScrollBody: false,
                 child: Padding(
                   padding: AppSpace.page,
-                  child: const LoadingSkeleton(label: 'Loading sales'),
+                  child: LoadingSkeleton(label: l10n.salesLoading),
                 ),
               ),
             ],
@@ -170,7 +181,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
                 child: Padding(
                   padding: AppSpace.page,
                   child: ErrorState(
-                    message: 'Could not load sales.',
+                    message: l10n.salesCouldNotLoad,
                     retry: () => ref.invalidate(provider),
                   ),
                 ),

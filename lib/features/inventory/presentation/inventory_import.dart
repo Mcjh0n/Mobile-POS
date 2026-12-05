@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_text.dart';
 
 import '../data/excel_inventory.dart';
 import '../data/category_repository.dart';
@@ -13,6 +14,11 @@ import '../domain/product.dart';
 import '../domain/product_category.dart';
 import 'inventory_error.dart';
 import 'inventory_action_page.dart';
+
+part 'inventory_import_preview.part.dart';
+
+List<ImportRow> _previewImport((Uint8List, String) request) =>
+    previewWorkbook(request.$1, languageCode: request.$2);
 
 class InventoryImport extends ConsumerStatefulWidget {
   const InventoryImport({super.key});
@@ -30,6 +36,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
   UnknownCategoryPolicy? _unknownCategoryPolicy;
 
   Future<void> _pick() async {
+    final text = appText(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -43,7 +50,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
       final file = files.single;
       final fileLength = await file.length();
       if (fileLength != null && fileLength > maxInventoryImportBytes) {
-        setState(() => _error = 'Excel files must be 10 MB or smaller.');
+        setState(() => _error = appText(context).inventoryImportLimit);
         return;
       }
       setState(() {
@@ -54,9 +61,12 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
       });
       final bytes = await file.readAsBytes();
       if (bytes.length > maxInventoryImportBytes) {
-        throw const FormatException('Excel files must be 10 MB or smaller.');
+        if (mounted) {
+          setState(() => _error = appText(context).inventoryImportLimit);
+        }
+        return;
       }
-      final rows = await compute(previewWorkbook, bytes);
+      final rows = await compute(_previewImport, (bytes, text.localeName));
       if (mounted) {
         setState(() {
           _fileName = file.name;
@@ -68,7 +78,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not read the Excel workbook.');
+        setState(() => _error = appText(context).inventoryImportReadFailed);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -91,7 +101,9 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
       ref.invalidate(allProductCategoriesProvider);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Imported ${products.length} product rows.')),
+        SnackBar(
+          content: Text(appText(context).inventoryImportRows(products.length)),
+        ),
       );
       context.go('/inventory');
     } catch (error) {
@@ -103,6 +115,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final rows = _rows ?? [];
     final valid = rows.map((row) => row.product).whereType<Product>().toList();
     final categoriesState = ref.watch(allProductCategoriesProvider);
@@ -124,7 +137,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
         product.barcode,
     };
     return InventoryActionPage(
-      title: 'Import Excel',
+      title: l10n.inventoryImportTitle,
       child: ListView(
         padding: PosStyle.page,
         children: [
@@ -132,17 +145,14 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
             step: _fileName == null ? 0 : (_confirmingImport ? 2 : 1),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Use the first worksheet of an .xlsx file. Enter prices in pesos, e.g. 123.50. '
-            'Format barcodes as text to preserve leading zeros. Matching barcodes update existing products.',
-          ),
+          Text(l10n.inventoryImportInstructions),
           const SizedBox(height: 8),
-          Text('Required columns: ${inventoryColumns.join(', ')}'),
+          Text(l10n.inventoryRequiredColumns(inventoryColumns.join(', '))),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _busy ? null : _pick,
             icon: const Icon(Icons.folder_open_outlined),
-            label: const Text('Choose Excel file'),
+            label: Text(l10n.inventoryChooseExcelFile),
           ),
           if (_busy) const LinearProgressIndicator(),
           if (_fileName != null && categoryData == null) ...[
@@ -150,11 +160,11 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
               TextButton.icon(
                 onPressed: () => ref.invalidate(allProductCategoriesProvider),
                 icon: const Icon(Icons.refresh),
-                label: const Text('Could not load categories. Retry'),
+                label: Text(l10n.inventoryCategoryLoadFailed),
               )
             else ...[
               const LinearProgressIndicator(),
-              const Text('Loading categories before import…'),
+              Text(l10n.inventoryLoadingCategoriesForImport),
             ],
           ],
           if (_error case final error?) Text(error, style: PosStyle.errorText),
@@ -162,22 +172,27 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
             const SizedBox(height: 12),
             Text(fileName, style: Theme.of(context).textTheme.titleMedium),
             Text(
-              '${posCount(valid.length, 'valid row')} • '
-              '${posCount(unknownCategories.length, 'category warning')} • '
-              '${posCount(rows.length - valid.length, 'error row')}',
+              l10n.inventoryImportRowSummary(
+                valid.length,
+                unknownCategories.length,
+                rows.length - valid.length,
+              ),
             ),
-            if (rows.isEmpty) const Text('This worksheet has no product rows.'),
+            if (rows.isEmpty) Text(l10n.inventoryEmptyWorksheet),
             if (unknownCategories.isNotEmpty) ...[
               const SizedBox(height: 12),
               PosSurface(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Unknown categories', style: PosStyle.cardTitle),
+                    Text(
+                      l10n.inventoryUnknownCategories,
+                      style: PosStyle.cardTitle,
+                    ),
                     const SizedBox(height: PosStyle.small),
                     Text(unknownCategories.join(', ')),
                     const SizedBox(height: PosStyle.small),
-                    const Text('Choose how to import these category names.'),
+                    Text(l10n.inventoryChooseCategoryImportAction),
                     const SizedBox(height: PosStyle.small),
                     Wrap(
                       spacing: PosStyle.small,
@@ -191,7 +206,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                                   () => _unknownCategoryPolicy =
                                       UnknownCategoryPolicy.create,
                                 ),
-                          child: const Text('Create new categories'),
+                          child: Text(l10n.inventoryCreateCategories),
                         ),
                         OutlinedButton(
                           key: const ValueKey('import-categories-to-others'),
@@ -201,15 +216,15 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                                   () => _unknownCategoryPolicy =
                                       UnknownCategoryPolicy.others,
                                 ),
-                          child: const Text('Put in Others'),
+                          child: Text(l10n.inventoryPutInOthers),
                         ),
                       ],
                     ),
                     if (_unknownCategoryPolicy case final policy?)
                       Text(
                         policy == UnknownCategoryPolicy.create
-                            ? 'New categories will be created.'
-                            : 'Products will use Others.',
+                            ? l10n.inventoryNewCategoriesCreated
+                            : l10n.inventoryProductsUseOthers,
                         style: PosStyle.subtitle,
                       ),
                   ],
@@ -225,7 +240,7 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                             _unknownCategoryPolicy == null)
                     ? null
                     : () => setState(() => _confirmingImport = true),
-                child: const Text('Review import'),
+                child: Text(l10n.inventoryReviewImport),
               ),
             if (_confirmingImport) ...[
               const SizedBox(height: 12),
@@ -233,16 +248,19 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Confirm import', style: PosStyle.cardTitle),
+                    Text(
+                      l10n.inventoryConfirmImport,
+                      style: PosStyle.cardTitle,
+                    ),
                     const SizedBox(height: 8),
                     Text(
-                      '${posCount(valid.length, 'product')} will be added or updated. '
-                      '${rows.length - valid.length} invalid rows will be skipped.',
+                      l10n.inventoryImportProductSummary(
+                        valid.length,
+                        rows.length - valid.length,
+                      ),
                     ),
                     if (unknownCategories.isNotEmpty)
-                      const Text(
-                        'Unrecognized categories will follow your choice above.',
-                      ),
+                      Text(l10n.inventoryImportUnknownCategoriesFollowChoice),
                     const SizedBox(height: 12),
                     FilledButton(
                       onPressed: _busy
@@ -251,13 +269,13 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
                               valid,
                               unknownCategoryPolicy: _unknownCategoryPolicy,
                             ),
-                      child: const Text('Confirm and import'),
+                      child: Text(l10n.inventoryConfirmAndImport),
                     ),
                     OutlinedButton(
                       onPressed: _busy
                           ? null
                           : () => setState(() => _confirmingImport = false),
-                      child: const Text('Back to review'),
+                      child: Text(l10n.inventoryBackToReview),
                     ),
                   ],
                 ),
@@ -270,103 +288,4 @@ class _InventoryImportState extends ConsumerState<InventoryImport> {
       ),
     );
   }
-}
-
-class _ImportProgress extends StatelessWidget {
-  const _ImportProgress({required this.step});
-  final int step;
-
-  @override
-  Widget build(BuildContext context) {
-    const labels = ['Choose file', 'Review rows', 'Confirm import'];
-    return PosSurface(
-      padding: const EdgeInsets.all(PosStyle.gap),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Step ${step + 1} of 3 · ${labels[step]}',
-            style: PosStyle.cardTitle,
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(value: (step + 1) / labels.length),
-          const SizedBox(height: 8),
-          Text(labels.join(' · '), style: PosStyle.subtitle),
-        ],
-      ),
-    );
-  }
-}
-
-class _ImportRowsPreview extends StatelessWidget {
-  const _ImportRowsPreview({required this.rows, required this.existing});
-
-  final List<ImportRow> rows;
-  final Set<String> existing;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 360,
-    child: ListView.separated(
-      itemCount: rows.length,
-      separatorBuilder: (_, _) => const SizedBox(height: PosStyle.small),
-      itemBuilder: (context, index) {
-        final row = rows[index];
-        if (row.product case final product?) {
-          return PosSurface(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Row ${row.number} · ${product.name}',
-                  style: PosStyle.cardTitle,
-                ),
-                const SizedBox(height: PosStyle.small),
-                Text(
-                  '${existing.contains(product.barcode) ? 'Update' : 'Add'} · '
-                  '${product.barcode} · ${product.category}',
-                  style: PosStyle.subtitle,
-                ),
-                const SizedBox(height: PosStyle.small),
-                Wrap(
-                  spacing: PosStyle.small,
-                  runSpacing: PosStyle.small,
-                  children: [
-                    PosLabeledMoney('Price ', pesos(product.price)),
-                    PosLabeledMoney('Cost ', pesos(product.cost!)),
-                    Text(
-                      '${product.stock} in stock · Low stock level ${product.lowStockLevel}',
-                      style: PosStyle.subtitle,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        }
-        return PosSurface(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.error_outline, color: PosStyle.error),
-              const SizedBox(width: PosStyle.small),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Row ${row.number} · Error',
-                      style: PosStyle.cardTitle,
-                    ),
-                    const SizedBox(height: PosStyle.small),
-                    Text(row.error!, style: PosStyle.subtitle),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
 }

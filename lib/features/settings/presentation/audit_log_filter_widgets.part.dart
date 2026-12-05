@@ -34,64 +34,67 @@ class _AuditFilters extends StatelessWidget {
   final VoidCallback onClear;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      TextField(
-        controller: searchController,
-        onChanged: onSearchChanged,
-        textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(
-          hintText: 'Search activity',
-          prefixIcon: Icon(Icons.search_outlined),
+  Widget build(BuildContext context) {
+    final l10n = appText(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: searchController,
+          onChanged: onSearchChanged,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: l10n.auditSearchActivity,
+            prefixIcon: Icon(Icons.search_outlined),
+          ),
         ),
-      ),
-      const SizedBox(height: PosStyle.gap),
-      Wrap(
-        spacing: PosStyle.small,
-        runSpacing: PosStyle.small,
-        children: [
-          _AuditFilterButton(
-            label: dateLabel,
-            icon: Icons.calendar_month_outlined,
-            active: dateActive,
-            onTap: onPickDate,
-          ),
-          _AuditFilterButton(
-            label: userLabel ?? 'All users',
-            icon: Icons.person_outline,
-            active: userActive,
-            onTap: onPickUser,
-          ),
-          _AuditFilterButton(
-            label: actionLabel ?? 'All actions',
-            icon: Icons.tune_outlined,
-            active: actionActive,
-            onTap: onPickAction,
-          ),
-        ],
-      ),
-      const SizedBox(height: PosStyle.small),
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              '$resultCount ${resultCount == 1 ? 'entry' : 'entries'}',
-              style: PosStyle.subtitle.copyWith(color: PosStyle.ink),
+        const SizedBox(height: PosStyle.gap),
+        Wrap(
+          spacing: PosStyle.small,
+          runSpacing: PosStyle.small,
+          children: [
+            _AuditFilterButton(
+              label: dateLabel,
+              icon: Icons.calendar_month_outlined,
+              active: dateActive,
+              onTap: onPickDate,
             ),
-          ),
-          if (hasActiveFilters)
-            TextButton.icon(
-              onPressed: onClear,
-              icon: const Icon(Icons.clear_all),
-              label: const Text('Clear filters'),
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            _AuditFilterButton(
+              label: userLabel ?? l10n.auditAllUsers,
+              icon: Icons.person_outline,
+              active: userActive,
+              onTap: onPickUser,
             ),
-        ],
-      ),
-      const SizedBox(height: PosStyle.gap),
-    ],
-  );
+            _AuditFilterButton(
+              label: actionLabel ?? l10n.auditAllActions,
+              icon: Icons.tune_outlined,
+              active: actionActive,
+              onTap: onPickAction,
+            ),
+          ],
+        ),
+        const SizedBox(height: PosStyle.small),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.auditEntryCount(resultCount),
+                style: PosStyle.subtitle.copyWith(color: PosStyle.ink),
+              ),
+            ),
+            if (hasActiveFilters)
+              TextButton.icon(
+                onPressed: onClear,
+                icon: const Icon(Icons.clear_all),
+                label: Text(l10n.auditClearFilters),
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              ),
+          ],
+        ),
+        const SizedBox(height: PosStyle.gap),
+      ],
+    );
+  }
 }
 
 class _AuditFilterButton extends StatelessWidget {

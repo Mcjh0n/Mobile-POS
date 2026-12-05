@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
+import '../../../core/config/app_language.dart';
+import '../../../core/config/store_template.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
 import '../../../core/widgets/app_surfaces.dart';
@@ -10,8 +14,12 @@ import '../../auth/data/authentication.dart';
 import '../../cashier/presentation/cart_activity.dart';
 import '../../printer/data/printer_repository.dart';
 import '../../auth/data/recovery_repository.dart';
+import '../../inventory/data/category_repository.dart';
 import '../data/settings_repository.dart';
 import 'settings_group_card.dart';
+import 'settings_preferences_sheet.dart';
+
+part 'settings_screen_actions.part.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -20,84 +28,11 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  bool _saving = false;
-
-  Future<void> _changeUser() async {
-    final activity = ref.read(cartActivityProvider);
-    if (activity.paying) return;
-    if (activity.hasItems) {
-      final discard = await showPosDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          scrollable: true,
-          title: const Text('Change user?'),
-          content: const Text('The current cart will be cleared.'),
-          actions: [
-            AppButtonColumn(
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Keep cart'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Discard and change'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
-      if (!mounted ||
-          discard != true ||
-          ref.read(cartActivityProvider).paying) {
-        return;
-      }
-    }
-    ref
-        .read(cartActivityProvider.notifier)
-        .update(hasItems: false, paying: false);
-    ref.read(sessionProvider.notifier).logout();
-    if (mounted) context.go('/login');
-  }
-
-  Future<void> _setAutoPrint(bool enabled) async {
-    setState(() => _saving = true);
-    try {
-      await ref.read(printerRepositoryProvider).setAutoPrint(enabled);
-      ref.invalidate(printerAutoPrintProvider);
-    } catch (error) {
-      if (!mounted) return;
-      final message = error is PrinterException
-          ? error.message
-          : 'Could not save printer settings.';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _setHomeInventoryValue(bool enabled) async {
-    setState(() => _saving = true);
-    try {
-      await ref
-          .read(settingsRepositoryProvider)
-          .setInventoryDisplay(showOnHome: enabled);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not save display settings.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with _SettingsScreenActions {
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final session = ref.watch(sessionProvider);
     final activity = ref.watch(cartActivityProvider);
     final admin = session?.isAdmin == true;
@@ -107,17 +42,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final autoPrint = admin ? ref.watch(printerAutoPrintProvider) : null;
     final printerStatus = ref.watch(printerConnectedProvider);
     final printerLabel = printerStatus.isLoading
-        ? 'Checking connection…'
+        ? l10n.settingsCheckingConnection
         : printerStatus.asData?.value == true
-        ? 'Connected'
-        : 'Not connected';
+        ? l10n.settingsConnected
+        : l10n.settingsNotConnected;
+    final language = ref.watch(appLanguageProvider);
+    final template = admin ? ref.watch(storeTemplateProvider) : null;
 
     return ListView(
       padding: posPagePadding(context),
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(bottom: PosStyle.gap),
-          child: Text('Settings', style: PosStyle.greeting),
+          child: Text(l10n.settingsTitle, style: PosStyle.greeting),
+        ),
+        SettingsGroupCard(
+          title: l10n.settingsPreferences,
+          rows: [
+            language.when(
+              loading: PosSkeleton.new,
+              error: (_, _) => PosState(
+                l10n.couldNotLoadLanguage,
+                Icons.error_outline,
+                onRetry: () => ref.invalidate(appLanguageProvider),
+              ),
+              data: (value) => SettingsRow(
+                icon: Icons.language_outlined,
+                title: l10n.settingsLanguageRow,
+                subtitle: languageName(l10n, value),
+                trailing: _chevron,
+                onTap: _saving ? null : () => _chooseLanguage(value),
+              ),
+            ),
+            if (admin)
+              template!.when(
+                loading: PosSkeleton.new,
+                error: (_, _) => PosState(
+                  l10n.couldNotLoadTemplate,
+                  Icons.error_outline,
+                  onRetry: () => ref.invalidate(storeTemplateProvider),
+                ),
+                data: (value) => SettingsRow(
+                  icon: Icons.storefront_outlined,
+                  title: l10n.settingsTemplateRow,
+                  subtitle: templateName(l10n, value),
+                  trailing: _chevron,
+                  onTap: _saving ? null : () => _chooseTemplate(value),
+                ),
+              ),
+          ],
         ),
         if (admin && recovery?.asData?.value.saved == false)
           AppCard(
@@ -125,32 +98,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               children: [
                 const Icon(Icons.key_outlined, color: PosStyle.blue),
                 const SizedBox(width: PosStyle.gap),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Save an admin recovery code to regain access if you forget your PIN.',
+                    l10n.settingsRecoveryPrompt,
                     style: PosStyle.body,
                   ),
                 ),
                 TextButton(
                   onPressed: () => context.push('/settings/security'),
-                  child: const Text('Set up'),
+                  child: Text(l10n.settingsSetUp),
                 ),
               ],
             ),
           ),
         if (admin)
           SettingsGroupCard(
-            title: 'Shop',
+            title: l10n.settingsShop,
             rows: [
               shop!.when(
                 loading: PosSkeleton.new,
                 error: (_, _) => PosState(
-                  'Could not load shop info.',
+                  l10n.settingsCouldNotLoadShop,
                   Icons.error_outline,
                   onRetry: () => ref.invalidate(shopInfoProvider),
                 ),
                 data: (info) => SettingsRow(
-                  title: 'Shop info',
+                  title: l10n.settingsShopInfo,
                   icon: Icons.storefront_outlined,
                   subtitle: info.name,
                   trailing: _chevron,
@@ -160,16 +133,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               receiptOptions!.when(
                 loading: PosSkeleton.new,
                 error: (_, _) => PosState(
-                  'Could not load receipt settings.',
+                  l10n.settingsCouldNotLoadReceipt,
                   Icons.error_outline,
                   onRetry: () => ref.invalidate(receiptOptionsProvider),
                 ),
                 data: (options) => SettingsRow(
-                  title: 'Receipt settings',
+                  title: l10n.settingsReceipt,
                   icon: Icons.receipt_long_outlined,
-                  subtitle:
-                      '${options.paperWidth} mm · ${options.copies} '
-                      '${options.copies == 1 ? 'copy' : 'copies'}',
+                  subtitle: l10n.settingsReceiptSummary(
+                    options.paperWidth,
+                    l10n.settingsCopyCount(options.copies),
+                  ),
                   trailing: _chevron,
                   onTap: () => context.push('/settings/receipt'),
                 ),
@@ -177,11 +151,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           ),
         SettingsGroupCard(
-          title: 'Devices',
+          title: l10n.settingsDevices,
           rows: [
             _link(
               context,
-              'Printer',
+              l10n.settingsPrinter,
               Icons.print_outlined,
               '/settings/printer',
               subtitle: printerLabel,
@@ -189,12 +163,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             if (autoPrint?.asData case final value? when admin)
               SettingsRow(
                 icon: Icons.receipt_long_outlined,
-                title: 'Auto-print receipt',
-                subtitle: value.value ? 'On' : 'Off',
+                title: l10n.settingsAutoPrint,
+                subtitle: value.value ? l10n.settingsOn : l10n.settingsOff,
                 onTap: _saving ? null : () => _setAutoPrint(!value.value),
                 trailing: MergeSemantics(
                   child: Semantics(
-                    label: 'Auto-print receipt',
+                    label: l10n.settingsAutoPrint,
                     child: Switch(
                       activeThumbColor: PosStyle.blue,
                       value: value.value,
@@ -207,7 +181,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const LinearProgressIndicator(),
             if (admin && autoPrint?.hasError == true)
               PosState(
-                'Could not load auto-print settings.',
+                l10n.settingsCouldNotLoadAutoPrint,
                 Icons.error_outline,
                 onRetry: () => ref.invalidate(printerAutoPrintProvider),
               ),
@@ -215,20 +189,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         if (admin)
           SettingsGroupCard(
-            title: 'Data',
+            title: l10n.settingsData,
             rows: [
               if (ref.watch(inventoryDisplayProvider).value case final display?)
                 SettingsRow(
                   icon: Icons.inventory_2_outlined,
-                  title: 'Home inventory value',
-                  subtitle: display.showOnHome ? 'On' : 'Off',
+                  title: l10n.settingsHomeInventoryValue,
+                  subtitle: display.showOnHome
+                      ? l10n.settingsOn
+                      : l10n.settingsOff,
                   trailingWidth: 64,
                   onTap: _saving
                       ? null
                       : () => _setHomeInventoryValue(!display.showOnHome),
                   trailing: MergeSemantics(
                     child: Semantics(
-                      label: 'Home inventory value',
+                      label: l10n.settingsHomeInventoryValue,
                       child: Switch(
                         value: display.showOnHome,
                         onChanged: _saving ? null : _setHomeInventoryValue,
@@ -238,54 +214,54 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               _link(
                 context,
-                'Categories',
+                l10n.settingsCategories,
                 Icons.category_outlined,
                 '/settings/categories',
-                subtitle: 'Manage product categories',
+                subtitle: l10n.settingsManageCategories,
               ),
               _link(
                 context,
-                'Backup and restore',
+                l10n.settingsBackupRestore,
                 Icons.backup_outlined,
                 '/settings/backup',
-                subtitle: 'Manage saved data',
+                subtitle: l10n.settingsManageSavedData,
                 enabled: !activity.paying,
               ),
               _link(
                 context,
-                'Audit log',
+                l10n.settingsAuditLog,
                 Icons.history_outlined,
                 '/settings/audit-log',
-                subtitle: 'Read security and data changes',
+                subtitle: l10n.settingsReadChanges,
               ),
             ],
           ),
         SettingsGroupCard(
-          title: 'Account',
+          title: l10n.settingsAccount,
           rows: [
             if (admin)
               _link(
                 context,
-                'Security',
+                l10n.settingsSecurity,
                 Icons.security_outlined,
                 '/settings/security',
-                subtitle: 'Auto-lock and recovery',
+                subtitle: l10n.settingsAutoLockRecovery,
               ),
             if (session != null)
               _link(
                 context,
-                'Change PIN',
+                l10n.settingsChangePin,
                 Icons.password_outlined,
                 '/settings/change-pin',
-                subtitle: 'Update your sign-in PIN',
+                subtitle: l10n.settingsUpdatePin,
               ),
             if (admin)
               _link(
                 context,
-                'Users',
+                l10n.settingsUsers,
                 Icons.group_outlined,
                 '/settings/users',
-                subtitle: 'Manage cashier accounts',
+                subtitle: l10n.settingsManageCashiers,
               ),
           ],
         ),
@@ -294,7 +270,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           child: OutlinedButton.icon(
             onPressed: _saving || activity.paying ? null : _changeUser,
             icon: const Icon(Icons.switch_account_outlined),
-            label: const Text('Change user'),
+            label: Text(l10n.settingsChangeUser),
           ),
         ),
       ],

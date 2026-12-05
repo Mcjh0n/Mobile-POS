@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../auth/data/authentication.dart';
 
 final salesItemsViewProvider = NotifierProvider<SalesItemsViewController, int>(
@@ -24,18 +25,41 @@ class SalesViewSegmentedControl extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final view = ref.watch(salesItemsViewProvider);
+    final l10n = appText(context);
     return Padding(
       key: const ValueKey('sales-view-segmented-control'),
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
       child: SegmentedButton<int>(
-        segments: const [
-          ButtonSegment(value: 0, label: Text('Transactions')),
-          ButtonSegment(value: 1, label: Text('Items sold')),
-          ButtonSegment(value: 2, label: Text('Expenses')),
+        segments: [
+          ButtonSegment(
+            value: 0,
+            label: Text(
+              l10n.salesTabReceipts,
+              semanticsLabel: l10n.salesTransactions,
+              textAlign: TextAlign.center,
+            ),
+          ),
+          ButtonSegment(
+            value: 1,
+            label: Text(l10n.salesTabItems, textAlign: TextAlign.center),
+          ),
+          ButtonSegment(
+            value: 2,
+            label: Text(l10n.salesTabExpenses, textAlign: TextAlign.center),
+          ),
         ],
         selected: {view},
         showSelectedIcon: false,
         style: ButtonStyle(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(
+              horizontal: AppSpace.xs,
+              vertical: AppSpace.md,
+            ),
+          ),
+          textStyle: WidgetStatePropertyAll(AppType.chip),
           minimumSize: const WidgetStatePropertyAll(
             Size.fromHeight(AppSpace.target),
           ),

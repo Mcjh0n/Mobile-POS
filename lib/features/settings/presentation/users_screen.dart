@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/auth/secure_screen.dart';
 import '../../../core/db/app_database.dart';
@@ -26,31 +28,32 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   bool _busy = false;
 
   Future<void> _addCashier() async {
+    final l10n = appText(context);
     var name = '';
     var pin = '';
     final result = await showPosDialog<({String name, String pin})>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: const Text('Add cashier'),
+          title: Text(l10n.usersAddCashier),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
-                child: Text('Name', style: PosStyle.cardTitle),
+                child: Text(l10n.shopInfoName, style: PosStyle.cardTitle),
               ),
               TextField(
                 key: const ValueKey('cashier-name-field'),
                 autofocus: true,
                 maxLength: 80,
                 onChanged: (value) => update(() => name = value),
-                decoration: const InputDecoration(hintText: 'Cashier name'),
+                decoration: InputDecoration(hintText: l10n.usersCashierName),
               ),
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
-                child: Text('Temporary PIN', style: PosStyle.cardTitle),
+                child: Text(l10n.usersTemporaryPin, style: PosStyle.cardTitle),
               ),
               TextField(
                 key: const ValueKey('temporary-pin-field'),
@@ -61,8 +64,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   LengthLimitingTextInputFormatter(4),
                 ],
                 onChanged: (value) => update(() => pin = value),
-                decoration: const InputDecoration(
-                  helperText: 'Enter a 4-digit PIN. It expires in 24 hours.',
+                decoration: InputDecoration(
+                  helperText: l10n.usersEnterTemporaryPin,
                 ),
               ),
             ],
@@ -72,13 +75,13 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
               children: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
+                  child: Text(l10n.cancel),
                 ),
                 FilledButton(
                   onPressed: name.trim().isEmpty || pin.length != 4
                       ? null
                       : () => Navigator.pop(context, (name: name, pin: pin)),
-                  child: const Text('Create account'),
+                  child: Text(l10n.usersCreateAccount),
                 ),
               ],
             ),
@@ -99,10 +102,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _resetPin(UserAccount account) async {
+    final l10n = appText(context);
     final adminPin = await requestAdminPin(
       context,
-      title: 'Confirm PIN reset',
-      description: 'Enter your own admin PIN to reset ${account.name}.',
+      title: l10n.usersConfirmPinReset,
+      description: l10n.usersResetPinDescription(account.name),
     );
     if (!mounted || adminPin == null) return;
     String? temporaryPin;
@@ -117,8 +121,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _showTemporaryPin(String name, String pin) async {
-    final shopName =
-        ref.read(shopNameProvider).asData?.value ?? defaultShopName;
+    final l10n = appText(context);
+    final shopName = localizedShopName(
+      context,
+      ref.read(shopNameProvider).asData?.value ?? defaultShopName,
+    );
     await showPosDialog<void>(
       context: context,
       builder: (dialogContext) => SecretScreen(
@@ -126,7 +133,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Temporary PIN'),
+              Text(l10n.usersTemporaryPin),
               Text(shopName, style: PosStyle.subtitle),
             ],
           ),
@@ -134,9 +141,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '$name must change this PIN after signing in. It expires in 24 hours and is shown once.',
-              ),
+              Text(l10n.usersTemporaryPinMessage(name)),
               const SizedBox(height: PosStyle.gap),
               SelectableText(
                 pin,
@@ -154,21 +159,20 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                       if (dialogContext.mounted) Navigator.pop(dialogContext);
                     },
                     icon: const Icon(Icons.copy_outlined),
-                    label: const Text('Copy'),
+                    label: Text(l10n.usersCopy),
                   ),
                   OutlinedButton.icon(
                     onPressed: () async {
                       await SharePlus.instance.share(
                         ShareParams(
-                          subject: 'Temporary PIN for $name',
-                          text:
-                              'Temporary POS PIN: $pin. Change it after signing in.',
+                          subject: l10n.usersTemporaryPinShareSubject(name),
+                          text: l10n.usersTemporaryPinShareText(pin),
                         ),
                       );
                       if (dialogContext.mounted) Navigator.pop(dialogContext);
                     },
                     icon: const Icon(Icons.share_outlined),
-                    label: const Text('Share'),
+                    label: Text(l10n.usersShare),
                   ),
                 ],
               ),
@@ -177,7 +181,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Done'),
+              child: Text(l10n.done),
             ),
           ],
         ),
@@ -186,25 +190,24 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _deactivate(UserAccount account) async {
+    final l10n = appText(context);
     final session = ref.read(sessionProvider);
     if (session?.user.id == account.id) return;
     final confirmed = await showPosDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Deactivate ${account.name}?'),
-        content: const Text(
-          'This cashier will no longer be able to sign in. Past sales stay in the records.',
-        ),
+        title: Text(l10n.usersDeactivateQuestion(account.name)),
+        content: Text(l10n.usersDeactivateDescription),
         actions: [
           AppButtonColumn(
             children: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: Text(l10n.cancel),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Deactivate'),
+                child: Text(l10n.usersDeactivate),
               ),
             ],
           ),
@@ -218,32 +221,33 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _rename(UserAccount account) async {
+    final l10n = appText(context);
     final controller = TextEditingController(text: account.name);
     final name = await showPosDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Edit cashier name'),
+        title: Text(l10n.usersEditCashierName),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Name', style: PosStyle.cardTitle),
+            Text(l10n.shopInfoName, style: PosStyle.cardTitle),
             TextField(
               controller: controller,
               autofocus: true,
               maxLength: 80,
-              decoration: const InputDecoration(hintText: 'Cashier name'),
+              decoration: InputDecoration(hintText: l10n.usersCashierName),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Save'),
+            child: Text(l10n.save),
           ),
         ],
       ),
@@ -262,9 +266,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       await action();
     } catch (error) {
       if (!mounted) return;
-      final message = error is SettingsException
-          ? error.message
-          : 'Could not save the user account.';
+      final message = appText(context).usersCouldNotSave;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     } finally {
@@ -274,8 +276,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final shopName =
-        ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
+    final l10n = appText(context);
+    final shopName = localizedShopName(
+      context,
+      ref.watch(shopNameProvider).asData?.value ?? defaultShopName,
+    );
     final session = ref.watch(sessionProvider);
     final accounts = ref.watch(userAccountsProvider);
     final adminCount = ref.watch(adminAccountCountProvider);
@@ -285,19 +290,18 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
         child: ListView(
           padding: posPagePadding(context),
           children: [
-            Text('Users', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: PosStyle.small),
-            const Text(
-              'Cashier accounts on this device.',
-              style: PosStyle.subtitle,
+            Text(
+              l10n.settingsUsers,
+              style: Theme.of(context).textTheme.headlineSmall,
             ),
+            const SizedBox(height: PosStyle.small),
+            Text(l10n.usersDescription, style: PosStyle.subtitle),
             if (adminCount.asData?.value case final count?
                 when count.total > 1) ...[
               const SizedBox(height: PosStyle.gap),
               AppCard(
                 child: Text(
-                  '${count.total} admin accounts exist (${count.active} active). '
-                  'Existing accounts were kept; adding admins is disabled.',
+                  l10n.usersAdminAccountCount(count.total, count.active),
                   style: PosStyle.body,
                 ),
               ),
@@ -310,7 +314,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                 FilledButton.icon(
                   onPressed: _busy ? null : _addCashier,
                   icon: const Icon(Icons.person_add_alt_1_outlined),
-                  label: const Text('Add cashier'),
+                  label: Text(l10n.usersAddCashier),
                 ),
               ],
             ),
@@ -318,15 +322,12 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             accounts.when(
               loading: () => const PosSkeleton(),
               error: (_, _) => PosState(
-                'Could not load accounts.',
+                l10n.usersLoadFailed,
                 Icons.error_outline,
                 onRetry: () => ref.invalidate(userAccountsProvider),
               ),
               data: (items) => items.isEmpty
-                  ? const PosState(
-                      'No user accounts yet.',
-                      Icons.people_outline,
-                    )
+                  ? PosState(l10n.usersEmpty, Icons.people_outline)
                   : AppCard(
                       padding: EdgeInsets.zero,
                       child: Column(
@@ -355,7 +356,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                                   ? null
                                   : PopupMenuButton<String>(
                                       enabled: !_busy,
-                                      tooltip: 'Manage ${account.name}',
+                                      tooltip: l10n.usersManageAccount(
+                                        account.name,
+                                      ),
                                       onSelected: (action) {
                                         if (action == 'reset') {
                                           _resetPin(account);
@@ -368,17 +371,17 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                                         }
                                       },
                                       itemBuilder: (_) => [
-                                        const PopupMenuItem(
+                                        PopupMenuItem(
                                           value: 'reset',
-                                          child: Text('Reset PIN'),
+                                          child: Text(l10n.usersResetPin),
                                         ),
-                                        const PopupMenuItem(
+                                        PopupMenuItem(
                                           value: 'rename',
-                                          child: Text('Edit name'),
+                                          child: Text(l10n.usersEditName),
                                         ),
-                                        const PopupMenuItem(
+                                        PopupMenuItem(
                                           value: 'deactivate',
-                                          child: Text('Deactivate'),
+                                          child: Text(l10n.usersDeactivate),
                                         ),
                                       ],
                                     ),

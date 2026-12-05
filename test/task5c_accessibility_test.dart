@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:pos_mobile/core/config/app_language.dart';
+import 'package:pos_mobile/core/config/store_template.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
 import 'package:pos_mobile/core/router/app_router.dart';
 import 'package:pos_mobile/core/theme/app_theme.dart';
+import 'package:pos_mobile/core/widgets/docked_bottom_nav.dart';
 import 'package:pos_mobile/core/widgets/settings_row.dart';
 import 'package:pos_mobile/features/auth/data/authentication.dart';
 import 'package:pos_mobile/features/auth/data/recovery_repository.dart';
@@ -23,6 +27,7 @@ import 'package:pos_mobile/features/printer/data/printer_repository.dart';
 import 'package:pos_mobile/features/sales/data/sales_repository.dart';
 import 'package:pos_mobile/features/sales/domain/sales_range.dart';
 import 'package:pos_mobile/features/sales/domain/sales_report.dart';
+import 'package:pos_mobile/features/sales/presentation/sales_period_picker.dart';
 import 'package:pos_mobile/features/settings/data/settings_repository.dart';
 import 'package:pos_mobile/main.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
@@ -62,6 +67,7 @@ const _product = Product(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
+    await initializeDateFormatting();
     final loader = FontLoader(PosStyle.family)
       ..addFont(rootBundle.load('assets/fonts/Roboto-Variable.ttf'));
     await loader.load();
@@ -176,6 +182,45 @@ void main() {
   }
 
   for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    for (final locale in [AppLanguage.english, AppLanguage.filipino]) {
+      for (final (name, path) in [
+        ('home', '/home'),
+        ('register', '/cashier'),
+        ('inventory', '/inventory'),
+        ('sales', '/sales'),
+        ('settings', '/settings'),
+      ]) {
+        for (final cashier in [false, true]) {
+          testWidgets(
+            'R7 $name ${locale.code} golden at ${size.width.toInt()}px, cashier $cashier',
+            (tester) async {
+              tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+              addTearDown(
+                tester.platformDispatcher.clearTextScaleFactorTestValue,
+              );
+              await _open(
+                tester,
+                path,
+                size: size,
+                cashier: cashier,
+                language: locale,
+                goldenDate: _day,
+              );
+              await expectLater(
+                find.byType(PosApp),
+                matchesGoldenFile(
+                  'goldens/r7_${name}_${size.width.toInt()}_${cashier ? 'cashier' : 'admin'}_${locale.code}.png',
+                ),
+              );
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+      }
+    }
+  }
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
     for (final (name, path) in [
       ('home', '/home'),
       ('register', '/cashier'),
@@ -191,7 +236,13 @@ void main() {
             addTearDown(
               tester.platformDispatcher.clearTextScaleFactorTestValue,
             );
-            await _open(tester, path, size: size, cashier: cashier);
+            await _open(
+              tester,
+              path,
+              size: size,
+              cashier: cashier,
+              goldenDate: _day,
+            );
             await expectLater(
               find.byType(PosApp),
               matchesGoldenFile(
@@ -1079,7 +1130,20 @@ void main() {
     await _open(tester, '/sales', size: const Size(360, 740));
     expect(find.text('Est. profit'), findsOneWidget);
     expect(find.text('Margin'), findsOneWidget);
-    expect(find.text('Sales'), findsNWidgets(2));
+    final salesLabel = find.text('Sales');
+    expect(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.header == true,
+        ),
+        matching: salesLabel,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(DockedBottomNav), matching: salesLabel),
+      findsOneWidget,
+    );
     await _reveal(tester, find.text('Sales trend'));
     expect(find.text('Profit'), findsOneWidget);
     expect(find.byKey(const ValueKey('sales-export-button')), findsOneWidget);
@@ -1223,6 +1287,8 @@ Future<void> _open(
   int buckets = 1,
   Size size = const Size(360, 960),
   bool cashier = false,
+  AppLanguage language = AppLanguage.english,
+  DateTime? goldenDate,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -1307,6 +1373,13 @@ Future<void> _open(
           ),
         ),
         sessionProvider.overrideWith(cashier ? _Cashier.new : _Admin.new),
+        if (goldenDate != null)
+          salesCalendarClockProvider.overrideWithValue(() => goldenDate),
+        appLanguageProvider.overrideWith((ref) async => language),
+        receiptLanguageProvider.overrideWith((ref) async => AppLanguage.system),
+        storeTemplateProvider.overrideWith(
+          (ref) async => StoreTemplate.autoMotorParts,
+        ),
         printerRepositoryProvider.overrideWithValue(_DisconnectedPrinter()),
         printerStartupProvider.overrideWith((ref) async {}),
         printerConnectedProvider.overrideWith((ref) async => false),

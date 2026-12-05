@@ -6,92 +6,102 @@ class ReceiptPreview extends StatelessWidget {
   final Receipt receipt;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: PosStyle.white,
-    shape: RoundedRectangleBorder(
-      side: const BorderSide(color: PosStyle.border),
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: Padding(
-      padding: PosStyle.page,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            receipt.shopName,
-            textAlign: TextAlign.center,
-            style: PosStyle.section,
-          ),
-          if (receipt.address.isNotEmpty)
-            Text(receipt.address, textAlign: TextAlign.center),
-          if (receipt.phone.isNotEmpty)
-            Text(receipt.phone, textAlign: TextAlign.center),
-          if (receipt.tin.isNotEmpty)
-            Text(receipt.tin, textAlign: TextAlign.center),
-          const Divider(height: PosStyle.roomy),
-          if (receipt.duplicate)
-            const Text(
-              'DUPLICATE COPY',
-              textAlign: TextAlign.center,
-              style: PosStyle.cardTitle,
-            ),
-          if (receipt.voided)
+  Widget build(BuildContext context) {
+    final labels = receipt.text;
+    return Material(
+      color: PosStyle.white,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: PosStyle.border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Padding(
+        padding: PosStyle.page,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Text(
-              'VOID',
+              receipt.shopName,
               textAlign: TextAlign.center,
-              style: PosStyle.errorText,
+              style: PosStyle.section,
             ),
-          Text('Receipt #${receipt.receiptNumber}'),
-          Text(receipt.createdAt.toLocal().toString().substring(0, 19)),
-          if (receipt.showCashier) Text('Cashier: ${receipt.cashier}'),
-          if (receipt.showCustomer && receipt.customer != null)
-            Text('Customer: ${receipt.customer}'),
-          if (receipt.vehicle?.isNotEmpty == true)
-            Text('Vehicle: ${receipt.vehicle}'),
-          const Divider(height: PosStyle.roomy),
-          for (final (index, item) in receipt.items.indexed) ...[
-            Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${item.quantity} x ${pesos(item.price)}',
-                    style: PosStyle.subtitle,
+            if (receipt.address.isNotEmpty)
+              Text(receipt.address, textAlign: TextAlign.center),
+            if (receipt.phone.isNotEmpty)
+              Text(receipt.phone, textAlign: TextAlign.center),
+            if (receipt.tin.isNotEmpty)
+              Text(receipt.tin, textAlign: TextAlign.center),
+            const Divider(height: PosStyle.roomy),
+            if (receipt.duplicate)
+              Text(
+                labels.duplicateCopy,
+                textAlign: TextAlign.center,
+                style: PosStyle.cardTitle,
+              ),
+            if (receipt.voided)
+              Text(
+                labels.voidReceipt,
+                textAlign: TextAlign.center,
+                style: PosStyle.errorText,
+              ),
+            Text('${labels.receiptNumberLabel} ${receipt.receiptNumber}'),
+            Text(receiptDateTime(receipt)),
+            if (receipt.showCashier)
+              Text('${labels.receiptCashier} ${receipt.cashier}'),
+            if (receipt.showCustomer && receipt.customer != null)
+              Text('${labels.receiptCustomer} ${receipt.customer}'),
+            if (receipt.vehicle?.isNotEmpty == true)
+              Text('${labels.receiptNote} ${receipt.vehicle}'),
+            const Divider(height: PosStyle.roomy),
+            for (final (index, item) in receipt.items.indexed) ...[
+              Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${item.quantity} x ${pesos(item.price)}',
+                      style: PosStyle.subtitle,
+                    ),
+                  ),
+                  Text(
+                    pesos(item.quantity * item.price),
+                    style: PosStyle.money,
+                  ),
+                ],
+              ),
+              if (receipt.discountText(index) case final discountText?)
+                Padding(
+                  padding: const EdgeInsets.only(left: PosStyle.inset),
+                  child: Text(discountText, style: PosStyle.body),
+                ),
+            ],
+            const Divider(height: PosStyle.roomy),
+            for (final line
+                in receiptPrintLines(
+                  receipt,
+                  columns: receiptColumns(receipt.paperWidth),
+                ).skipWhile(
+                  (line) => !line.text.startsWith(labels.receiptSubtotal),
+                ))
+              Text(
+                line.text.trim(),
+                textAlign: TextAlign.left,
+                style: line.bold ? PosStyle.cardTitle : PosStyle.body,
+              ),
+            if (receipt.showBarcode)
+              RepaintBoundary(
+                child: SizedBox(
+                  height: 64,
+                  child: CustomPaint(
+                    painter: _ReceiptBarcodePainter(receipt.receiptNumber),
+                    child: const SizedBox.expand(),
                   ),
                 ),
-                Text(pesos(item.quantity * item.price), style: PosStyle.money),
-              ],
-            ),
-            if (receipt.discountText(index) case final text?)
-              Padding(
-                padding: const EdgeInsets.only(left: PosStyle.inset),
-                child: Text(text, style: PosStyle.body),
               ),
           ],
-          const Divider(height: PosStyle.roomy),
-          for (final line in receiptPrintLines(
-            receipt,
-            columns: receiptColumns(receipt.paperWidth),
-          ).skipWhile((line) => !line.text.startsWith('Subtotal')))
-            Text(
-              line.text.trim(),
-              textAlign: TextAlign.left,
-              style: line.bold ? PosStyle.cardTitle : PosStyle.body,
-            ),
-          if (receipt.showBarcode)
-            RepaintBoundary(
-              child: SizedBox(
-                height: 64,
-                child: CustomPaint(
-                  painter: _ReceiptBarcodePainter(receipt.receiptNumber),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ReceiptBarcodePainter extends CustomPainter {
@@ -124,7 +134,9 @@ Future<Uint8List> receiptPdf(
   Receipt receipt, {
   PdfPageFormat format = PdfPageFormat.a4,
 }) {
-  final document = pdf.Document(title: 'Receipt #${receipt.id}');
+  final document = pdf.Document(
+    title: '${receipt.text.receiptNumberLabel} ${receipt.id}',
+  );
   document.addPage(
     pdf.MultiPage(
       pageFormat: format,

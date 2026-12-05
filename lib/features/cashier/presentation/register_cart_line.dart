@@ -23,6 +23,7 @@ class _CartItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final lineTotal = product.price * quantity;
     final atMax = quantity >= maxStock;
 
@@ -44,7 +45,7 @@ class _CartItemCard extends StatelessWidget {
                     Text(product.name, style: AppType.row),
                     const SizedBox(height: 2),
                     Text(
-                      '${pesos(product.price)} each',
+                      l10n.cartPriceEach(pesos(product.price)),
                       style: AppType.secondary,
                     ),
                   ],
@@ -57,7 +58,7 @@ class _CartItemCard extends StatelessWidget {
                   Text(pesos(lineTotal), style: PosStyle.money),
                   IconButton(
                     icon: const Icon(Icons.delete_outline),
-                    tooltip: 'Remove item',
+                    tooltip: l10n.cartRemoveItem,
                     onPressed: paying ? null : onRemove,
                     iconSize: 20,
                     constraints: const BoxConstraints.tightFor(
@@ -77,7 +78,7 @@ class _CartItemCard extends StatelessWidget {
                 width: PosStyle.target,
                 height: PosStyle.target,
                 child: IconButton.filledTonal(
-                  tooltip: 'Decrease quantity',
+                  tooltip: l10n.registerDecreaseQuantity,
                   onPressed: paying ? null : onDecrease,
                   icon: const Icon(Icons.remove),
                 ),
@@ -102,7 +103,7 @@ class _CartItemCard extends StatelessWidget {
                 width: PosStyle.target,
                 height: PosStyle.target,
                 child: IconButton.filledTonal(
-                  tooltip: 'Increase quantity',
+                  tooltip: l10n.registerIncreaseQuantity,
                   onPressed: paying ? null : onIncrease,
                   icon: const Icon(Icons.add),
                 ),
@@ -111,7 +112,7 @@ class _CartItemCard extends StatelessWidget {
                 const SizedBox(width: PosStyle.small),
                 Expanded(
                   child: Text(
-                    'Only $maxStock in stock',
+                    l10n.cartOnlyStock(maxStock),
                     style: PosStyle.errorText.copyWith(fontSize: 14),
                   ),
                 ),

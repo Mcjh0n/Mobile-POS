@@ -1,8 +1,10 @@
 import 'package:file_picker/file_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/auth/admin_pin_dialog.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
@@ -31,10 +33,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         .toIso8601String()
         .substring(0, 19)
         .replaceAll(':', '-');
-    return 'motor-parts-pos-$date.sqlite';
+    return 'pos-backup-$date.sqlite';
   }
 
   Future<void> _save() => _run(() async {
+    final l10n = appText(context);
     final bytes = await _backup.createBackup(
       password: _encrypt ? _password.text : null,
     );
@@ -43,12 +46,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       fileName: _filename(),
       bytes: bytes,
       mimeType: _mimeType,
-      dialogTitle: 'Save POS backup',
+      dialogTitle: l10n.backupSaveTitle,
     );
-    if (mounted && destination != null) _message('Backup saved.');
+    if (mounted && destination != null) _message(l10n.backupSaved);
   });
 
   Future<void> _share() => _run(() async {
+    final l10n = appText(context);
     final bytes = await _backup.createBackup(
       password: _encrypt ? _password.text : null,
     );
@@ -56,7 +60,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final renderBox = context.findRenderObject() as RenderBox;
     await SharePlus.instance.share(
       ShareParams(
-        subject: 'Motor Parts POS backup',
+        subject:
+            '${ref.read(shopNameProvider).asData?.value ?? l10n.shopFallback} ${l10n.backupShareSubject}',
         files: [XFile.fromData(bytes, mimeType: _mimeType)],
         fileNameOverrides: [_filename()],
         sharePositionOrigin:
@@ -66,6 +71,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   });
 
   Future<void> _restore() => _run(() async {
+    final l10n = appText(context);
     final files = await FilePicker.pickFiles(type: FileType.any);
     if (files.isEmpty || !mounted) return;
     final file = files.single;
@@ -78,10 +84,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (!mounted) return;
     final pin = await requestAdminPin(
       context,
-      title: 'Restore POS backup?',
-      description:
-          'Replace all local sales, inventory, users, and settings with ${file.name}? '
-          'Save a backup first if you need the current data. You will sign in again using an account from the restored backup.',
+      title: l10n.backupRestoreTitle,
+      description: l10n.backupRestoreDescription(file.name),
     );
     if (pin == null || !mounted) return;
     await _backup.restore(bytes, pin, password: password);
@@ -90,17 +94,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   });
 
   Future<void> _run(Future<void> Function() action) async {
+    final l10n = appText(context);
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await action();
     } catch (error) {
       if (!mounted) return;
-      _message(
-        error is BackupException
-            ? error.message
-            : 'Could not complete the backup operation.',
-      );
+      _message(l10n.backupOperationFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -119,17 +120,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: Text(shop)),
+        appBar: AppBar(title: Text(localizedShopName(context, shop))),
         body: SafeArea(
           child: ListView(
             padding: PosStyle.page,
             children: [
               Text(
-                'Backup and restore',
+                l10n.backupTitle,
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
@@ -139,25 +141,22 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   children: [
                     const Icon(Icons.info_outline, color: PosStyle.blue),
                     const SizedBox(width: PosStyle.gap),
-                    const Expanded(
-                      child: Text(
-                        'Backups include shop data and account PIN hashes. Keep each file private.',
-                        style: PosStyle.body,
-                      ),
+                    Expanded(
+                      child: Text(l10n.backupSafety, style: PosStyle.body),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: PosStyle.gap),
-              const Text('Backup protection', style: PosStyle.section),
+              Text(l10n.backupProtection, style: PosStyle.section),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 secondary: const Icon(Icons.lock_outline),
-                title: const Text('Protect backups with a password'),
+                title: Text(l10n.backupPasswordProtection),
                 subtitle: Text(
                   _encrypt
-                      ? 'If you forget this password, the backup cannot be opened.'
-                      : 'Plain backups are not protected and can be opened by anyone with the file.',
+                      ? l10n.backupPasswordForgot
+                      : l10n.backupPasswordUnprotected,
                 ),
                 value: _encrypt,
                 onChanged: _busy
@@ -166,7 +165,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ),
               if (_encrypt) ...[
                 const SizedBox(height: PosStyle.small),
-                const Text('Backup password', style: PosStyle.cardTitle),
+                Text(l10n.backupPassword, style: PosStyle.cardTitle),
                 const SizedBox(height: PosStyle.small),
                 TextField(
                   controller: _password,
@@ -174,15 +173,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   obscureText: true,
                   enableSuggestions: false,
                   autocorrect: false,
-                  decoration: const InputDecoration(
-                    hintText: 'At least 8 characters',
-                    helperText:
-                        'Use at least 8 characters. Password is not stored.',
+                  decoration: InputDecoration(
+                    hintText: l10n.backupAtLeastEight,
+                    helperText: l10n.backupPasswordHelper,
                   ),
                 ),
               ],
               const SizedBox(height: PosStyle.roomy),
-              const Text('Save or restore', style: PosStyle.section),
+              Text(l10n.backupSaveOrRestore, style: PosStyle.section),
               const SizedBox(height: PosStyle.gap),
               if (_busy) const LinearProgressIndicator(),
               AppButtonColumn(
@@ -190,17 +188,17 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   FilledButton.icon(
                     onPressed: _busy ? null : _save,
                     icon: const Icon(Icons.save_outlined),
-                    label: const Text('Save backup'),
+                    label: Text(l10n.backupSave),
                   ),
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _share,
                     icon: const Icon(Icons.share_outlined),
-                    label: const Text('Share backup'),
+                    label: Text(l10n.backupShare),
                   ),
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _restore,
                     icon: const Icon(Icons.restore_outlined),
-                    label: const Text('Restore from file'),
+                    label: Text(l10n.backupRestore),
                   ),
                 ],
               ),
@@ -213,35 +211,36 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 }
 
 Future<String?> _requestBackupPassword(BuildContext context) {
+  final l10n = appText(context);
   final controller = TextEditingController();
   try {
     return showPosDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Encrypted backup'),
+        title: Text(l10n.backupEncrypted),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Backup password', style: PosStyle.cardTitle),
+            Text(l10n.backupPassword, style: PosStyle.cardTitle),
             TextField(
               controller: controller,
               obscureText: true,
               enableSuggestions: false,
               autocorrect: false,
-              decoration: const InputDecoration(hintText: 'Enter password'),
+              decoration: InputDecoration(hintText: l10n.backupEnterPassword),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Continue'),
+            child: Text(l10n.backupContinue),
           ),
         ],
       ),

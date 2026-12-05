@@ -20,6 +20,7 @@ class _LowStockAlerts extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = appText(context);
     final products = ref.watch(inventoryProductsProvider);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
@@ -29,7 +30,7 @@ class _LowStockAlerts extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(shop, style: AppType.secondary),
+        Text(localizedShopName(context, shop), style: AppType.secondary),
         Row(
           children: [
             Expanded(
@@ -37,14 +38,14 @@ class _LowStockAlerts extends ConsumerWidget {
                 header: true,
                 child: Text(
                   products.asData == null
-                      ? 'Low stock alerts'
-                      : 'Low stock alerts (${low.length})',
+                      ? l10n.lowStockAlerts
+                      : l10n.lowStockAlertsCount(low.length),
                   style: AppType.title,
                 ),
               ),
             ),
             AppIconButton(
-              tooltip: 'Close alerts',
+              tooltip: l10n.homeCloseAlerts,
               icon: Icons.close,
               onPressed: () => Navigator.pop(context),
             ),
@@ -56,14 +57,14 @@ class _LowStockAlerts extends ConsumerWidget {
             skipLoadingOnRefresh: false,
             loading: LoadingSkeleton.new,
             error: (_, _) => ErrorState(
-              message: 'Could not load alerts.',
+              message: l10n.homeCouldNotLoadAlerts,
               retry: () => ref.invalidate(inventoryProductsProvider),
             ),
             data: (_) => low.isEmpty
                 ? EmptyState(
-                    message: 'No low-stock items.',
+                    message: l10n.homeNoLowStockItems,
                     icon: Icons.notifications_none_outlined,
-                    actionLabel: 'View inventory',
+                    actionLabel: l10n.homeViewInventory,
                     onAction: () => Navigator.pop(context, '/inventory'),
                   )
                 : ListView.separated(
@@ -100,48 +101,51 @@ class _LowStockCard extends StatelessWidget {
   final VoidCallback? onRestock;
 
   @override
-  Widget build(BuildContext context) => AppCard(
-    padding: const EdgeInsets.symmetric(
-      horizontal: AppSpace.md,
-      vertical: AppSpace.sm,
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          minTileHeight: AppSpace.target,
-          title: Text(item.name, style: AppType.row),
-          subtitle: Text(
-            '${item.category} • ${item.barcode}',
-            style: AppType.secondary,
-          ),
-          onTap: onOpen,
-        ),
-        Wrap(
-          spacing: AppSpace.sm,
-          runSpacing: AppSpace.xs,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            StatusChip(
-              label: item.stock == 0
-                  ? 'Out of stock'
-                  : '${item.stock} in stock · LOW',
-              tone: item.stock == 0 ? StatusTone.danger : StatusTone.warning,
+  Widget build(BuildContext context) {
+    final l10n = appText(context);
+    return AppCard(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.md,
+        vertical: AppSpace.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            minTileHeight: AppSpace.target,
+            title: Text(item.name, style: AppType.row),
+            subtitle: Text(
+              '${item.category} • ${item.barcode}',
+              style: AppType.secondary,
             ),
-            AppBadge(label: 'Min ${item.lowStockLevel}'),
-            if (onRestock != null)
-              Tooltip(
-                message: 'Add stock',
-                child: AppButton(
-                  label: '+ Stock',
-                  kind: AppButtonKind.text,
-                  onPressed: onRestock,
-                ),
+            onTap: onOpen,
+          ),
+          Wrap(
+            spacing: AppSpace.sm,
+            runSpacing: AppSpace.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              StatusChip(
+                label: item.stock == 0
+                    ? l10n.homeOutOfStock
+                    : l10n.homeStockLowCount(item.stock),
+                tone: item.stock == 0 ? StatusTone.danger : StatusTone.warning,
               ),
-          ],
-        ),
-      ],
-    ),
-  );
+              AppBadge(label: l10n.homeMinimumLevel(item.lowStockLevel)),
+              if (onRestock != null)
+                Tooltip(
+                  message: l10n.homeAddStock,
+                  child: AppButton(
+                    label: l10n.homePlusStock,
+                    kind: AppButtonKind.text,
+                    onPressed: onRestock,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

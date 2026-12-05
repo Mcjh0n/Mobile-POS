@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/app_text.dart';
+
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../domain/session.dart';
@@ -18,7 +20,7 @@ class LoginAccountPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Select user',
+    label: appText(context).loginSelectUser,
     container: true,
     child: SizedBox(
       height: AppSpace.accountChip,
@@ -61,9 +63,15 @@ class _AccountChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final brand = Theme.of(context).colorScheme.primary;
     final (label, icon) = switch (user.displayRole) {
-      UserRole.admin => ('Owner', Icons.admin_panel_settings_outlined),
-      UserRole.cashier => ('Cashier', Icons.point_of_sale_outlined),
-      null => ('Account', Icons.person_outline),
+      UserRole.admin => (
+        appText(context).loginOwner,
+        Icons.admin_panel_settings_outlined,
+      ),
+      UserRole.cashier => (
+        appText(context).loginCashier,
+        Icons.point_of_sale_outlined,
+      ),
+      null => (appText(context).loginAccount, Icons.person_outline),
     };
     return Semantics(
       key: selected ? ValueKey<int?>(user.id) : null,

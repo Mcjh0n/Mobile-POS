@@ -10,13 +10,13 @@ class _CashierStatus extends StatelessWidget {
     spacing: PosStyle.small,
     runSpacing: PosStyle.ring,
     children: [
-      const PosChip('Cashier', icon: Icons.person_outline),
+      PosChip(appText(context).loginCashier, icon: Icons.person_outline),
       PosChip(
         !account.active
-            ? 'Deactivated'
+            ? appText(context).usersDeactivated
             : account.mustChangePin
-            ? 'Must change PIN'
-            : 'Active',
+            ? appText(context).usersMustChangePin
+            : appText(context).usersActive,
         icon: !account.active
             ? Icons.block_outlined
             : account.mustChangePin

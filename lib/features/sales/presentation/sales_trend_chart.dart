@@ -1,28 +1,16 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/money_format.dart';
+import '../../../core/utils/app_text.dart';
 import '../domain/sales_range.dart';
 import '../domain/sales_report.dart';
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-String _monthDay(DateTime date) => '${_months[date.month - 1]} ${date.day}';
-String _date(DateTime date) => '${_monthDay(date)}, ${date.year}';
+String _date(DateTime date, String locale) =>
+    DateFormat.yMMMd(locale).format(date);
 int _axisStep(int peakCentavos) {
   final target = math.max(1, (peakCentavos / 400).ceil());
   var magnitude = 1;
@@ -67,6 +55,7 @@ class SalesTrendChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final locale = appText(context).localeName;
     final points = [
       for (final bucket in buckets)
         (
@@ -203,8 +192,8 @@ class SalesTrendChart extends StatelessWidget {
                             ? daily
                                   ? '${point.start.day}'
                                   : weekly
-                                  ? '${point.start.month}/${point.start.day}'
-                                  : _months[point.start.month - 1]
+                                  ? DateFormat.Md(locale).format(point.start)
+                                  : DateFormat.MMM(locale).format(point.start)
                             : '',
                       ),
                     ),
@@ -261,7 +250,8 @@ class SalesTrendChart extends StatelessWidget {
     final barTop = value >= 0 ? zeroY - height : zeroY;
     void select() => onSelect(start);
     return Semantics(
-      label: '${_date(start)}, ${value == 0 ? pesos(value) : amount}',
+      label:
+          '${_date(start, appText(context).localeName)}, ${value == 0 ? pesos(value) : amount}',
       button: true,
       selected: active,
       onTap: select,

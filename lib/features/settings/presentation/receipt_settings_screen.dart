@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
+import '../../../core/config/app_language.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button_column.dart';
+import '../../../core/widgets/app_surfaces.dart';
 import '../../../core/widgets/settings_row.dart';
 import '../../auth/data/authentication.dart';
 import '../../cashier/domain/receipt.dart';
 import '../../cashier/presentation/receipt_screen.dart';
 import '../../printer/data/printer_repository.dart';
 import '../data/settings_repository.dart';
+import 'settings_preferences_sheet.dart';
+import '../../../l10n/generated/app_localizations.dart';
 
 part 'receipt_settings_support.part.dart';
 
@@ -103,9 +109,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error is SettingsException
-            ? error.message
-            : 'Could not save receipt settings.';
+        _error = appText(context).receiptCouldNotSaveSettings;
       });
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -123,13 +127,18 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
           .read(printerRepositoryProvider)
           .printReceipt(_sampleReceipt(shop));
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Test receipt sent.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(appText(context).receiptTestSent)),
+        );
       }
-    } on PrinterException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (error) {
-      if (mounted) setState(() => _error = 'Test receipt failed: $error');
+    } on PrinterException {
+      if (mounted) {
+        setState(() => _error = appText(context).receiptTestFailed);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = appText(context).receiptTestFailed);
+      }
     } finally {
       if (mounted) {
         ref.invalidate(printerConnectedProvider);
@@ -145,21 +154,22 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
       return;
     }
     _confirmingLeave = true;
+    final l10n = appText(context);
     final discard = await showPosDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Discard changes?'),
-        content: const Text('Your unsaved changes will be lost.'),
+        title: Text(l10n.shopInfoDiscardTitle),
+        content: Text(l10n.shopInfoDiscardMessage),
         actions: [
           AppButtonColumn(
             children: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Keep editing'),
+                child: Text(l10n.shopInfoKeepEditing),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Discard changes'),
+                child: Text(l10n.shopInfoDiscard),
               ),
             ],
           ),
@@ -174,6 +184,8 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
+    final language = ref.watch(receiptLanguageProvider).asData?.value;
     final options = ref.watch(receiptOptionsProvider);
     final shop = ref.watch(shopInfoProvider);
     final currentShopName = ref.watch(shopNameProvider).asData?.value ?? '';
@@ -181,14 +193,15 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
     final connected = ref.watch(printerConnectedProvider).asData?.value == true;
 
     return options.when(
-      loading: () => _loadingPage(currentShopName),
-      error: (_, _) => _errorPage(currentShopName),
+      loading: () => _loadingPage(localizedShopName(context, currentShopName)),
+      error: (_, _) => _errorPage(localizedShopName(context, currentShopName)),
       data: (value) {
         _initialize(value);
         final shopInfo = shop.asData?.value;
-        final shopName = currentShopName.isEmpty
-            ? shopInfo?.name ?? ''
-            : currentShopName;
+        final shopName = localizedShopName(
+          context,
+          currentShopName.isEmpty ? shopInfo?.name ?? '' : currentShopName,
+        );
         return PopScope(
           canPop: !_hasChanges || _allowPop,
           onPopInvokedWithResult: (didPop, _) {
@@ -198,7 +211,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
             resizeToAvoidBottomInset: true,
             appBar: AppBar(
               leading: IconButton(
-                tooltip: 'Back',
+                tooltip: l10n.shopInfoBack,
                 onPressed: _requestClose,
                 icon: const Icon(Icons.arrow_back),
               ),
@@ -212,9 +225,9 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                 PosStyle.roomy,
               ),
               children: [
-                _sectionHeader('Paper and printing'),
+                _sectionHeader(l10n.receiptPaperPrinting),
                 const SizedBox(height: 16),
-                _fieldLabel('Paper width'),
+                _fieldLabel(l10n.receiptPaperWidth),
                 const SizedBox(height: 8),
                 SegmentedButton<int>(
                   segments: const [
@@ -229,7 +242,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                       : null,
                 ),
                 const SizedBox(height: 16),
-                _fieldLabel('Copies'),
+                _fieldLabel(l10n.receiptCopies),
                 const SizedBox(height: 8),
                 SegmentedButton<int>(
                   segments: const [
@@ -243,62 +256,76 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                       : null,
                 ),
                 const SizedBox(height: 24),
-                _sectionHeader('Text on receipt'),
+                _sectionHeader(l10n.receiptTextSection),
+                if (language != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.language_outlined),
+                    title: Text(l10n.receiptLanguage),
+                    subtitle: Text(
+                      language == AppLanguage.system
+                          ? l10n.receiptLanguageFollowApp
+                          : languageName(l10n, language),
+                    ),
+                    trailing: admin ? const Icon(Icons.chevron_right) : null,
+                    onTap: admin
+                        ? () => _changeReceiptLanguage(language)
+                        : null,
+                  ),
                 const SizedBox(height: 16),
                 _textField(
-                  label: 'Footer text',
+                  label: l10n.receiptFooterText,
                   controller: _footer!,
                   enabled: admin,
                   maxLength: 120,
-                  placeholder: 'Salamat po! Balik po kayo!',
-                  helper: 'Tip: add a thank-you message',
+                  placeholder: l10n.receiptFooterExample,
+                  helper: l10n.receiptFooterTip,
                 ),
                 const SizedBox(height: 16),
                 _textField(
-                  label: 'Return / exchange policy',
+                  label: l10n.receiptReturnPolicy,
                   controller: _returnPolicy!,
                   enabled: admin,
                   maxLength: 200,
-                  placeholder:
-                      'Example: No return without receipt within 7 days',
+                  placeholder: l10n.receiptReturnExample,
                 ),
                 const SizedBox(height: 24),
-                _sectionHeader('Show on receipt'),
+                _sectionHeader(l10n.receiptShowSection),
                 const SizedBox(height: 8),
                 _switchRow(
-                  title: 'Cashier',
-                  subtitle: 'Cashier name',
+                  title: l10n.receiptCashierTitle,
+                  subtitle: l10n.receiptCashierName,
                   icon: Icons.person_outline,
                   value: _showCashier!,
                   enabled: admin,
                   onChanged: (value) => setState(() => _showCashier = value),
                 ),
                 _switchRow(
-                  title: 'Customer',
-                  subtitle: 'Customer name',
+                  title: l10n.receiptCustomerTitle,
+                  subtitle: l10n.receiptCustomerName,
                   icon: Icons.person_add_alt_1_outlined,
                   value: _showCustomer!,
                   enabled: admin,
                   onChanged: (value) => setState(() => _showCustomer = value),
                 ),
                 _switchRow(
-                  title: 'Barcode',
-                  subtitle: 'Receipt number barcode',
+                  title: l10n.receiptBarcodeTitle,
+                  subtitle: l10n.receiptNumberBarcode,
                   icon: Icons.barcode_reader,
                   value: _showBarcode!,
                   enabled: admin,
                   onChanged: (value) => setState(() => _showBarcode = value),
                 ),
                 _switchRow(
-                  title: 'Not an official receipt',
-                  subtitle: 'Show disclaimer',
+                  title: l10n.receiptOfficialDisclaimerTitle,
+                  subtitle: l10n.receiptShowDisclaimer,
                   icon: Icons.info_outline,
                   value: _showDisclaimer!,
                   enabled: admin,
                   onChanged: (value) => setState(() => _showDisclaimer = value),
                 ),
                 const SizedBox(height: 24),
-                _sectionHeader('Try it'),
+                _sectionHeader(l10n.receiptTryIt),
                 const SizedBox(height: 16),
                 AppButtonColumn(
                   children: [
@@ -308,7 +335,7 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                           ? null
                           : () => _previewReceipt(shopInfo),
                       icon: const Icon(Icons.receipt_long_outlined),
-                      label: const Text('Preview receipt'),
+                      label: Text(l10n.receiptPreviewButton),
                     ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -327,14 +354,16 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                                 )
                               : const Icon(Icons.print_outlined),
                           label: Text(
-                            _printing ? 'Printing…' : 'Print test receipt',
+                            _printing
+                                ? l10n.receiptPrinting
+                                : l10n.receiptPrintTest,
                           ),
                         ),
                         if (!connected)
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.only(top: PosStyle.small),
                             child: Text(
-                              'Connect a printer first',
+                              l10n.printerConnectFirst,
                               style: PosStyle.subtitle,
                             ),
                           ),
@@ -370,12 +399,12 @@ class _ReceiptSettingsScreenState extends ConsumerState<ReceiptSettingsScreen> {
                           onPressed: _hasChanges && _isValid && !_saving
                               ? _save
                               : null,
-                          child: Text(_saving ? 'Saving…' : 'Save'),
+                          child: Text(_saving ? l10n.saving : l10n.save),
                         ),
                       OutlinedButton(
                         style: _saveButtonStyle,
                         onPressed: _saving ? null : _requestClose,
-                        child: Text(admin ? 'Cancel' : 'Back'),
+                        child: Text(admin ? l10n.cancel : l10n.shopInfoBack),
                       ),
                     ],
                   ),

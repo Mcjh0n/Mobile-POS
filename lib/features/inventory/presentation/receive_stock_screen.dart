@@ -8,6 +8,7 @@ import '../../../core/db/app_database.dart';
 import '../../../core/db/stock_repository.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
@@ -46,7 +47,9 @@ class _ReceiveStockScreenState extends ConsumerState<ReceiveStockScreen> {
       if (!mounted) return;
       if (product == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No active product uses barcode $barcode.')),
+          SnackBar(
+            content: Text(appText(context).inventoryNoBarcodeProduct(barcode)),
+          ),
         );
         return;
       }
@@ -65,9 +68,10 @@ class _ReceiveStockScreenState extends ConsumerState<ReceiveStockScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     return Scaffold(
-      appBar: AppPageBar(title: 'Receive stock', shop: shop),
+      appBar: AppPageBar(title: l10n.inventoryReceiveStock, shop: shop),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -77,7 +81,7 @@ class _ReceiveStockScreenState extends ConsumerState<ReceiveStockScreen> {
               child: Padding(
                 padding: PosStyle.page,
                 child: PosState(
-                  error.errorCode.message,
+                  l10n.inventoryCameraError,
                   Icons.no_photography_outlined,
                 ),
               ),
@@ -106,17 +110,17 @@ class _ReceiveStockScreenState extends ConsumerState<ReceiveStockScreen> {
                 children: [
                   Text(
                     _handlingBarcode
-                        ? 'Product found. Enter the quantity.'
-                        : 'Scan a product barcode to add stock.',
+                        ? l10n.inventoryProductFoundEnterQuantity
+                        : l10n.inventoryScanToReceive,
                     textAlign: TextAlign.center,
                     style: AppType.body,
                   ),
                   if (_received.isNotEmpty) ...[
                     const SizedBox(height: AppSpace.md),
-                    const Align(
+                    Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Received in this session',
+                        l10n.inventoryStockAddedInSession,
                         style: AppType.row,
                       ),
                     ),
@@ -148,8 +152,10 @@ class _ReceiveStockScreenState extends ConsumerState<ReceiveStockScreen> {
                               ),
                               const SizedBox(width: AppSpace.sm),
                               AppBadge(
-                                label:
-                                    '+${change.quantity} · ${change.stock} on hand',
+                                label: l10n.inventoryReceivedCount(
+                                  change.quantity,
+                                  change.stock,
+                                ),
                                 icon: Icons.arrow_upward_outlined,
                                 foreground: AppColors.success,
                                 background: AppColors.successSurface,

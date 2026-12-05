@@ -2,7 +2,10 @@ part of 'audit_log_screen.dart';
 
 extension _AuditLogScreenBuild on _AuditLogScreenState {
   Widget _buildPage(BuildContext context) {
-    final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
+    final shop = localizedShopName(
+      context,
+      ref.watch(shopNameProvider).asData?.value ?? defaultShopName,
+    );
     final users = ref.watch(auditLogUsersProvider);
     final groups = _groupEntries(_entries);
     return Scaffold(
@@ -10,7 +13,7 @@ extension _AuditLogScreenBuild on _AuditLogScreenState {
         automaticallyImplyLeading: false,
         toolbarHeight: 72,
         leading: IconButton(
-          tooltip: 'Back',
+          tooltip: appText(context).printerBack,
           icon: const Icon(Icons.arrow_back_outlined),
           onPressed: () => context.pop(),
         ),
@@ -19,7 +22,7 @@ extension _AuditLogScreenBuild on _AuditLogScreenState {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Audit log',
+              appText(context).auditTitle,
               style: PosStyle.rowTitle.copyWith(color: PosStyle.white),
             ),
             Text(
@@ -54,7 +57,7 @@ extension _AuditLogScreenBuild on _AuditLogScreenState {
                     userLabel: _userChipLabel(users),
                     actionLabel: _action == null
                         ? null
-                        : auditActionTitle(_action!),
+                        : auditActionTitle(context, _action!),
                     dateActive: _start != null,
                     userActive: _userId != null,
                     actionActive: _action != null,
@@ -78,7 +81,7 @@ extension _AuditLogScreenBuild on _AuditLogScreenState {
                   padding: const EdgeInsets.all(PosStyle.inset),
                   sliver: SliverToBoxAdapter(
                     child: PosState(
-                      'Could not load activity. Please try again.',
+                      appText(context).auditLoadFailed,
                       Icons.error_outline,
                       onRetry: _reload,
                     ),
@@ -90,8 +93,8 @@ extension _AuditLogScreenBuild on _AuditLogScreenState {
                   sliver: SliverToBoxAdapter(
                     child: _AuditEmptyState(
                       message: _hasActiveFilters
-                          ? 'No results for these filters.'
-                          : 'No activity yet.',
+                          ? appText(context).auditNoResults
+                          : appText(context).auditNoActivity,
                       onClear: _hasActiveFilters ? _clearFilters : null,
                     ),
                   ),
@@ -141,7 +144,9 @@ extension _AuditLogScreenBuild on _AuditLogScreenState {
                                 )
                               : const Icon(Icons.expand_more),
                           label: Text(
-                            _loadingMore ? 'Loading entries' : 'Load more',
+                            _loadingMore
+                                ? appText(context).auditLoadingEntries
+                                : appText(context).auditLoadMore,
                           ),
                         ),
                       ),

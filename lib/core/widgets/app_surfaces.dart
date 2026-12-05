@@ -3,7 +3,12 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
 import '../utils/money_format.dart';
+import '../utils/app_text.dart';
 import 'app_buttons.dart';
+import '../db/app_database.dart';
+
+String localizedShopName(BuildContext context, String shop) =>
+    shop == defaultShopName ? appText(context).shopFallback : shop;
 
 class AppHeader extends StatelessWidget {
   const AppHeader({
@@ -27,7 +32,7 @@ class AppHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PosHeader(
-    shop: shop,
+    shop: localizedShopName(context, shop),
     user: user,
     full: home,
     onAlerts: onAlerts,
@@ -64,7 +69,7 @@ class AppPageBar extends StatelessWidget implements PreferredSizeWidget {
         children: [
           Text(title, style: AppType.title),
           Text(
-            shop,
+            localizedShopName(context, shop),
             style: AppType.secondary.copyWith(color: AppColors.surface),
           ),
         ],
@@ -244,19 +249,19 @@ class ErrorState extends StatelessWidget {
   Widget build(BuildContext context) => EmptyState(
     message: message,
     icon: Icons.error_outline,
-    actionLabel: 'Retry',
+    actionLabel: appText(context).saleRetry,
     onAction: retry,
   );
 }
 
 class LoadingSkeleton extends StatelessWidget {
-  const LoadingSkeleton({super.key, this.label = 'Loading'});
+  const LoadingSkeleton({super.key, this.label});
 
-  final String label;
+  final String? label;
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: label,
+    label: label ?? appText(context).commonLoading,
     liveRegion: true,
     child: const ExcludeSemantics(child: PosSkeleton()),
   );

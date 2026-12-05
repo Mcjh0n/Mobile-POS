@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/design_tokens.dart';
@@ -29,6 +31,7 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = appText(context);
     final products = ref.watch(inventoryProductsProvider);
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final day = localDay(DateTime.now());
@@ -68,12 +71,7 @@ class HomeScreen extends ConsumerWidget {
                   size: AppSpace.xl,
                   color: AppColors.info,
                 ),
-                Expanded(
-                  child: Text(
-                    'Ready for the next customer',
-                    style: AppType.section,
-                  ),
-                ),
+                Expanded(child: Text(l10n.homeReady, style: AppType.section)),
               ],
             ),
           ),
@@ -83,13 +81,13 @@ class HomeScreen extends ConsumerWidget {
           children: [
             Expanded(
               child: AppButton(
-                label: 'New sale',
+                label: l10n.homeNewSale,
                 onPressed: () => context.go('/cashier'),
               ),
             ),
             Expanded(
               child: AppButton(
-                label: 'Add expense',
+                label: l10n.homeAddExpense,
                 kind: AppButtonKind.secondary,
                 onPressed: () => context.push('/expenses'),
               ),
@@ -98,9 +96,9 @@ class HomeScreen extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpace.xl),
         AppSectionHeader(
-          title: 'Low stock',
+          title: l10n.homeLowStock,
           action: AppButton(
-            label: 'More',
+            label: l10n.homeMore,
             kind: AppButtonKind.text,
             onPressed: () => showLowStockAlerts(context),
           ),
@@ -109,14 +107,14 @@ class HomeScreen extends ConsumerWidget {
           skipLoadingOnRefresh: false,
           loading: LoadingSkeleton.new,
           error: (_, _) => ErrorState(
-            message: 'Could not load inventory.',
+            message: l10n.homeCouldNotLoadInventory,
             retry: () => ref.invalidate(inventoryProductsProvider),
           ),
           data: (items) {
             final low = items.where((item) => item.isLow).take(3);
             if (low.isEmpty) {
-              return const _HomeEmpty(
-                message: 'No low-stock items.',
+              return _HomeEmpty(
+                message: l10n.homeNoLowStockItems,
                 icon: Icons.inventory_2_outlined,
               );
             }
@@ -137,9 +135,9 @@ class HomeScreen extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpace.xl),
         AppSectionHeader(
-          title: 'Recent sales',
+          title: l10n.homeRecentSales,
           action: AppButton(
-            label: 'More',
+            label: l10n.homeMore,
             kind: AppButtonKind.text,
             onPressed: () => context.go('/sales'),
           ),
@@ -147,7 +145,7 @@ class HomeScreen extends ConsumerWidget {
         recent.when(
           loading: LoadingSkeleton.new,
           error: (_, _) => ErrorState(
-            message: 'Could not load recent sales.',
+            message: l10n.homeCouldNotLoadRecentSales,
             retry: () {
               if (admin) {
                 ref.invalidate(adminRecent);
@@ -157,8 +155,8 @@ class HomeScreen extends ConsumerWidget {
             },
           ),
           data: (cards) => cards.isEmpty
-              ? const _HomeEmpty(
-                  message: 'No sales yet.',
+              ? _HomeEmpty(
+                  message: l10n.homeNoSalesYet,
                   icon: Icons.receipt_long_outlined,
                 )
               : Column(spacing: AppSpace.md, children: cards),
@@ -175,13 +173,14 @@ class _HomeHero extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = appText(context);
     final provider = salesReportProvider(SalesPeriod.daily);
     return ref
         .watch(provider)
         .when(
           loading: LoadingSkeleton.new,
           error: (_, _) => ErrorState(
-            message: 'Could not load today’s sales.',
+            message: l10n.homeCouldNotLoadTodaySales,
             retry: () => ref.invalidate(provider),
           ),
           data: (report) {
@@ -198,13 +197,13 @@ class _HomeHero extends ConsumerWidget {
                       ?.value
                 : null;
             return AppHeroCard(
-              label: 'Sales today',
+              label: l10n.homeSalesToday,
               centavos: report.total,
               details: [
                 if (report.adminProfit case final profit?)
-                  ('Est. profit today', profit.profit),
-                if (expenses != null) ('Expenses today', expenses),
-                if (value != null) ('Inventory value', value.cost),
+                  (l10n.homeProfitToday, profit.profit),
+                if (expenses != null) (l10n.homeExpensesToday, expenses),
+                if (value != null) (l10n.homeInventoryValue, value.cost),
               ],
             );
           },

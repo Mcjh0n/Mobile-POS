@@ -66,28 +66,29 @@ class _AuditActionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final grouped = <String, List<String>>{};
     for (final action in actions) {
-      grouped.putIfAbsent(_auditCategory(action), () => []).add(action);
+      grouped.putIfAbsent(_auditCategory(action, l10n), () => []).add(action);
     }
     final categories = grouped.keys.toList()..sort();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(
             PosStyle.inset,
             PosStyle.small,
             PosStyle.inset,
             PosStyle.gap,
           ),
-          child: Text('Choose action', style: PosStyle.section),
+          child: Text(l10n.auditChooseAction, style: PosStyle.section),
         ),
         Flexible(
           child: ListView(
             children: [
               _AuditRadioRow(
-                label: 'All actions',
+                label: l10n.auditAllActions,
                 selected: selected.isEmpty,
                 onTap: () => onSelected(''),
               ),
@@ -103,7 +104,7 @@ class _AuditActionSheet extends StatelessWidget {
                 ),
                 for (final action in grouped[category]!..sort())
                   _AuditRadioRow(
-                    label: auditActionTitle(action),
+                    label: auditActionTitle(context, action),
                     selected: selected == action,
                     onTap: () => onSelected(action),
                   ),
@@ -126,16 +127,17 @@ class _AuditUsersPicker extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(auditLogUsersProvider)
       .when(
-        loading: () => const _AuditSheetLoading(title: 'Choose user'),
+        loading: () =>
+            _AuditSheetLoading(title: appText(context).auditChooseUser),
         error: (_, _) => _AuditSheetError(
-          title: 'Choose user',
+          title: appText(context).auditChooseUser,
           onRetry: () => ref.invalidate(auditLogUsersProvider),
         ),
         data: (items) => _AuditChoiceSheet<int>(
-          title: 'Choose user',
+          title: appText(context).auditChooseUser,
           selected: selected,
           choices: [
-            const _AuditChoice(value: -1, label: 'All users'),
+            _AuditChoice(value: -1, label: appText(context).auditAllUsers),
             for (final (id, name) in items)
               _AuditChoice(value: id, label: name),
           ],
@@ -153,9 +155,10 @@ class _AuditActionsPicker extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(auditLogActionsProvider)
       .when(
-        loading: () => const _AuditSheetLoading(title: 'Choose action'),
+        loading: () =>
+            _AuditSheetLoading(title: appText(context).auditChooseAction),
         error: (_, _) => _AuditSheetError(
-          title: 'Choose action',
+          title: appText(context).auditChooseAction,
           onRetry: () => ref.invalidate(auditLogActionsProvider),
         ),
         data: (items) => _AuditActionSheet(

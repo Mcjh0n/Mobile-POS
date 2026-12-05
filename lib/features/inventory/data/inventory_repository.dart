@@ -188,7 +188,7 @@ class InventoryRepository {
     );
   }
 
-  Future<Uint8List> exportExcel() async {
+  Future<Uint8List> exportExcel({String languageCode = 'en'}) async {
     final session = _authorize(admin: true);
     final (products, totals) = await _db.transaction(
       () async => (await list(), await value()),
@@ -211,6 +211,7 @@ class InventoryRepository {
             active: row.read<int>('is_active') == 1,
           ),
       ],
+      languageCode: languageCode,
     );
     await writeSessionAudit(
       _db,

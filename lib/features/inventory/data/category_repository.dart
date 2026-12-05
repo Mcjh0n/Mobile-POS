@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/store_template.dart';
+import '../../../core/db/audit_log.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/database_provider.dart';
 import '../../auth/data/authentication.dart';
@@ -99,6 +101,45 @@ class CategoryRepository {
           productCount: row.read<int>('product_count'),
         ),
     ];
+  }
+
+  Future<void> applyStoreTemplate(StoreTemplate template) async {
+    final session = _authorize(admin: true);
+    await _write(session, () async {
+      await _db.customStatement(
+        'UPDATE settings SET store_template = ? WHERE id = 1',
+        [template.id],
+      );
+      await writeSessionAudit(
+        _db,
+        session,
+        action: 'store_template_changed',
+        target: template.id,
+      );
+      final current = await _db
+          .customSelect('SELECT name FROM categories')
+          .get();
+      final names = current
+          .map((category) => category.read<String>('name').toLowerCase())
+          .toSet();
+      final missing = template.categories
+          .where((name) => !names.contains(name.toLowerCase()))
+          .toList();
+      for (final name in missing) {
+        await _db.customStatement(
+          'INSERT INTO categories (name, sort_order, is_active, is_default) '
+          'VALUES (?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories), 1, 1)',
+          [name],
+        );
+        await writeSessionAudit(
+          _db,
+          session,
+          action: 'category_created',
+          target: name,
+          details: 'Added as a default from the selected store template.',
+        );
+      }
+    });
   }
 
   Future<ProductCategory> create(String name) async {

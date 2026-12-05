@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/utils/app_text.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -43,7 +45,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
 
   Future<void> _recover(int userId, String name) async {
     if (_pin.text != _confirm.text) {
-      setState(() => _error = 'PINs do not match.');
+      setState(() => _error = appText(context).forgotPinMismatch);
       return;
     }
     setState(() {
@@ -56,9 +58,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
           .recoverAdmin(userId: userId, code: _code.text, newPin: _pin.text);
       if (!mounted) return;
       if (!result.success) {
-        setState(
-          () => _error = result.message ?? 'Could not recover this account.',
-        );
+        setState(() => _error = appText(context).forgotCouldNotRecover);
         return;
       }
       ref
@@ -70,7 +70,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
           );
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not recover this account. Try again.');
+        setState(() => _error = appText(context).forgotCouldNotRecover);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -87,11 +87,12 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = appText(context);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final users = ref.watch(loginUsersProvider);
     return Scaffold(
       appBar: AppPageBar(
-        title: 'Forgot PIN?',
+        title: l10n.forgotTitle,
         shop: shop,
         onBack: _busy ? null : _back,
       ),
@@ -102,7 +103,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
             users.when(
               loading: LoadingSkeleton.new,
               error: (_, _) => ErrorState(
-                message: 'Could not load users.',
+                message: l10n.forgotCouldNotLoadUsers,
                 retry: () => ref.invalidate(loginUsersProvider),
               ),
               data: _accounts,
@@ -121,9 +122,9 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
         accounts.firstOrNull;
     if (user == null) {
       return EmptyState(
-        message: 'No active users are available.',
+        message: appText(context).forgotNoUsers,
         icon: Icons.person_off_outlined,
-        actionLabel: 'Back to sign-in',
+        actionLabel: appText(context).forgotBackToSignIn,
         onAction: _back,
       );
     }
@@ -132,7 +133,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppDropdownField<int>(
-          label: 'Account',
+          label: appText(context).loginAccount,
           options: {for (final account in accounts) account.id: account.name},
           value: user.id,
           onChanged: _busy
@@ -146,7 +147,7 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
         role.when(
           loading: LoadingSkeleton.new,
           error: (_, _) => ErrorState(
-            message: 'Could not check this account.',
+            message: appText(context).forgotCouldNotCheckAccount,
             retry: () => ref.invalidate(_recoveryRoleProvider(user.id)),
           ),
           data: (isAdmin) => isAdmin ? _ownerForm(user) : _cashierHelp(),
@@ -165,14 +166,11 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
           color: AppColors.info,
         ),
         const SizedBox(height: AppSpace.md),
-        Text('Ask the owner to reset your PIN', style: AppType.section),
+        Text(appText(context).forgotAskOwner, style: AppType.section),
         const SizedBox(height: AppSpace.sm),
-        const Text(
-          'The owner can give you a temporary PIN that expires after 24 hours.',
-          style: AppType.body,
-        ),
+        Text(appText(context).forgotTemporaryPin, style: AppType.body),
         const SizedBox(height: AppSpace.md),
-        AppButton(label: 'Back to sign-in', onPressed: _back),
+        AppButton(label: appText(context).forgotBackToSignIn, onPressed: _back),
       ],
     ),
   );
@@ -180,10 +178,10 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
   Widget _ownerForm(LoginUser user) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text('Use your recovery code', style: AppType.section),
+      Text(appText(context).forgotUseRecoveryCode, style: AppType.section),
       const SizedBox(height: AppSpace.md),
       AppTextField(
-        label: 'Recovery code',
+        label: appText(context).forgotRecoveryCode,
         controller: _code,
         enabled: !_busy,
         textCapitalization: TextCapitalization.characters,
@@ -193,19 +191,21 @@ class _ForgotPinScreenState extends ConsumerState<ForgotPinScreen> {
       ),
       const SizedBox(height: AppSpace.md),
       _pinField(
-        'New PIN',
+        appText(context).pinNew,
         _pin,
-        helper: 'Use 4 digits. Avoid 1234 and repeated digits.',
+        helper: appText(context).pinStrengthHint,
       ),
       const SizedBox(height: AppSpace.md),
-      _pinField('Confirm new PIN', _confirm),
+      _pinField(appText(context).pinConfirmNew, _confirm),
       if (_error case final error?) ...[
         const SizedBox(height: AppSpace.md),
         AuthNotice(message: error),
       ],
       const SizedBox(height: AppSpace.xl),
       AppButton(
-        label: _busy ? 'Please wait…' : 'Reset PIN',
+        label: _busy
+            ? appText(context).pleaseWait
+            : appText(context).forgotResetPin,
         loading: _busy,
         onPressed:
             _busy ||

@@ -40,6 +40,7 @@ mixin _RegisterProductInput on ConsumerState<CashierScreen>, _RegisterFeedback {
   }
 
   void _scan() {
+    final l10n = appText(context);
     FocusManager.instance.primaryFocus?.unfocus();
     _showRegisterScanner(
       context,
@@ -52,7 +53,7 @@ mixin _RegisterProductInput on ConsumerState<CashierScreen>, _RegisterFeedback {
             .findCashierBarcode(barcode);
         if (!mounted) {
           return (
-            message: 'Scanner closed.',
+            message: l10n.scannerClosed,
             details: null,
             added: false,
             notFound: false,
@@ -60,7 +61,7 @@ mixin _RegisterProductInput on ConsumerState<CashierScreen>, _RegisterFeedback {
         }
         if (product == null) {
           return (
-            message: 'Barcode $barcode not found',
+            message: l10n.scannerBarcodeNotFound(barcode),
             details: null,
             added: false,
             notFound: true,
@@ -71,7 +72,7 @@ mixin _RegisterProductInput on ConsumerState<CashierScreen>, _RegisterFeedback {
         return (
           message: result.message,
           details: result.added
-              ? '${pesos(product.price)} each · $available in stock'
+              ? l10n.scannerAddedDetails(pesos(product.price), available)
               : null,
           added: result.added,
           notFound: false,

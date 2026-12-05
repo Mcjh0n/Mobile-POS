@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/utils/app_text.dart';
 
 class SalesFilterHeader extends StatelessWidget {
   const SalesFilterHeader({
@@ -68,7 +69,7 @@ class SalesFilterHeader extends StatelessWidget {
               const SizedBox(width: AppSpace.sm),
               AppIconButton(
                 key: const ValueKey('sales-export-button'),
-                tooltip: 'Export Excel',
+                tooltip: appText(context).salesExportExcel,
                 icon: Icons.file_download_outlined,
                 onPressed: canExport ? onExport : null,
               ),

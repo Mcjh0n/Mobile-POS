@@ -4,6 +4,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_language.dart';
+import '../../../core/config/store_template.dart';
 import '../../../core/auth/pin_hash.dart';
 import '../../../core/auth/admin_pin.dart';
 import '../../../core/auth/lockout.dart';
@@ -51,6 +53,9 @@ settingsRepositoryProvider = Provider<SettingsRepository>(
       container.invalidate(loginUsersProvider);
       container.invalidate(receiptOptionsProvider);
       container.invalidate(autoLockMinutesProvider);
+      container.invalidate(appLanguageProvider);
+      container.invalidate(receiptLanguageProvider);
+      container.invalidate(storeTemplateProvider);
     },
   ),
 );
@@ -103,6 +108,21 @@ final receiptOptionsProvider = FutureProvider.autoDispose<ReceiptOptions>((
   return ref.watch(settingsRepositoryProvider).receiptOptions();
 });
 
+final receiptLanguageProvider = FutureProvider<AppLanguage>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(settingsRepositoryProvider).receiptLanguagePreference();
+});
+
+final appLanguageProvider = FutureProvider<AppLanguage>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(settingsRepositoryProvider).languagePreference();
+});
+
+final storeTemplateProvider = FutureProvider<StoreTemplate>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(settingsRepositoryProvider).storeTemplate();
+});
+
 class SettingsRepository {
   const SettingsRepository(this._db, this._session, this._changed);
 
@@ -132,6 +152,60 @@ class SettingsRepository {
       showOnHome: row.read<int>('show_home_inventory_value') == 1,
       expanded: row.read<int>('inventory_value_expanded') == 1,
     );
+  }
+
+  Future<AppLanguage> languagePreference() async =>
+      (await _languagePreferences()).app;
+
+  Future<AppLanguage> receiptLanguagePreference() async =>
+      (await _languagePreferences()).receipt;
+
+  Future<LanguagePreferences> _languagePreferences() async {
+    final row = await _db
+        .customSelect('SELECT language_code FROM settings WHERE id = 1')
+        .getSingle();
+    return LanguagePreferences.decode(row.read<String>('language_code'));
+  }
+
+  Future<void> saveLanguagePreference(AppLanguage language) =>
+      _saveLanguage(language, forReceipt: false);
+
+  Future<void> saveReceiptLanguagePreference(AppLanguage language) =>
+      _saveLanguage(language, forReceipt: true);
+
+  Future<void> _saveLanguage(
+    AppLanguage language, {
+    required bool forReceipt,
+  }) async {
+    final session = _authorize(admin: forReceipt);
+    await _db.transaction(() async {
+      final current = await _languagePreferences();
+      final updated = forReceipt
+          ? LanguagePreferences(current.app, language)
+          : LanguagePreferences(language, current.receipt);
+      _check(session);
+      await _db.customStatement(
+        'UPDATE settings SET language_code = ? WHERE id = 1',
+        [updated.encode()],
+      );
+      _check(session);
+      await writeSessionAudit(
+        _db,
+        session,
+        action: forReceipt
+            ? 'receipt_language_changed'
+            : 'language_settings_changed',
+        target: language.code,
+      );
+    });
+    _changed();
+  }
+
+  Future<StoreTemplate> storeTemplate() async {
+    final row = await _db
+        .customSelect('SELECT store_template FROM settings WHERE id = 1')
+        .getSingle();
+    return StoreTemplate.fromId(row.read<String>('store_template'));
   }
 
   Future<void> setInventoryDisplay({bool? showOnHome, bool? expanded}) async {

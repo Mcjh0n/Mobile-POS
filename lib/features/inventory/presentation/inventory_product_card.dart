@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/design_tokens.dart';
+import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_surfaces.dart';
@@ -49,7 +50,7 @@ class ProductSummary extends StatelessWidget {
                     const SizedBox(width: AppSpace.sm),
                     AppButton(
                       key: ValueKey('inventory-add-stock-${product.id}'),
-                      label: '+ Stock',
+                      label: appText(context).inventoryAddStock,
                       icon: Icons.add_outlined,
                       kind: AppButtonKind.secondary,
                       onPressed: onAddStock,
@@ -69,9 +70,10 @@ class ProductSummary extends StatelessWidget {
                 spacing: AppSpace.sm,
                 runSpacing: AppSpace.xs,
                 children: [
-                  _stockStatus(product),
+                  _stockStatus(product, context),
                   AppBadge(
-                    label: 'Min ${product.lowStockLevel}',
+                    label: appText(context)
+                        .inventoryMinStock(product.lowStockLevel),
                     foreground: AppColors.secondary,
                     background: AppColors.background,
                   ),
@@ -81,7 +83,12 @@ class ProductSummary extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Expanded(child: Text('Price', style: AppType.secondary)),
+                  Expanded(
+                    child: Text(
+                      appText(context).inventoryPrice,
+                      style: AppType.secondary,
+                    ),
+                  ),
                   Text(
                     pesos(product.price),
                     style: AppType.money.copyWith(fontSize: 20),
@@ -94,7 +101,7 @@ class ProductSummary extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    'Cost ${pesos(product.cost!)}',
+                    appText(context).inventoryCost(pesos(product.cost!)),
                     style: AppType.secondary,
                   ),
                 ),
@@ -106,21 +113,22 @@ class ProductSummary extends StatelessWidget {
     ),
   );
 
-  static Widget _stockStatus(Product product) {
+  Widget _stockStatus(Product product, BuildContext context) {
+    final l10n = appText(context);
     if (product.stock <= 0) {
-      return const StatusChip(
-        label: '0 in stock · OUT',
+      return StatusChip(
+        label: l10n.inventoryStockCount(0),
         tone: StatusTone.danger,
       );
     }
     if (product.isLow) {
       return StatusChip(
-        label: '${product.stock} in stock · LOW',
+        label: l10n.inventoryStockLowCount(product.stock),
         tone: StatusTone.warning,
       );
     }
     return StatusChip(
-      label: '${product.stock} in stock',
+      label: l10n.inventoryStockCount(product.stock),
       tone: StatusTone.success,
     );
   }
