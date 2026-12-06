@@ -15,7 +15,7 @@ class AppDatabase extends GeneratedDatabase {
     : super(executor ?? driftDatabase(name: 'motor_parts_pos'));
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -49,6 +49,7 @@ class AppDatabase extends GeneratedDatabase {
         await _addExpenseSchema();
         await _addInventoryDisplaySettings();
         await _addLanguageAndTemplateSettings();
+        await _addProductStockIndex();
       });
     },
     onUpgrade: (_, from, to) async {
@@ -68,6 +69,7 @@ class AppDatabase extends GeneratedDatabase {
         if (from < 12) await _addExpenseSchema();
         if (from < 13) await _addInventoryDisplaySettings();
         if (from < 14) await _addLanguageAndTemplateSettings();
+        if (from < 15) await _addProductStockIndex();
       });
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -109,6 +111,16 @@ class AppDatabase extends GeneratedDatabase {
     );
     await customStatement(
       "ALTER TABLE settings ADD COLUMN store_template TEXT NOT NULL DEFAULT 'auto_motor_parts'",
+    );
+  }
+
+  Future<void> _addProductStockIndex() async {
+    final columns = await customSelect('PRAGMA table_info(products)').get();
+    if (!columns.any((column) => column.read<String>('name') == 'stock')) {
+      return;
+    }
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS products_by_stock ON products(stock)',
     );
   }
 

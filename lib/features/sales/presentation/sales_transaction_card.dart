@@ -47,7 +47,7 @@ class SaleCard extends StatelessWidget {
                       style: AppType.row,
                     ),
                   ),
-                  MoneyText(sale.total),
+                  MoneyText(sale.total, color: AppColors.moneyNetSalesLight),
                 ],
               ),
               const SizedBox(height: AppSpace.xs),
@@ -76,10 +76,12 @@ class SaleCard extends StatelessWidget {
                       label: l10n.salesEstimatedProfitAmount(
                         pesos(adminProfit!.profit),
                       ),
-                      icon: Icons.insights_outlined,
+                      icon: adminProfit!.profit < 0
+                          ? Icons.trending_down_outlined
+                          : Icons.trending_up_outlined,
                       foreground: adminProfit!.profit < 0
-                          ? AppColors.danger
-                          : AppColors.success,
+                          ? AppColors.moneyExpenseLight
+                          : AppColors.moneyProfitLight,
                       background: adminProfit!.profit < 0
                           ? AppColors.dangerSurface
                           : AppColors.successSurface,

@@ -112,11 +112,13 @@ class AppHeroCard extends StatelessWidget {
     required this.label,
     required this.centavos,
     this.details = const [],
+    this.headlineTone = FinancialTone.netSales,
   });
 
   final String label;
   final int centavos;
-  final List<(String, int)> details;
+  final List<FinancialMetric> details;
+  final FinancialTone headlineTone;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -132,29 +134,21 @@ class AppHeroCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(label, style: AppType.body.copyWith(color: AppColors.surface)),
-            const SizedBox(height: AppSpace.xs),
-            MoneyText(centavos, color: AppColors.surface),
-            for (final (label, amount) in details)
+            FinancialMetricLine(
+              label: label,
+              centavos: centavos,
+              tone: headlineTone,
+              onDark: true,
+              large: true,
+            ),
+            for (final metric in details)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpace.sm),
-                child: Row(
-                  spacing: AppSpace.sm,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: AppType.body.copyWith(color: AppColors.surface),
-                      ),
-                    ),
-                    Text(
-                      pesos(amount),
-                      style: AppType.money.copyWith(
-                        fontSize: AppType.row.fontSize,
-                        color: AppColors.surface,
-                      ),
-                    ),
-                  ],
+                child: FinancialMetricLine(
+                  label: metric.label,
+                  centavos: metric.centavos,
+                  tone: metric.tone,
+                  onDark: true,
                 ),
               ),
           ],
@@ -163,6 +157,101 @@ class AppHeroCard extends StatelessWidget {
     ),
   );
 }
+
+enum FinancialTone { netSales, profit, expenses, netAfterExpenses, neutral }
+
+class FinancialMetric {
+  const FinancialMetric({
+    required this.label,
+    required this.centavos,
+    required this.tone,
+  });
+
+  final String label;
+  final int centavos;
+  final FinancialTone tone;
+}
+
+class FinancialMetricLine extends StatelessWidget {
+  const FinancialMetricLine({
+    super.key,
+    required this.label,
+    required this.centavos,
+    required this.tone,
+    required this.onDark,
+    this.large = false,
+  });
+
+  final String label;
+  final int centavos;
+  final FinancialTone tone;
+  final bool onDark;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final negative = tone == FinancialTone.netAfterExpenses && centavos < 0;
+    final effectiveTone = tone == FinancialTone.netAfterExpenses
+        ? negative
+              ? FinancialTone.expenses
+              : FinancialTone.profit
+        : tone == FinancialTone.profit && centavos < 0
+        ? FinancialTone.expenses
+        : tone;
+    final color = _financialColor(effectiveTone, onDark);
+    final icon = switch (tone) {
+      FinancialTone.netSales => Icons.show_chart_outlined,
+      FinancialTone.profit =>
+        centavos < 0
+            ? Icons.trending_down_outlined
+            : Icons.trending_up_outlined,
+      FinancialTone.expenses => Icons.trending_down_outlined,
+      FinancialTone.netAfterExpenses =>
+        negative ? Icons.remove_circle_outline : Icons.add_circle_outline,
+      FinancialTone.neutral => Icons.inventory_2_outlined,
+    };
+    return Row(
+      children: [
+        Icon(icon, size: large ? 22 : 18, color: color),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(
+          child: Text(
+            label,
+            style: (large ? AppType.body : AppType.secondary).copyWith(
+              color: onDark ? AppColors.surface : AppColors.secondary,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: AppSpace.sm),
+        Flexible(
+          child: Text(
+            pesos(centavos),
+            style: AppType.money.copyWith(
+              fontSize: large ? 28 : 16,
+              color: color,
+            ),
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Color _financialColor(FinancialTone tone, bool onDark) => switch (tone) {
+  FinancialTone.netSales =>
+    onDark ? AppColors.moneyNetSalesDark : AppColors.moneyNetSalesLight,
+  FinancialTone.profit =>
+    onDark ? AppColors.moneyProfitDark : AppColors.moneyProfitLight,
+  FinancialTone.expenses =>
+    onDark ? AppColors.moneyExpenseDark : AppColors.moneyExpenseLight,
+  FinancialTone.netAfterExpenses || FinancialTone.neutral =>
+    onDark ? AppColors.moneyNeutralDark : AppColors.moneyNeutralLight,
+};
 
 class AppSectionHeader extends StatelessWidget {
   const AppSectionHeader({super.key, required this.title, this.action});

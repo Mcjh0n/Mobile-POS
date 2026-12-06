@@ -817,6 +817,20 @@ class AppLocalizationsFil extends AppLocalizations {
   String get registerAddDiscountTitle => 'Magdagdag ng diskuwento';
 
   @override
+  String get registerCartDiscountTitle => 'Diskuwento sa cart';
+
+  @override
+  String registerDiscountPreview(String oldTotal, String newTotal) {
+    return '$oldTotal → $newTotal';
+  }
+
+  @override
+  String get registerEnterDiscountAmount => 'Maglagay ng halaga';
+
+  @override
+  String get registerRemoveDiscount => 'Alisin ang diskuwento';
+
+  @override
   String get registerDiscountType => 'Uri ng diskuwento';
 
   @override
@@ -1773,7 +1787,10 @@ class AppLocalizationsFil extends AppLocalizations {
   String get loginAccount => 'Account';
 
   @override
-  String get loginWhoSigningIn => 'Sino ang mag-sign in?';
+  String get loginWhoSigningIn => 'Sino ang magsa-sign in?';
+
+  @override
+  String get loginEnterFourDigitPin => 'Ilagay ang 4-digit na PIN';
 
   @override
   String get loginNoActiveUsers =>
@@ -3438,4 +3455,79 @@ class AppLocalizationsFil extends AppLocalizations {
   @override
   String get inventoryCategoryNameRequired =>
       'Maglagay ng pangalan ng kategorya.';
+
+  @override
+  String get inventoryStockFilter => 'Stock';
+
+  @override
+  String get inventoryStockAny => 'Anumang dami';
+
+  @override
+  String get inventoryStockLowChip => 'Stock: Mababa';
+
+  @override
+  String get inventoryStockZeroChip => 'Stock: 0 (ubos)';
+
+  @override
+  String get inventoryStockZeroOption => '0 ang stock (ubos)';
+
+  @override
+  String inventoryStockLeftChip(int count) {
+    return 'Stock: $count na lang';
+  }
+
+  @override
+  String get inventoryStockExactNumber => 'Eksaktong bilang...';
+
+  @override
+  String inventoryStockExactLabel(int count) {
+    return 'Eksaktong $count ang stock';
+  }
+
+  @override
+  String inventoryStockNoResults(int count) {
+    return 'Walang produktong may eksaktong $count stock';
+  }
+
+  @override
+  String get inventoryStockClear => 'I-clear';
+
+  @override
+  String get inventorySortHighestStock => 'Pinakamataas na stock';
+
+  @override
+  String get inventoryCheckStock => 'Suriin ang stock';
+
+  @override
+  String get inventoryStockSheetTitle => 'I-filter ayon sa stock';
+
+  @override
+  String get inventoryStockApplyFilter => 'Ilapat ang filter';
+
+  @override
+  String get inventoryLoadMore => 'Mag-load ng iba pang produkto';
+
+  @override
+  String get inventoryStockExcelHelper => 'Pantulong na stock';
+
+  @override
+  String get inventoryStockExcelNote =>
+      'Ipinapakita ng mga kulay ang antas ng stock. Pinangkat ang mga pangalan ayon sa eksaktong bilang.';
+
+  @override
+  String inventoryStockExcelColumn(int count) {
+    return '$count na lang';
+  }
+
+  @override
+  String get inventoryStockExcelReorderSoon => 'Mag-order muli';
+
+  @override
+  String get inventoryStockExcelLow => 'Mababa';
+
+  @override
+  String get inventoryStockExcelVeryLow => 'Napakababa';
+
+  @override
+  String get inventoryStockExcelOut => 'Ubos na';
 }

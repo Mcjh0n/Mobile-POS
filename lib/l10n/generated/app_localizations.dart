@@ -1436,6 +1436,30 @@ abstract class AppLocalizations {
   /// **'Add discount'**
   String get registerAddDiscountTitle;
 
+  /// No description provided for @registerCartDiscountTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cart discount'**
+  String get registerCartDiscountTitle;
+
+  /// No description provided for @registerDiscountPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'{oldTotal} → {newTotal}'**
+  String registerDiscountPreview(String oldTotal, String newTotal);
+
+  /// No description provided for @registerEnterDiscountAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount'**
+  String get registerEnterDiscountAmount;
+
+  /// No description provided for @registerRemoveDiscount.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove discount'**
+  String get registerRemoveDiscount;
+
   /// No description provided for @registerDiscountType.
   ///
   /// In en, this message translates to:
@@ -3148,8 +3172,14 @@ abstract class AppLocalizations {
   /// No description provided for @loginWhoSigningIn.
   ///
   /// In en, this message translates to:
-  /// **'Who\'s signing in?'**
+  /// **'Who’s signing in?'**
   String get loginWhoSigningIn;
+
+  /// No description provided for @loginEnterFourDigitPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your 4-digit PIN'**
+  String get loginEnterFourDigitPin;
 
   /// No description provided for @loginNoActiveUsers.
   ///
@@ -5848,6 +5878,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter a category name.'**
   String get inventoryCategoryNameRequired;
+
+  /// No description provided for @inventoryStockFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Stock'**
+  String get inventoryStockFilter;
+
+  /// No description provided for @inventoryStockAny.
+  ///
+  /// In en, this message translates to:
+  /// **'Any'**
+  String get inventoryStockAny;
+
+  /// No description provided for @inventoryStockLowChip.
+  ///
+  /// In en, this message translates to:
+  /// **'Stock: Low stock'**
+  String get inventoryStockLowChip;
+
+  /// No description provided for @inventoryStockZeroChip.
+  ///
+  /// In en, this message translates to:
+  /// **'Stock: 0 (out)'**
+  String get inventoryStockZeroChip;
+
+  /// No description provided for @inventoryStockZeroOption.
+  ///
+  /// In en, this message translates to:
+  /// **'0 in stock (out of stock)'**
+  String get inventoryStockZeroOption;
+
+  /// No description provided for @inventoryStockLeftChip.
+  ///
+  /// In en, this message translates to:
+  /// **'Stock: {count} left'**
+  String inventoryStockLeftChip(int count);
+
+  /// No description provided for @inventoryStockExactNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact number...'**
+  String get inventoryStockExactNumber;
+
+  /// No description provided for @inventoryStockExactLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Exactly {count} in stock'**
+  String inventoryStockExactLabel(int count);
+
+  /// No description provided for @inventoryStockNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No products with exactly {count} in stock'**
+  String inventoryStockNoResults(int count);
+
+  /// No description provided for @inventoryStockClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get inventoryStockClear;
+
+  /// No description provided for @inventorySortHighestStock.
+  ///
+  /// In en, this message translates to:
+  /// **'Highest stock first'**
+  String get inventorySortHighestStock;
+
+  /// No description provided for @inventoryCheckStock.
+  ///
+  /// In en, this message translates to:
+  /// **'Check stock'**
+  String get inventoryCheckStock;
+
+  /// No description provided for @inventoryStockSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter by stock'**
+  String get inventoryStockSheetTitle;
+
+  /// No description provided for @inventoryStockApplyFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply filter'**
+  String get inventoryStockApplyFilter;
+
+  /// No description provided for @inventoryLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more products'**
+  String get inventoryLoadMore;
+
+  /// No description provided for @inventoryStockExcelHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Active stock helper'**
+  String get inventoryStockExcelHelper;
+
+  /// No description provided for @inventoryStockExcelNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Colors show stock urgency. Names are grouped by exact stock count.'**
+  String get inventoryStockExcelNote;
+
+  /// No description provided for @inventoryStockExcelColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} left'**
+  String inventoryStockExcelColumn(int count);
+
+  /// No description provided for @inventoryStockExcelReorderSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Reorder soon'**
+  String get inventoryStockExcelReorderSoon;
+
+  /// No description provided for @inventoryStockExcelLow.
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get inventoryStockExcelLow;
+
+  /// No description provided for @inventoryStockExcelVeryLow.
+  ///
+  /// In en, this message translates to:
+  /// **'Very low'**
+  String get inventoryStockExcelVeryLow;
+
+  /// No description provided for @inventoryStockExcelOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of stock'**
+  String get inventoryStockExcelOut;
 }
 
 class _AppLocalizationsDelegate

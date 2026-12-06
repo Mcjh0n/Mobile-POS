@@ -16,6 +16,7 @@ import 'package:pos_mobile/features/auth/domain/session.dart';
 import 'package:pos_mobile/features/inventory/data/excel_inventory.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
+import 'package:pos_mobile/features/inventory/domain/inventory_filter.dart';
 import 'package:pos_mobile/features/inventory/presentation/quick_add_stock_sheet.dart';
 
 void main() {
@@ -219,7 +220,7 @@ void main() {
         '1',
       ]);
       final workbook = Excel.decodeBytes(exportInventoryWorkbook([product]));
-      final sheet = workbook['Sheet1'];
+      final sheet = workbook['Inventory'];
       expect(sheet.rows[1][0]?.value, TextCellValue("'=Formula guard"));
       expect(sheet.rows[1][5]?.value, DoubleCellValue(123.5));
       expect(sheet.rows[1][5]?.cellStyle?.numberFormat.formatCode, '#,##0.00');
@@ -228,6 +229,183 @@ void main() {
       expect(sheet.rows.last[5]?.value, isNull);
       expect(sheet.rows.last[7]?.value, isA<FormulaCellValue>());
       expect(sheet.rows[0][5]?.value, TextCellValue('Unit price (PHP)'));
+    },
+  );
+
+  test('inventory filters use exact stock, per-item minimums, SQL sort and archive rules', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = InventoryRepository(db, () => admin, () {});
+    final records = [
+      ['Zero', 'S-0', 'Engine', '1', '10', '0', '5'],
+      ['One', 'S-1', 'Engine', '1', '10', '1', '1'],
+      ['Two', 'S-2', 'Engine', '1', '10', '2', '5'],
+      ['Three', 'S-3', 'Engine', '1', '10', '3', '3'],
+      ['Four', 'S-4', 'Engine', '1', '10', '4', '2'],
+      ['Two Brakes', 'S-5', 'Brakes', '1', '10', '2', '1'],
+      ['Archived Zero', 'S-6', 'Engine', '1', '10', '0', '5'],
+      ['Five', 'S-7', 'Engine', '1', '10', '4', '2'],
+    ];
+    for (final fields in records) {
+      await repository.save(Product.fromFields(fields), reason: 'Test stock');
+    }
+    final archived = (await repository.list()).singleWhere(
+      (p) => p.name == 'Archived Zero',
+    );
+    await repository.archive(archived.id!);
+    await db.customStatement('PRAGMA ignore_check_constraints = ON');
+    await db.customStatement(
+      "UPDATE products SET stock = -1 WHERE name = 'Four'",
+    );
+
+    Future<InventoryPage> query({
+      InventoryStockFilter stock = const InventoryStockFilter.any(),
+      InventorySort sort = InventorySort.name,
+      String search = '',
+      int? categoryId,
+      int page = 0,
+    }) => repository.page(
+      InventoryQuery(
+        search: search,
+        categoryId: categoryId,
+        stock: stock,
+        sort: sort,
+        missingCostOnly: false,
+        page: page,
+      ),
+    );
+
+    for (final count in [0, 1, 2, 3, 4]) {
+      final result = await query(stock: InventoryStockFilter.exact(count));
+      expect(result.products.where((p) => p.stock == count), isNotEmpty);
+      expect(
+        result.products
+            .where((p) => p.stock >= 0)
+            .every((p) => p.stock == count),
+        isTrue,
+      );
+    }
+    final low = await query(
+      stock: const InventoryStockFilter.low(),
+      sort: InventorySort.stock,
+    );
+    expect(low.products.map((p) => p.stock), [-1, 0, 1, 2, 3]);
+    final engineId =
+        (await db
+                .customSelect("SELECT id FROM categories WHERE name = 'Engine'")
+                .getSingle())
+            .read<int>('id');
+    final brakesId =
+        (await db
+                .customSelect("SELECT id FROM categories WHERE name = 'Brakes'")
+                .getSingle())
+            .read<int>('id');
+    final exactTwo = await query(
+      stock: const InventoryStockFilter.exact(2),
+      search: 'two',
+      categoryId: engineId,
+    );
+    expect(exactTwo.products.map((p) => p.name), ['Two']);
+    final exactTwoBrakes = await query(
+      stock: const InventoryStockFilter.exact(2),
+      categoryId: brakesId,
+    );
+    expect(exactTwoBrakes.products.map((p) => p.name), ['Two Brakes']);
+    final sort = await query(sort: InventorySort.stock);
+    expect(sort.products.map((p) => p.stock), [-1, 0, 1, 2, 2, 3, 4]);
+    expect(sort.products.any((p) => p.name == 'Archived Zero'), isFalse);
+    final high = await query(sort: InventorySort.highestStock);
+    expect(high.products.first.stock, -1);
+    expect(high.products[1].stock, 4);
+    expect(high.products[1].name, 'Five');
+  });
+
+  test(
+    'inventory page returns 50 rows and cashier projection omits cost',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      Session? actor = admin;
+      final repository = InventoryRepository(db, () => actor, () {});
+      for (var index = 0; index < 55; index++) {
+        await db.customStatement(
+          'INSERT INTO products(name,barcode,category,category_id,cost,price,stock,low_stock_level) '
+          'VALUES(?,?,?,?,?,?,?,?)',
+          ['Product $index', 'P$index', 'Engine', 1, 100, 200, index, 5],
+        );
+      }
+      InventoryQuery request(int page) => InventoryQuery(
+        search: '',
+        categoryId: null,
+        stock: const InventoryStockFilter.any(),
+        sort: InventorySort.name,
+        missingCostOnly: false,
+        page: page,
+      );
+      expect((await repository.page(request(0))).products, hasLength(50));
+      actor = cashier;
+      final next = await repository.page(request(1));
+      expect(next.total, 55);
+      expect(next.products, hasLength(5));
+      expect(next.products.every((p) => p.cost == null), isTrue);
+      await expectLater(
+        repository.exportExcel(),
+        throwsA(isA<InventoryException>()),
+      );
+    },
+  );
+
+  test(
+    'Stock 0-3 workbook covers all stock and colors only its two header rows',
+    () {
+      Product named(String name, String stock) => Product.fromFields([
+        name,
+        'B-$stock',
+        'Engine',
+        '1',
+        '10',
+        stock,
+        '2',
+      ]);
+      final all = [
+        named('Three', '3'),
+        named('Two', '2'),
+        named('One', '1'),
+        named('Zero', '0'),
+      ];
+      final bytes = exportInventoryWorkbook([
+        all.first,
+        all.last,
+      ], allStockProducts: all);
+      final workbook = Excel.decodeBytes(bytes);
+      expect(workbook.tables.keys, containsAll(['Inventory', 'Stock 0-3']));
+      final stock = workbook['Stock 0-3'];
+      expect(stock.rows[1].map((cell) => cell?.value.toString()), [
+        '3 left',
+        '2 left',
+        '1 left',
+        '0 left',
+      ]);
+      expect(stock.rows[3].map((cell) => cell?.value.toString()), [
+        'Three',
+        'Two',
+        'One',
+        'Zero',
+      ]);
+      expect(
+        stock.rows[4].map((cell) => cell?.value),
+        everyElement(isA<FormulaCellValue>()),
+      );
+      expect(
+        stock.rows[4][0]?.value.toString(),
+        contains('COUNTIF(Inventory!\$J\$2:\$J\$5,3)'),
+      );
+      expect(stock.rows[1][0]?.cellStyle?.backgroundColor.colorHex, 'FF2E7D32');
+      expect(stock.rows[1][1]?.cellStyle?.backgroundColor.colorHex, 'FFFDD835');
+      expect(stock.rows[1][2]?.cellStyle?.backgroundColor.colorHex, 'FFBF5B04');
+      expect(stock.rows[1][3]?.cellStyle?.backgroundColor.colorHex, 'FFC62828');
+      expect(stock.rows[3][0]?.cellStyle?.backgroundColor.colorHex, 'none');
+      expect(workbook['Inventory'].rows[2][5]?.value, isA<IntCellValue>());
     },
   );
 

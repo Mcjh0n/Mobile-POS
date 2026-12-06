@@ -9,19 +9,19 @@ import '../../../core/utils/app_text.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_overlays.dart';
-import '../../../core/widgets/app_surfaces.dart';
 import '../../auth/data/authentication.dart';
 import '../../settings/data/settings_repository.dart';
 import '../data/category_repository.dart';
 import '../data/inventory_repository.dart';
 import '../domain/product_category.dart';
+import '../domain/inventory_filter.dart';
 import 'category_picker_sheet.dart';
 import 'inventory_actions_sheet.dart';
 import 'inventory_error.dart';
 import 'inventory_list_widgets.dart';
-import 'inventory_product_card.dart';
+import 'inventory_product_results.dart';
+import 'inventory_stock_filter.dart';
 import 'inventory_value_card.dart';
-import 'quick_add_stock_sheet.dart';
 
 export 'inventory_product_card.dart' show ProductSummary;
 export 'inventory_product_details.dart' show ProductDetails;
@@ -37,11 +37,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   final _searchController = TextEditingController();
   final _search = ValueNotifier<String>('');
   int? _categoryFilterId;
-  bool _lowOnly = false;
+  InventoryStockFilter _stockFilter = const InventoryStockFilter.any();
+  int _page = 0;
   bool _missingCostOnly = false;
   bool _savingValueDisplay = false;
   bool _exporting = false;
   InventorySort _sort = InventorySort.name;
+  Uri? _lastRouteUri;
 
   @override
   void dispose() {
@@ -63,7 +65,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           : null,
     );
     if (mounted && selected != null) {
-      setState(() => _categoryFilterId = selected.id);
+      setState(() {
+        _categoryFilterId = selected.id;
+        _page = 0;
+      });
     }
   }
 
@@ -90,10 +95,18 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       final l10n = appText(context);
       final bytes = await ref
           .read(inventoryRepositoryProvider)
-          .exportExcel(languageCode: l10n.localeName);
+          .exportExcel(
+            languageCode: l10n.localeName,
+            search: _search.value,
+            categoryId: _categoryFilterId,
+            stock: _stockFilter,
+            sort: _sort,
+            missingCostOnly: _missingCostOnly,
+          );
       if (!mounted) return;
       final path = await FilePicker.saveFile(
-        fileName: 'inventory.xlsx',
+        fileName:
+            'inventory_${_stockFileToken()}_${DateTime.now().toIso8601String().substring(0, 10)}.xlsx',
         bytes: bytes,
         mimeType:
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -113,6 +126,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     }
   }
 
+  String _stockFileToken() => switch (_stockFilter.mode) {
+    InventoryStockMode.any => 'all',
+    InventoryStockMode.low => 'low',
+    InventoryStockMode.exact => 'stock-${_stockFilter.exact}',
+  };
+
   Future<void> _setValueExpanded(bool expanded) async {
     setState(() => _savingValueDisplay = true);
     try {
@@ -129,21 +148,58 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   void _clearFilters() {
     setState(() {
       _categoryFilterId = null;
-      _lowOnly = false;
+      _stockFilter = const InventoryStockFilter.any();
       _missingCostOnly = false;
       _sort = InventorySort.name;
+      _page = 0;
     });
     _searchController.clear();
     _search.value = '';
   }
 
-  void _clearCategoryFilter() => setState(() => _categoryFilterId = null);
+  void _clearCategoryFilter() => setState(() {
+    _categoryFilterId = null;
+    _page = 0;
+  });
+
+  void _setStockFilter(InventoryStockFilter filter) => setState(() {
+    _stockFilter = filter;
+    _page = 0;
+    if (filter.mode != InventoryStockMode.any && _sort == InventorySort.name) {
+      _sort = InventorySort.stock;
+    }
+  });
 
   @override
   Widget build(BuildContext context) {
     final l10n = appText(context);
+    final currentUri = GoRouter.maybeOf(context)
+        ?.routeInformationProvider
+        .value
+        .uri;
+    if (currentUri != null && currentUri != _lastRouteUri) {
+      _lastRouteUri = currentUri;
+      if (currentUri.queryParameters['stock'] == 'low') {
+        _stockFilter = const InventoryStockFilter.low();
+        if (_sort == InventorySort.name) _sort = InventorySort.stock;
+        _page = 0;
+      }
+    }
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
-    final products = ref.watch(inventoryProductsProvider);
+    ref.watch(sessionProvider);
+    ref.listen(sessionProvider, (previous, next) {
+      if (previous != null && next == null && mounted) {
+        setState(() {
+          _categoryFilterId = null;
+          _stockFilter = const InventoryStockFilter.any();
+          _missingCostOnly = false;
+          _sort = InventorySort.name;
+          _page = 0;
+        });
+        _searchController.clear();
+        _search.value = '';
+      }
+    });
     final categoriesState = ref.watch(allProductCategoriesProvider);
     final categories =
         categoriesState.asData?.value ?? const <ProductCategory>[];
@@ -153,25 +209,18 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
 
     return CustomScrollView(
       slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.lg,
-              AppSpace.xl,
-              AppSpace.lg,
-              AppSpace.sm,
-            ),
-            child: Semantics(
-              header: true,
-              child: Text(l10n.inventoryTitle, style: AppType.title),
-            ),
-          ),
-        ),
         SliverPersistentHeader(
           pinned: true,
           delegate: InventorySearchDelegate(
             controller: _searchController,
-            onChanged: (value) => _search.value = value.trim().toLowerCase(),
+            extent:
+                AppSpace.target +
+                AppSpace.sm * 2 +
+                (MediaQuery.textScalerOf(context).scale(16) - 16),
+            onChanged: (value) {
+              _page = 0;
+              _search.value = value.trim().toLowerCase();
+            },
           ),
         ),
         if (admin)
@@ -179,9 +228,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpace.lg,
-                AppSpace.md,
+                AppSpace.sm,
                 AppSpace.lg,
-                AppSpace.md,
+                AppSpace.sm,
               ),
               child: Consumer(
                 builder: (context, ref, _) {
@@ -192,7 +241,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       final filter = (
                         search: query,
                         categoryId: _categoryFilterId,
-                        lowOnly: _lowOnly,
+                        lowOnly: _stockFilter.mode == InventoryStockMode.low,
                       );
                       final value = ref.watch(inventoryValueProvider(filter));
                       return InventoryValueCard(
@@ -203,8 +252,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                         onToggle: display == null || _savingValueDisplay
                             ? null
                             : () => _setValueExpanded(!display.expanded),
-                        onMissingCost: () =>
-                            setState(() => _missingCostOnly = true),
+                        onMissingCost: () => setState(() {
+                          _missingCostOnly = true;
+                          _page = 0;
+                        }),
                         onRetry: () =>
                             ref.invalidate(inventoryValueProvider(filter)),
                       );
@@ -231,16 +282,15 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       children: [
                         AppFilterChip(
                           label: l10n.inventoryAll,
-                          selected: !_lowOnly,
+                          selected: _stockFilter.mode == InventoryStockMode.any,
                           solidSelected: true,
-                          onSelected: (_) => setState(() => _lowOnly = false),
+                          onSelected: (_) =>
+                              _setStockFilter(const InventoryStockFilter.any()),
                         ),
                         const SizedBox(width: AppSpace.sm),
-                        AppFilterChip(
-                          label: l10n.inventoryLowStock,
-                          selected: _lowOnly,
-                          solidSelected: true,
-                          onSelected: (_) => setState(() => _lowOnly = true),
+                        InventoryStockFilterChip(
+                          filter: _stockFilter,
+                          onSelected: _setStockFilter,
                         ),
                         if (admin && _missingCostOnly) ...[
                           const SizedBox(width: AppSpace.sm),
@@ -277,119 +327,32 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             ),
           ),
         ),
-        products.when(
-          skipLoadingOnRefresh: false,
-          loading: () => SliverToBoxAdapter(
-            child: Padding(
-              padding: AppSpace.page,
-              child: LoadingSkeleton(label: l10n.inventoryLoading),
-            ),
-          ),
-          error: (_, _) => SliverToBoxAdapter(
-            child: Padding(
-              padding: AppSpace.page,
-              child: ErrorState(
-                message: l10n.inventoryCouldNotLoad,
-                retry: () => ref.invalidate(inventoryProductsProvider),
-              ),
-            ),
-          ),
-          data: (items) => ValueListenableBuilder<String>(
-            valueListenable: _search,
-            builder: (context, query, _) {
-              final visible = filterInventoryProducts(
-                items: items,
-                query: query,
-                admin: admin,
-                lowOnly: _lowOnly,
-                missingCostOnly: _missingCostOnly,
-                categoryId: _categoryFilterId,
-                sort: _sort,
-              );
-              return SliverList.builder(
-                itemCount: visible.isEmpty ? 3 : visible.length + 2,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpace.lg,
-                        AppSpace.xs,
-                        AppSpace.lg,
-                        AppSpace.xs,
-                      ),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          l10n.inventoryProductCount(visible.length),
-                          style: AppType.row,
-                        ),
-                      ),
-                    );
-                  }
-                  if (index == 1) {
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpace.lg,
-                        AppSpace.xs,
-                        AppSpace.lg,
-                        AppSpace.md,
-                      ),
-                      child: InventoryCategoryAndSortRow(
-                        selectedCategory: selectedCategory,
-                        categoriesState: categoriesState,
-                        sort: _sort,
-                        onCategory: () =>
-                            _chooseCategory(categories, admin: admin),
-                        onClearCategory: _clearCategoryFilter,
-                        onSort: (sort) => setState(() => _sort = sort),
-                        onRetryCategories: () =>
-                            ref.invalidate(allProductCategoriesProvider),
-                      ),
-                    );
-                  }
-                  if (visible.isEmpty) {
-                    if (items.isEmpty) {
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpace.lg,
-                          AppSpace.md,
-                          AppSpace.lg,
-                          AppSpace.xl,
-                        ),
-                        child: InventoryNoProductsState(
-                          admin: admin,
-                          onAdd: () => context.push('/inventory/add'),
-                        ),
-                      );
-                    }
-                    return Padding(
-                      padding: AppSpace.page,
-                      child: InventoryNoResultsState(onClear: _clearFilters),
-                    );
-                  }
-
-                  final product = visible[index - 2];
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpace.lg,
-                      0,
-                      AppSpace.lg,
-                      AppSpace.md,
-                    ),
-                    child: ProductSummary(
-                      product: product,
-                      admin: admin,
-                      onOpen: () =>
-                          context.push('/inventory/product/${product.id}'),
-                      onAddStock: admin
-                          ? () => openQuickAddStock(context, ref, product)
-                          : null,
-                    ),
-                  );
-                },
-              );
-            },
-          ),
+        ValueListenableBuilder<String>(
+          valueListenable: _search,
+          builder: (context, query, _) {
+            return InventoryProductResults(
+              query: query,
+              page: _page,
+              categoryId: _categoryFilterId,
+              stockFilter: _stockFilter,
+              sort: _sort,
+              missingCostOnly: _missingCostOnly,
+              selectedCategory: selectedCategory,
+              categoriesState: categoriesState,
+              admin: admin,
+              onCategory: () => _chooseCategory(categories, admin: admin),
+              onClearCategory: _clearCategoryFilter,
+              onRetryCategories: () =>
+                  ref.invalidate(allProductCategoriesProvider),
+              onSort: (sort) => setState(() {
+                _sort = sort;
+                _page = 0;
+              }),
+              onLoadMore: () => setState(() => _page++),
+              onClearFilters: _clearFilters,
+              onAddProduct: () => context.push('/inventory/add'),
+            );
+          },
         ),
         SliverToBoxAdapter(
           child: SizedBox(height: posPagePadding(context).bottom),

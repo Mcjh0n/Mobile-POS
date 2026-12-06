@@ -21,11 +21,10 @@ class _LowStockAlerts extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = appText(context);
-    final products = ref.watch(inventoryProductsProvider);
+    final products = ref.watch(lowStockAlertsProvider);
     final shop = ref.watch(shopNameProvider).asData?.value ?? defaultShopName;
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
-    final low =
-        products.asData?.value.where((item) => item.isLow).toList() ?? [];
+    final low = products.asData?.value ?? [];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -58,7 +57,7 @@ class _LowStockAlerts extends ConsumerWidget {
             loading: LoadingSkeleton.new,
             error: (_, _) => ErrorState(
               message: l10n.homeCouldNotLoadAlerts,
-              retry: () => ref.invalidate(inventoryProductsProvider),
+              retry: () => ref.invalidate(lowStockAlertsProvider),
             ),
             data: (_) => low.isEmpty
                 ? EmptyState(

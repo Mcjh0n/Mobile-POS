@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/utils/app_text.dart';
+import '../../../core/utils/money_format.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_overlays.dart';
@@ -32,14 +33,28 @@ class InventoryValueCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = appText(context);
     return AppCard(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpace.md,
+        vertical: expanded ? AppSpace.md : AppSpace.xs,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(l10n.inventoryValue, style: AppType.section),
-              ),
+              Expanded(child: Text(l10n.inventoryValue, style: AppType.row)),
+              if (!expanded && value != null && !loading && !unavailable) ...[
+                const SizedBox(width: AppSpace.sm),
+                Flexible(
+                  child: Text(
+                    pesos(value!.cost),
+                    style: AppType.money.copyWith(fontSize: 18),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+              ],
               AppIconButton(
                 tooltip: l10n.inventoryAboutValue,
                 icon: Icons.info_outline,

@@ -96,6 +96,18 @@ void main() {
                 find.text('Sales today'),
                 cashier ? findsNothing : findsOneWidget,
               );
+              expect(
+                find.text('Est. profit today'),
+                cashier ? findsNothing : findsOneWidget,
+              );
+              expect(
+                find.text('Expenses today'),
+                cashier ? findsNothing : findsOneWidget,
+              );
+              expect(
+                find.text('Net after expenses'),
+                cashier ? findsNothing : findsOneWidget,
+              );
               await tester.tap(find.byTooltip('Low stock alerts'));
               await tester.pumpAndSettle();
               expect(find.text('Low stock alerts (1)'), findsOneWidget);
@@ -752,6 +764,11 @@ void main() {
           final semantics = tester.ensureSemantics();
           try {
             await _open(tester, '/inventory', size: size, cashier: cashier);
+            await _guidelines(tester);
+            await expectLater(
+              tester,
+              meetsGuideline(androidTapTargetGuideline),
+            );
             await _reveal(tester, find.text('Oil Filter'));
             expect(find.text('Inventory'), findsWidgets);
             expect(
@@ -771,11 +788,6 @@ void main() {
               cashier ? findsNothing : findsOneWidget,
             );
             expect(find.text('Discount'), findsNothing);
-            await _guidelines(tester);
-            await expectLater(
-              tester,
-              meetsGuideline(androidTapTargetGuideline),
-            );
             expect(tester.takeException(), isNull);
           } finally {
             semantics.dispose();
@@ -1058,7 +1070,7 @@ void main() {
 
     await _reveal(tester, find.text('Oil Filter'));
     expect(find.text('Oil Filter'), findsOneWidget);
-    expect(find.text('Engine'), findsOneWidget);
+    expect(find.text('Engine · 001'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -1413,6 +1425,12 @@ Future<void> _open(
           (ref) async => (total: 1, active: 1),
         ),
         inventoryProductsProvider.overrideWith((ref) async => const [_product]),
+        inventoryPageProvider.overrideWith(
+          (ref, query) async =>
+              const InventoryPage(products: [_product], total: 1),
+        ),
+        homeLowStockProvider.overrideWith((ref) async => const [_product]),
+        lowStockAlertsProvider.overrideWith((ref) async => const [_product]),
         stockHistoryProvider.overrideWith((ref, _) async => const []),
         productCategoriesProvider.overrideWith(
           (ref) async => const [
@@ -1451,6 +1469,22 @@ Future<void> _open(
             buckets: const [],
             total: 19000,
             count: 1,
+            adminProfit: cashier
+                ? null
+                : const AdminProfitSummary(
+                    cost: 9000,
+                    profit: 10000,
+                    noCostItems: 0,
+                    estimatedItems: 0,
+                    transactions: {
+                      14: AdminSaleProfit(
+                        cost: 9000,
+                        profit: 10000,
+                        noCostItems: 0,
+                      ),
+                    },
+                    buckets: [],
+                  ),
           ),
         ),
         rangeSalesProvider.overrideWith((ref, range) async {

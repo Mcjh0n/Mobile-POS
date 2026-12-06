@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
@@ -11,6 +12,7 @@ import '../../sales/data/sales_repository.dart';
 import 'excel_inventory.dart';
 import '../domain/product.dart';
 import '../domain/inventory_value.dart';
+import '../domain/inventory_filter.dart';
 import '../domain/product_category.dart';
 
 final Provider<InventoryRepository> inventoryRepositoryProvider =
@@ -22,6 +24,9 @@ final Provider<InventoryRepository> inventoryRepositoryProvider =
           // Refresh a dependent provider without creating a reverse dependency.
           if (!ref.mounted) return;
           ref.container.invalidate(inventoryProductsProvider, asReload: true);
+          ref.container.invalidate(inventoryPageProvider, asReload: true);
+          ref.container.invalidate(homeLowStockProvider, asReload: true);
+          ref.container.invalidate(lowStockAlertsProvider, asReload: true);
           invalidateInventoryValue(ref.container);
           ref.container.invalidate(stockHistoryProvider);
           ref.container.invalidate(rangeSalesProvider);
@@ -35,6 +40,61 @@ final inventoryProductsProvider = FutureProvider.autoDispose<List<Product>>((
   ref.watch(sessionProvider);
   return ref.watch(inventoryRepositoryProvider).list();
 });
+
+final inventoryPageProvider = FutureProvider.autoDispose
+    .family<InventoryPage, InventoryQuery>((ref, query) {
+      ref.watch(sessionProvider);
+      return ref.watch(inventoryRepositoryProvider).page(query);
+    });
+
+final homeLowStockProvider = FutureProvider.autoDispose<List<Product>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(inventoryRepositoryProvider).lowStock(limit: 3);
+});
+
+final lowStockAlertsProvider = FutureProvider.autoDispose<List<Product>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(inventoryRepositoryProvider).lowStock();
+});
+
+class InventoryQuery {
+  const InventoryQuery({
+    required this.search,
+    required this.categoryId,
+    required this.stock,
+    required this.sort,
+    required this.missingCostOnly,
+    required this.page,
+  });
+
+  final String search;
+  final int? categoryId;
+  final InventoryStockFilter stock;
+  final InventorySort sort;
+  final bool missingCostOnly;
+  final int page;
+
+  @override
+  bool operator ==(Object other) =>
+      other is InventoryQuery &&
+      search == other.search &&
+      categoryId == other.categoryId &&
+      stock == other.stock &&
+      sort == other.sort &&
+      missingCostOnly == other.missingCostOnly &&
+      page == other.page;
+
+  @override
+  int get hashCode =>
+      Object.hash(search, categoryId, stock, sort, missingCostOnly, page);
+}
+
+class InventoryPage {
+  const InventoryPage({required this.products, required this.total});
+
+  final List<Product> products;
+  final int total;
+}
 
 final cashierSearchProvider = FutureProvider.autoDispose
     .family<List<Product>, String>((ref, query) {
@@ -119,6 +179,113 @@ class InventoryRepository {
         .toList();
   }
 
+  Future<InventoryPage> page(InventoryQuery query) async {
+    final session = _authorize();
+    const pageSize = 50;
+    final search = query.search.trim();
+    final where = <String>[
+      'p.archived = 0',
+      if (search.isNotEmpty) '(instr(lower(p.name), lower(?)) > 0 OR instr(lower(p.barcode), lower(?)) > 0)',
+      if (query.categoryId != null) 'p.category_id = ?',
+      if (query.stock.mode == InventoryStockMode.low)
+        'p.stock <= p.low_stock_level',
+      if (query.stock.mode == InventoryStockMode.exact)
+        '(p.stock < 0 OR p.stock = ?)',
+      if (session.isAdmin && query.missingCostOnly)
+        'p.stock > 0 AND COALESCE(NULLIF(p.cost, \'\'), 0) = 0',
+    ];
+    final variables = <Variable<Object>>[
+      if (search.isNotEmpty) Variable(search),
+      if (search.isNotEmpty) Variable(search),
+      if (query.categoryId case final categoryId?) Variable(categoryId),
+      if (query.stock.mode == InventoryStockMode.exact)
+        Variable(query.stock.exact!),
+    ];
+    final condition = where.join(' AND ');
+    final order = switch (query.sort) {
+      InventorySort.name => 'p.name COLLATE NOCASE ASC, p.id ASC',
+      InventorySort.stock => 'p.stock ASC, p.name COLLATE NOCASE ASC, p.id ASC',
+      InventorySort.highestStock =>
+        'p.stock DESC, p.name COLLATE NOCASE ASC, p.id ASC',
+    };
+    final totalRow = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS total FROM products p WHERE $condition',
+          variables: variables,
+        )
+        .getSingle();
+    final rows = await _db
+        .customSelect(
+          'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
+          'p.category_id, p.price, p.stock, p.low_stock_level'
+          '${session.isAdmin ? ", COALESCE(NULLIF(p.cost, ''), 0) AS cost" : ''} '
+          'FROM products p LEFT JOIN categories c ON c.id = p.category_id '
+          'WHERE $condition ORDER BY CASE WHEN p.stock < 0 THEN 0 ELSE 1 END, $order '
+          'LIMIT ? OFFSET ?',
+          variables: [
+            ...variables,
+            Variable(pageSize),
+            Variable(pageSize * query.page),
+          ],
+        )
+        .get();
+    if (!identical(session, _authorize())) {
+      throw const InventoryException('Your session changed.');
+    }
+    return InventoryPage(
+      total: totalRow.read<int>('total'),
+      products: List.unmodifiable(
+        rows.map(
+          (row) => Product(
+            id: row.read<int>('id'),
+            name: row.read<String>('name'),
+            barcode: row.read<String>('barcode'),
+            category: row.read<String>('category'),
+            categoryId: row.read<int?>('category_id'),
+            cost: session.isAdmin ? row.read<int>('cost') : null,
+            price: row.read<int>('price'),
+            stock: row.read<int>('stock'),
+            lowStockLevel: row.read<int>('low_stock_level'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<List<Product>> lowStock({int? limit}) async {
+    final session = _authorize();
+    final rows = await _db
+        .customSelect(
+          'SELECT p.id, p.name, p.barcode, COALESCE(c.name, p.category) AS category, '
+          'p.category_id, p.price, p.stock, p.low_stock_level'
+          '${session.isAdmin ? ", COALESCE(NULLIF(p.cost, ''), 0) AS cost" : ''} '
+          'FROM products p LEFT JOIN categories c ON c.id = p.category_id '
+          'WHERE p.archived = 0 AND p.stock <= p.low_stock_level '
+          'ORDER BY p.stock ASC, p.name COLLATE NOCASE ASC, p.id ASC '
+          '${limit == null ? '' : 'LIMIT ?'}',
+          variables: [if (limit != null) Variable(limit)],
+        )
+        .get();
+    if (!identical(session, _authorize())) {
+      throw const InventoryException('Your session changed.');
+    }
+    return List.unmodifiable(
+      rows.map(
+        (row) => Product(
+          id: row.read<int>('id'),
+          name: row.read<String>('name'),
+          barcode: row.read<String>('barcode'),
+          category: row.read<String>('category'),
+          categoryId: row.read<int?>('category_id'),
+          cost: session.isAdmin ? row.read<int>('cost') : null,
+          price: row.read<int>('price'),
+          stock: row.read<int>('stock'),
+          lowStockLevel: row.read<int>('low_stock_level'),
+        ),
+      ),
+    );
+  }
+
   Future<InventoryValue> value({
     InventoryValueFilter filter = allInventoryValue,
   }) async {
@@ -188,11 +355,41 @@ class InventoryRepository {
     );
   }
 
-  Future<Uint8List> exportExcel({String languageCode = 'en'}) async {
+  Future<Uint8List> exportExcel({
+    String languageCode = 'en',
+    String search = '',
+    int? categoryId,
+    InventoryStockFilter stock = const InventoryStockFilter.any(),
+    InventorySort sort = InventorySort.name,
+    bool missingCostOnly = false,
+  }) async {
     final session = _authorize(admin: true);
-    final (products, totals) = await _db.transaction(
-      () async => (await list(), await value()),
+    final query = InventoryQuery(
+      search: search,
+      categoryId: categoryId,
+      stock: stock,
+      sort: sort,
+      missingCostOnly: missingCostOnly,
+      page: 0,
     );
+    final products = <Product>[];
+    var filteredPage = await page(query);
+    products.addAll(filteredPage.products);
+    for (var index = 1; products.length < filteredPage.total; index++) {
+      filteredPage = await page(
+        InventoryQuery(
+          search: search,
+          categoryId: categoryId,
+          stock: stock,
+          sort: sort,
+          missingCostOnly: missingCostOnly,
+          page: index,
+        ),
+      );
+      products.addAll(filteredPage.products);
+    }
+    final allStockProducts = await list();
+    final totals = _inventoryTotals(products);
     if (!identical(session, _authorize(admin: true))) {
       throw const InventoryException('Your session changed.');
     }
@@ -201,30 +398,102 @@ class InventoryRepository {
           'SELECT name, is_active FROM categories ORDER BY sort_order, name COLLATE NOCASE',
         )
         .get();
-    final bytes = exportInventoryWorkbook(
-      products,
-      totals: totals,
-      categories: [
-        for (final row in categories)
-          (
-            name: row.read<String>('name'),
-            active: row.read<int>('is_active') == 1,
-          ),
-      ],
-      languageCode: languageCode,
-    );
+    final categoriesPayload = [
+      for (final row in categories)
+        {
+          'name': row.read<String>('name'),
+          'active': row.read<int>('is_active') == 1,
+        },
+    ];
+    final bytes = await compute(exportInventoryWorkbookInBackground, {
+      'products': products.map(_exportProductData).toList(),
+      'allStockProducts': allStockProducts.map(_exportProductData).toList(),
+      'categories': categoriesPayload,
+      'totals': {
+        'cost': totals.cost,
+        'retail': totals.retail,
+        'products': totals.products,
+        'units': totals.units,
+        'missingCost': totals.missingCost,
+        'negativeStock': totals.negativeStock,
+        'categories': [
+          for (final category in totals.categories)
+            {
+              'name': category.name,
+              'products': category.products,
+              'units': category.units,
+              'cost': category.cost,
+              'retail': category.retail,
+            },
+        ],
+      },
+      'languageCode': languageCode,
+    });
     await writeSessionAudit(
       _db,
       session,
       action: 'excel_export',
       target: 'Inventory',
-      details: '${products.length} products',
+      details: '${products.length} filtered products',
     );
     if (!identical(session, _authorize(admin: true))) {
       throw const InventoryException('Your session changed.');
     }
     return bytes;
   }
+
+  InventoryValue _inventoryTotals(List<Product> products) {
+    final categories = <String, List<Product>>{};
+    for (final product in products) {
+      categories.putIfAbsent(product.category, () => []).add(product);
+    }
+    int countStock(Iterable<Product> items) => items.fold(
+      0,
+      (total, item) => item.stock > 0 ? total + item.stock : total,
+    );
+    int costOf(Iterable<Product> items) => items.fold(
+      0,
+      (total, item) =>
+          item.stock > 0 ? total + (item.cost ?? 0) * item.stock : total,
+    );
+    int retailOf(Iterable<Product> items) => items.fold(
+      0,
+      (total, item) => item.stock > 0 ? total + item.price * item.stock : total,
+    );
+    final activeWithStock = products.where((product) => product.stock > 0);
+    return InventoryValue(
+      products: activeWithStock.length,
+      units: countStock(products),
+      cost: costOf(products),
+      retail: retailOf(products),
+      missingCost: products
+          .where((item) => item.stock > 0 && (item.cost ?? 0) == 0)
+          .length,
+      negativeStock: products.where((item) => item.stock < 0).length,
+      categories: [
+        for (final entry in categories.entries)
+          (
+            name: entry.key,
+            products: entry.value.where((item) => item.stock > 0).length,
+            units: countStock(entry.value),
+            cost: costOf(entry.value),
+            retail: retailOf(entry.value),
+          ),
+      ],
+    );
+  }
+
+  Map<String, Object?> _exportProductData(Product product) => {
+    'id': product.id,
+    'name': product.name,
+    'barcode': product.barcode,
+    'category': product.category,
+    'categoryId': product.categoryId,
+    'cost': product.cost,
+    'price': product.price,
+    'stock': product.stock,
+    'minimum': product.lowStockLevel,
+  };
 
   Future<List<Product>> searchForCashier(String query) async {
     final session = _authorize();

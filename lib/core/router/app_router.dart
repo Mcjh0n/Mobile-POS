@@ -181,11 +181,6 @@ class _PosShell extends ConsumerWidget {
             user: user,
             home: shell.currentIndex == _Tab.home.index,
             onAlerts: () => showLowStockAlerts(context),
-            bottom:
-                shell.currentIndex == _Tab.sales.index &&
-                    ref.watch(sessionProvider)?.isAdmin == true
-                ? const SalesViewSegmentedControl()
-                : null,
           ),
           Expanded(child: SafeArea(top: false, bottom: false, child: shell)),
         ],

@@ -110,11 +110,7 @@ Widget _salesApp({required bool cashier}) => _app(
   home: Scaffold(
     body: Column(
       children: [
-        AppHeader(
-          shop: 'Parts Shop',
-          home: false,
-          bottom: cashier ? null : const SalesViewSegmentedControl(),
-        ),
+        AppHeader(shop: 'Parts Shop', home: false),
         const Expanded(child: SalesScreen()),
       ],
     ),

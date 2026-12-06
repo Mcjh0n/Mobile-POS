@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/design_tokens.dart';
 import '../../../core/utils/money_format.dart';
 import '../../../core/utils/app_text.dart';
 import '../domain/sales_range.dart';
@@ -230,10 +231,10 @@ class SalesTrendChart extends StatelessWidget {
     final color = chartMode == 1
         ? value < 0
               ? PosStyle.error
-              : PosStyle.profit
+              : AppColors.moneyProfitLight
         : chartMode == 2
-        ? PosStyle.low
-        : PosStyle.blue;
+        ? AppColors.moneyExpenseLight
+        : AppColors.moneyNetSalesLight;
     final amount = _wholePesos((value / 100).round());
     final showAmount =
         value != 0 &&

@@ -63,17 +63,9 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
     final visible = widget.data.transactions
         .where((sale) => sale.id.toString().contains(needle))
         .toList();
-    final rows = <({String? day, SaleTransaction? sale})>[];
-    var previousDay = '';
-    for (final sale in visible) {
-      final day = MaterialLocalizations.of(context)
-          .formatMediumDate(sale.createdAt);
-      if (day != previousDay) {
-        rows.add((day: day, sale: null));
-        previousDay = day;
-      }
-      rows.add((day: null, sale: sale));
-    }
+    final rows = <({String? day, SaleTransaction? sale})>[
+      for (final sale in visible) (day: null, sale: sale),
+    ];
     const leadingCount = 4;
     final empty = widget.data.transactions.isEmpty
         ? l10n.salesNoTransactionsInPeriod
@@ -189,6 +181,11 @@ class _AdminSalesReportListState extends ConsumerState<AdminSalesReportList> {
                 2: l10n.salesMetricExpenses,
               },
               value: _chartMode,
+              selectedColor: switch (_chartMode) {
+                1 => AppColors.moneyProfitLight,
+                2 => AppColors.moneyExpenseLight,
+                _ => AppColors.moneyNetSalesLight,
+              },
               onChanged: (value) => setState(() => _chartMode = value),
             ),
           ],

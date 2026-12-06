@@ -33,6 +33,18 @@ void main() {
       (AppColors.warning, AppColors.warningSurface),
       (AppColors.danger, AppColors.dangerSurface),
       (AppColors.info, AppColors.infoSurface),
+      for (final surface in [AppColors.surface, AppColors.background]) ...[
+        (AppColors.moneyNetSalesLight, surface),
+        (AppColors.moneyProfitLight, surface),
+        (AppColors.moneyExpenseLight, surface),
+        (AppColors.moneyNeutralLight, surface),
+      ],
+      for (final surface in [AppColors.navy, AppColors.midnight]) ...[
+        (AppColors.moneyNetSalesDark, surface),
+        (AppColors.moneyProfitDark, surface),
+        (AppColors.moneyExpenseDark, surface),
+        (AppColors.moneyNeutralDark, surface),
+      ],
       (
         AppColors.surface,
         Color.alphaBlend(AppColors.pressed(AppColors.surface), AppColors.brand),

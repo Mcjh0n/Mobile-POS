@@ -301,7 +301,10 @@ void main() {
         ],
       ),
     );
-    expect(workbook.tables.keys, containsAll(['Sheet1', 'Categories']));
+    expect(
+      workbook.tables.keys,
+      containsAll(['Inventory', 'Categories', 'Stock 0-3']),
+    );
     expect(workbook['Categories'].rows[1][0]?.value, TextCellValue('Brakes'));
     expect(workbook['Categories'].rows[2][1]?.value, TextCellValue('Hidden'));
   });
@@ -314,7 +317,10 @@ void main() {
         languageCode: 'fil',
       ),
     );
-    expect(workbook['Sheet1'].rows.first[0]?.value, TextCellValue('Produkto'));
+    expect(
+      workbook['Inventory'].rows.first[0]?.value,
+      TextCellValue('Produkto'),
+    );
     expect(
       workbook['Categories'].rows.first[0]?.value,
       TextCellValue('Kategorya'),
@@ -383,9 +389,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Inventory category filter combines with Low stock', (
-    tester,
-  ) async {
+  testWidgets('Inventory Stock filter combines with Category', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final inventory = InventoryRepository(db, () => _admin, () {});
@@ -414,14 +418,22 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('inventory-stock-filter')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Low stock'));
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('inventory-category-filter')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byType(TextField).last, 'brakes');
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('Brakes'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -600),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Brake Pad'), findsOneWidget);
     expect(find.text('Brake Shoe'), findsNothing);
     expect(find.text('Air Filter'), findsNothing);
@@ -439,7 +451,7 @@ void main() {
     );
     expect(find.text('1 product'), findsOneWidget);
     await tester.tap(find.byTooltip('Clear category filter'));
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
     expect(find.text('2 products'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('inventory-active-category')),

@@ -10,7 +10,7 @@ Future<({_DiscountChoice choice, String? pin})?> _requestCartDiscount(
 }) async {
   final choice = await AppSheet.show<_DiscountChoice>(
     context,
-    title: appText(context).registerAddDiscountTitle,
+    title: appText(context).registerCartDiscountTitle,
     aboveDockedNavigation: true,
     builder: (_) => _DiscountSheet(
       needsPin: needsPin,
@@ -74,6 +74,15 @@ class _DiscountSheetState extends State<_DiscountSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppSpace.md,
       children: [
+        if (subtotal != null)
+          Row(
+            children: [
+              Expanded(
+                child: Text(l10n.registerSubtotal, style: AppType.secondary),
+              ),
+              Text(pesos(subtotal), style: AppType.money),
+            ],
+          ),
         AppSegmentedControl(
           label: l10n.registerDiscountType,
           options: {
@@ -90,6 +99,7 @@ class _DiscountSheetState extends State<_DiscountSheet> {
           AppTextField(
             label: l10n.registerPercentageLabel,
             controller: _controller,
+            autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
             error: value != null && value > 10000
@@ -100,6 +110,7 @@ class _DiscountSheetState extends State<_DiscountSheet> {
           AppAmountField(
             label: l10n.registerAmountPeso,
             controller: _controller,
+            autofocus: true,
             onChanged: (_) => setState(() {}),
           ),
         Wrap(
@@ -118,8 +129,8 @@ class _DiscountSheetState extends State<_DiscountSheet> {
           Text(
             preview > subtotal!
                 ? l10n.registerDiscountExceeds
-                : l10n.registerDiscountNewTotal(
-                    pesos(preview),
+                : l10n.registerDiscountPreview(
+                    pesos(subtotal),
                     pesos(subtotal - preview),
                   ),
             style: AppType.body,
@@ -139,9 +150,15 @@ class _DiscountSheetState extends State<_DiscountSheet> {
                 ))
               : null,
         ),
+        if (!valid)
+          Text(
+            l10n.registerEnterDiscountAmount,
+            style: AppType.secondary,
+            textAlign: TextAlign.center,
+          ),
         if (widget.previous != null)
           AppButton(
-            label: l10n.registerRemove,
+            label: l10n.registerRemoveDiscount,
             kind: AppButtonKind.text,
             onPressed: () =>
                 Navigator.pop(context, (cents: 0, isPercent: false, label: '')),

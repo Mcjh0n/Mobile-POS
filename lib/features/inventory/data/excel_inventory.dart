@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 
 import '../../../core/utils/excel_utils.dart';
@@ -98,13 +99,15 @@ List<ImportRow> previewWorkbook(Uint8List bytes, {String languageCode = 'en'}) {
 
 Uint8List exportInventoryWorkbook(
   List<Product> products, {
+  List<Product> allStockProducts = const [],
   List<({String name, bool active})>? categories,
   InventoryValue? totals,
   String languageCode = 'en',
 }) {
   final l10n = lookupAppLocalizations(Locale(languageCode));
   final workbook = Excel.createExcel();
-  final sheet = workbook['Sheet1'];
+  workbook.rename('Sheet1', 'Inventory');
+  final sheet = workbook['Inventory'];
   const headerRow = 0;
   const firstDataRow = 1;
   sheet.appendRow(
@@ -149,6 +152,15 @@ Uint8List exportInventoryWorkbook(
     excelSum(7, firstDataRow, totalRow - 1),
     excelSum(8, firstDataRow, totalRow - 1),
   ]);
+  sheet.cell(CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: 0)).value =
+      TextCellValue(l10n.inventoryStockExcelHelper);
+  for (var index = 0; index < allStockProducts.length; index++) {
+    sheet
+        .cell(CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: index + 1))
+        .value = IntCellValue(
+      allStockProducts[index].stock,
+    );
+  }
   formatExcelHeader(sheet, headerRow, 9);
   boldExcelRow(sheet, totalRow, 9);
   formatExcelColumns(
@@ -222,7 +234,180 @@ Uint8List exportInventoryWorkbook(
       moneyColumns: [3, 4, 5],
     );
   }
-  return encodeExcel(workbook, frozenRows: const {1: 1});
+  final stockSheet = workbook['Stock 0-3'];
+  _writeStockSummary(stockSheet, allStockProducts, l10n);
+  final countRow = 3 + _stockSummaryCount(allStockProducts);
+  return encodeExcel(
+    workbook,
+    frozenRows: {1: 1, 2: countRow + 1},
+    hiddenColumns: const {
+      1: {9},
+    },
+  );
+}
+
+Uint8List exportInventoryWorkbookInBackground(Map<String, Object?> input) {
+  Product readProduct(Map<Object?, Object?> row) => Product(
+    id: row['id'] as int?,
+    name: row['name']! as String,
+    barcode: row['barcode']! as String,
+    category: row['category']! as String,
+    categoryId: row['categoryId'] as int?,
+    cost: row['cost'] as int?,
+    price: row['price']! as int,
+    stock: row['stock']! as int,
+    lowStockLevel: row['minimum']! as int,
+  );
+
+  final products = (input['products']! as List)
+      .cast<Map<Object?, Object?>>()
+      .map(readProduct)
+      .toList();
+  final allProducts = (input['allStockProducts']! as List)
+      .cast<Map<Object?, Object?>>()
+      .map(readProduct)
+      .toList();
+  final categoryRows = (input['categories']! as List)
+      .cast<Map<Object?, Object?>>();
+  final categories = [
+    for (final category in categoryRows)
+      (name: category['name']! as String, active: category['active']! as bool),
+  ];
+  final totalsMap = input['totals']! as Map<Object?, Object?>;
+  final valueRows = (totalsMap['categories']! as List)
+      .cast<Map<Object?, Object?>>();
+  final totals = InventoryValue(
+    products: totalsMap['products']! as int,
+    units: totalsMap['units']! as int,
+    cost: totalsMap['cost']! as int,
+    retail: totalsMap['retail']! as int,
+    missingCost: totalsMap['missingCost']! as int,
+    negativeStock: totalsMap['negativeStock']! as int,
+    categories: [
+      for (final row in valueRows)
+        (
+          name: row['name']! as String,
+          products: row['products']! as int,
+          units: row['units']! as int,
+          cost: row['cost']! as int,
+          retail: row['retail']! as int,
+        ),
+    ],
+  );
+  return exportInventoryWorkbook(
+    products,
+    allStockProducts: allProducts,
+    categories: categories,
+    totals: totals,
+    languageCode: input['languageCode']! as String,
+  );
+}
+
+void _writeStockSummary(
+  Sheet sheet,
+  List<Product> products,
+  AppLocalizations l10n,
+) {
+  const columns = [3, 2, 1, 0];
+  const fills = ['FF2E7D32', 'FFFDD835', 'FFBF5B04', 'FFC62828'];
+  const foreground = ['FFFFFFFF', 'FF111827', 'FFFFFFFF', 'FFFFFFFF'];
+  final statuses = [
+    l10n.inventoryStockExcelReorderSoon,
+    l10n.inventoryStockExcelLow,
+    l10n.inventoryStockExcelVeryLow,
+    l10n.inventoryStockExcelOut,
+  ];
+  sheet.appendRow([TextCellValue(l10n.inventoryStockExcelNote)]);
+  sheet
+      .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0))
+      .cellStyle = CellStyle(
+    fontFamily: 'Arial',
+    textWrapping: TextWrapping.WrapText,
+  );
+  sheet.appendRow(
+    columns
+        .map((count) => TextCellValue(l10n.inventoryStockExcelColumn(count)))
+        .toList(),
+  );
+  sheet.appendRow(statuses.map(TextCellValue.new).toList());
+  for (var column = 0; column < columns.length; column++) {
+    for (final row in [1, 2]) {
+      final cell = sheet.cell(
+        CellIndex.indexByColumnRow(columnIndex: column, rowIndex: row),
+      );
+      cell.cellStyle = CellStyle(
+        backgroundColorHex: ExcelColor.fromHexString(fills[column]),
+        fontColorHex: ExcelColor.fromHexString(foreground[column]),
+        bold: true,
+        fontFamily: 'Arial',
+        verticalAlign: VerticalAlign.Center,
+        textWrapping: TextWrapping.WrapText,
+      );
+    }
+  }
+  final groups = [
+    for (final count in columns)
+      products
+          .where((product) => product.stock == count)
+          .map((product) => product.name)
+          .toList()
+        ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())),
+  ];
+  final maxRows = groups.fold<int>(
+    0,
+    (max, group) => group.length > max ? group.length : max,
+  );
+  final dataRows = maxRows == 0 ? 1 : maxRows;
+  for (var row = 0; row < dataRows; row++) {
+    for (var column = 0; column < columns.length; column++) {
+      final cell = sheet.cell(
+        CellIndex.indexByColumnRow(columnIndex: column, rowIndex: row + 3),
+      );
+      cell.value = groups[column].isEmpty && row == 0
+          ? safeExcelText('None')
+          : row < groups[column].length
+          ? safeExcelText(groups[column][row])
+          : null;
+      cell.cellStyle = CellStyle(
+        fontFamily: 'Arial',
+        textWrapping: TextWrapping.WrapText,
+        bottomBorder: Border(
+          borderStyle: BorderStyle.Thin,
+          borderColorHex: ExcelColor.fromHexString('FFD1D5DB'),
+        ),
+      );
+    }
+  }
+  final countRow = dataRows + 3;
+  final helperEndRow = products.isEmpty ? 2 : products.length + 1;
+  for (var column = 0; column < columns.length; column++) {
+    final cell = sheet.cell(
+      CellIndex.indexByColumnRow(columnIndex: column, rowIndex: countRow),
+    );
+    cell.value = FormulaCellValue(
+      'COUNTIF(Inventory!\$J\$2:\$J\$$helperEndRow,${columns[column]})',
+    );
+    cell.cellStyle = CellStyle(
+      fontFamily: 'Arial',
+      numberFormat: NumFormat.custom(formatCode: '0 "products"'),
+      bottomBorder: Border(
+        borderStyle: BorderStyle.Thin,
+        borderColorHex: ExcelColor.fromHexString('FFD1D5DB'),
+      ),
+    );
+  }
+  for (var column = 0; column < columns.length; column++) {
+    sheet.setColumnWidth(column, 30);
+  }
+}
+
+int _stockSummaryCount(List<Product> products) {
+  final max = [0, 1, 2, 3]
+      .map(
+        (stock) => products.where((product) => product.stock == stock).length,
+      )
+      .fold(0, (max, count) => count > max ? count : max);
+  return max == 0 ? 1 : max;
 }
 
 String? _value(CellValue? value) => switch (value) {

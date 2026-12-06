@@ -28,10 +28,7 @@ class _CartItemCard extends StatelessWidget {
     final atMax = quantity >= maxStock;
 
     return AppCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: PosStyle.inset,
-        vertical: PosStyle.gap,
-      ),
+      padding: const EdgeInsets.all(AppSpace.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -39,86 +36,92 @@ class _CartItemCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(product.name, style: AppType.row),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.cartPriceEach(pesos(product.price)),
-                      style: AppType.secondary,
-                    ),
-                  ],
+                child: Text(
+                  product.name,
+                  style: AppType.row,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: PosStyle.small),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              const SizedBox(width: AppSpace.sm),
+              IconButton(
+                icon: const Icon(Icons.delete_outline),
+                tooltip: l10n.cartRemoveItem,
+                onPressed: paying ? null : onRemove,
+                iconSize: AppSpace.icon,
+                constraints: const BoxConstraints.tightFor(
+                  width: AppSpace.target,
+                  height: AppSpace.target,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            l10n.cartPriceEach(pesos(product.price)),
+            style: AppType.secondary,
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Row(
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(pesos(lineTotal), style: PosStyle.money),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    tooltip: l10n.cartRemoveItem,
-                    onPressed: paying ? null : onRemove,
-                    iconSize: 20,
-                    constraints: const BoxConstraints.tightFor(
-                      width: PosStyle.target,
-                      height: 48,
+                  SizedBox(
+                    width: AppSpace.target,
+                    height: AppSpace.target,
+                    child: IconButton.filledTonal(
+                      tooltip: l10n.registerDecreaseQuantity,
+                      onPressed: paying ? null : onDecrease,
+                      icon: const Icon(Icons.remove),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  InkWell(
+                    key: ValueKey('edit-quantity-${product.id}'),
+                    borderRadius: PosStyle.cardRadius,
+                    onTap: paying ? null : onQuantityTap,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: AppSpace.target,
+                        minHeight: AppSpace.target,
+                      ),
+                      child: Center(
+                        child: Text('$quantity', style: PosStyle.money),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.xs),
+                  SizedBox(
+                    width: AppSpace.target,
+                    height: AppSpace.target,
+                    child: IconButton.filledTonal(
+                      tooltip: l10n.registerIncreaseQuantity,
+                      onPressed: paying ? null : onIncrease,
+                      icon: const Icon(Icons.add),
                     ),
                   ),
                 ],
               ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  pesos(lineTotal),
+                  style: PosStyle.money.copyWith(fontSize: 20),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: PosStyle.small),
-          Row(
-            children: [
-              // Stepper
-              SizedBox(
-                width: PosStyle.target,
-                height: PosStyle.target,
-                child: IconButton.filledTonal(
-                  tooltip: l10n.registerDecreaseQuantity,
-                  onPressed: paying ? null : onDecrease,
-                  icon: const Icon(Icons.remove),
-                ),
-              ),
-              const SizedBox(width: PosStyle.small),
-              InkWell(
-                key: ValueKey('edit-quantity-${product.id}'),
-                borderRadius: PosStyle.cardRadius,
-                onTap: paying ? null : onQuantityTap,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minWidth: PosStyle.target,
-                    minHeight: PosStyle.target,
-                  ),
-                  child: Center(
-                    child: Text('$quantity', style: PosStyle.money),
-                  ),
-                ),
-              ),
-              const SizedBox(width: PosStyle.small),
-              SizedBox(
-                width: PosStyle.target,
-                height: PosStyle.target,
-                child: IconButton.filledTonal(
-                  tooltip: l10n.registerIncreaseQuantity,
-                  onPressed: paying ? null : onIncrease,
-                  icon: const Icon(Icons.add),
-                ),
-              ),
-              if (atMax) ...[
-                const SizedBox(width: PosStyle.small),
-                Expanded(
-                  child: Text(
-                    l10n.cartOnlyStock(maxStock),
-                    style: PosStyle.errorText.copyWith(fontSize: 14),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          if (atMax) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              l10n.cartOnlyStock(maxStock),
+              style: PosStyle.errorText.copyWith(fontSize: 14),
+            ),
+          ],
         ],
       ),
     );

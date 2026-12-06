@@ -77,12 +77,18 @@ FormulaCellValue excelSum(int columnIndex, int firstRow, int lastRow) {
   return FormulaCellValue('SUM($column${firstRow + 1}:$column${lastRow + 1})');
 }
 
-Uint8List encodeExcel(Excel workbook, {required Map<int, int> frozenRows}) {
+Uint8List encodeExcel(
+  Excel workbook, {
+  required Map<int, int> frozenRows,
+  Map<int, Set<int>> hiddenColumns = const {},
+}) {
   final encoded = workbook.encode();
   if (encoded == null) {
     throw const FormatException('Could not create Excel file.');
   }
-  if (frozenRows.isEmpty) return Uint8List.fromList(encoded);
+  if (frozenRows.isEmpty && hiddenColumns.isEmpty) {
+    return Uint8List.fromList(encoded);
+  }
 
   final archive = ZipDecoder().decodeBytes(encoded);
   for (final entry in frozenRows.entries) {
@@ -131,6 +137,35 @@ Uint8List encodeExcel(Excel workbook, {required Map<int, int> frozenRows}) {
         XmlAttribute(XmlName('sqref'), 'A$firstVisible'),
       ]),
     );
+    archive.addFile(ArchiveFile.string(file.name, document.toXmlString()));
+  }
+  for (final entry in hiddenColumns.entries) {
+    final file = archive.files
+        .where((file) => file.name == 'xl/worksheets/sheet${entry.key}.xml')
+        .firstOrNull;
+    if (file == null || !file.isFile) continue;
+    final document = XmlDocument.parse(utf8.decode(file.content as List<int>));
+    final worksheet = document.rootElement;
+    final oldColumns = worksheet.findElements('cols').firstOrNull;
+    final columns = oldColumns ?? XmlElement(XmlName('cols'));
+    if (oldColumns == null) {
+      final sheetData = worksheet.findElements('sheetData').firstOrNull;
+      final at = sheetData == null
+          ? worksheet.children.length
+          : worksheet.children.indexOf(sheetData);
+      worksheet.children.insert(at, columns);
+    }
+    for (final index in entry.value) {
+      columns.children.add(
+        XmlElement(XmlName('col'), [
+          XmlAttribute(XmlName('min'), '${index + 1}'),
+          XmlAttribute(XmlName('max'), '${index + 1}'),
+          XmlAttribute(XmlName('width'), '0'),
+          XmlAttribute(XmlName('hidden'), '1'),
+          XmlAttribute(XmlName('customWidth'), '1'),
+        ]),
+      );
+    }
     archive.addFile(ArchiveFile.string(file.name, document.toXmlString()));
   }
   final zipped = ZipEncoder().encode(archive);

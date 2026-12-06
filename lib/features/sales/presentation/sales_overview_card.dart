@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/design_tokens.dart';
 import '../../../core/utils/app_text.dart';
-import '../../../core/utils/money_format.dart';
 import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_surfaces.dart';
 import '../../expenses/data/expense_repository.dart';
@@ -36,12 +35,32 @@ class SalesOverviewCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              l10n.salesNetSales,
-              style: AppType.body.copyWith(color: AppColors.surface),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: AppSpace.xs),
+                  child: Icon(
+                    Icons.show_chart_outlined,
+                    size: 22,
+                    color: AppColors.moneyNetSalesDark,
+                  ),
+                ),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.salesNetSales,
+                        style: AppType.body.copyWith(color: AppColors.surface),
+                      ),
+                      MoneyText(data.total, color: AppColors.moneyNetSalesDark),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: AppSpace.xs),
-            MoneyText(data.total, color: AppColors.surface),
             const SizedBox(height: AppSpace.md),
             Text(
               l10n.salesTransactionCount(data.count),
@@ -50,15 +69,18 @@ class SalesOverviewCard extends ConsumerWidget {
             if (profit != null) ...[
               const SizedBox(height: AppSpace.md),
               const Divider(color: AppColors.border),
-              _HeroLine(
+              FinancialMetricLine(
                 label: l10n.salesEstimatedProfit,
-                value: pesos(profit.profit),
+                centavos: profit.profit,
+                tone: FinancialTone.profit,
+                onDark: true,
               ),
-              _HeroLine(
+              _MarginLine(
                 label: l10n.salesMargin,
                 value: profit.marginPercent(data.total) == null
                     ? '—'
                     : '${profit.marginPercent(data.total)!.toStringAsFixed(1)}%',
+                negative: profit.profit < 0,
               ),
               expense.when(
                 loading: () => _HeroLine(
@@ -88,10 +110,17 @@ class SalesOverviewCard extends ConsumerWidget {
                 ),
                 data: (amount) => Column(
                   children: [
-                    _HeroLine(label: l10n.salesExpenses, value: pesos(amount)),
-                    _HeroLine(
+                    FinancialMetricLine(
+                      label: l10n.salesExpenses,
+                      centavos: amount,
+                      tone: FinancialTone.expenses,
+                      onDark: true,
+                    ),
+                    FinancialMetricLine(
                       label: l10n.salesNetAfterExpenses,
-                      value: pesos(profit.profit - amount),
+                      centavos: profit.profit - amount,
+                      tone: FinancialTone.netAfterExpenses,
+                      onDark: true,
                     ),
                   ],
                 ),
@@ -147,6 +176,51 @@ class _HeroLine extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _MarginLine extends StatelessWidget {
+  const _MarginLine({
+    required this.label,
+    required this.value,
+    required this.negative,
+  });
+
+  final String label;
+  final String value;
+  final bool negative;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpace.sm),
+    child: Row(
+      children: [
+        Icon(
+          negative ? Icons.trending_down_outlined : Icons.percent_outlined,
+          size: 18,
+          color: negative
+              ? AppColors.moneyExpenseDark
+              : AppColors.moneyProfitDark,
+        ),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(
+          child: Text(
+            label,
+            style: AppType.secondary.copyWith(color: AppColors.surface),
+          ),
+        ),
+        Text(
+          value,
+          style: AppType.money.copyWith(
+            fontSize: AppType.row.fontSize,
+            color: negative
+                ? AppColors.moneyExpenseDark
+                : AppColors.moneyProfitDark,
+          ),
+          textAlign: TextAlign.end,
         ),
       ],
     ),

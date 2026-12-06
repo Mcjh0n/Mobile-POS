@@ -45,7 +45,7 @@ void main() {
           expect(find.text(_shop), findsOneWidget);
           expect(find.text('Owner'), findsOneWidget);
           expect(find.text('Cashier'), findsOneWidget);
-          expect(find.text("Who's signing in?"), findsOneWidget);
+          expect(find.text('Who’s signing in?'), findsOneWidget);
           expect(tester.getSize(_key('1')).height, greaterThanOrEqualTo(62));
           await _guidelines(tester);
           await _enter(tester, '125');

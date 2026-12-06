@@ -121,7 +121,25 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         key: const ValueKey('sales-embedded-expenses'),
         container: true,
         explicitChildNodes: true,
-        child: ExpensesScreen(range: _range, embedded: true),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.lg,
+                AppSpace.md,
+                AppSpace.lg,
+                AppSpace.sm,
+              ),
+              child: Semantics(
+                header: true,
+                child: Text(l10n.salesTitle, style: AppType.title),
+              ),
+            ),
+            const SalesViewSegmentedControl(),
+            Expanded(child: ExpensesScreen(range: _range, embedded: true)),
+          ],
+        ),
       );
     }
 
@@ -150,6 +168,7 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               ),
             ),
           ),
+          const SliverToBoxAdapter(child: SalesViewSegmentedControl()),
           SliverPersistentHeader(
             pinned: true,
             delegate: SalesFilterHeaderDelegate(

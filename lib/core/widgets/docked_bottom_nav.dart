@@ -70,32 +70,35 @@ class DockedBottomNav extends StatelessWidget {
               ),
             ),
             Positioned(
-              top: -AppSpace.lg,
+              top: -AppSpace.xl,
               left: 0,
               right: 0,
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _CashierDestination(
-                      selected: currentIndex == _cashierIndex,
-                      onTap: () => onSelected(_cashierIndex),
-                      label: labels[_cashierIndex],
-                    ),
-                    ExcludeSemantics(
-                      child: Text(
-                        labels[_cashierIndex],
-                        key: const ValueKey('pos-nav-cashier-label'),
-                        textScaler: TextScaler.noScaling,
-                        style: PosStyle.navLabel.copyWith(
-                          height: 1,
-                          color: currentIndex == _cashierIndex
-                              ? PosStyle.blue
-                              : PosStyle.chipInk,
-                        ),
-                      ),
-                    ),
-                  ],
+                child: _CashierDestination(
+                  selected: currentIndex == _cashierIndex,
+                  onTap: () => onSelected(_cashierIndex),
+                  label: labels[_cashierIndex],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: AppSpace.sm,
+              child: ExcludeSemantics(
+                child: Text(
+                  labels[_cashierIndex],
+                  key: const ValueKey('pos-nav-cashier-label'),
+                  textScaler: TextScaler.noScaling,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: PosStyle.navLabel.copyWith(
+                    height: 1,
+                    color: currentIndex == _cashierIndex
+                        ? PosStyle.blue
+                        : PosStyle.chipInk,
+                  ),
                 ),
               ),
             ),

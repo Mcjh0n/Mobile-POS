@@ -90,31 +90,13 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       child: ListView(
         padding: posPagePadding(context),
         children: [
-          if (widget.embedded)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.md),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  appText(context).salesExpenses,
-                  style: AppType.title,
-                ),
-              ),
-            ),
           if (admin)
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: OutlinedButton(
                     key: const ValueKey('sales-period-button'),
                     onPressed: _pickRange,
-                    icon: const Icon(Icons.calendar_today_outlined),
-                    label: Text(
-                      _periodButtonLabel(context, range),
-                      key: const ValueKey('sales-period-button-label'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
                     style: OutlinedButton.styleFrom(
                       alignment: Alignment.centerLeft,
                       minimumSize: const Size.fromHeight(AppSpace.largeTarget),
@@ -122,6 +104,21 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                         horizontal: AppSpace.md,
                       ),
                       shape: const StadiumBorder(),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_today_outlined),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            _periodButtonLabel(context, range),
+                            key: const ValueKey('sales-period-button-label'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const Icon(Icons.keyboard_arrow_down_outlined),
+                      ],
                     ),
                   ),
                 ),
@@ -149,11 +146,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 child: Text(
                   _periodDescription(context, range),
                   key: const ValueKey('sales-selected-period'),
-                  style: AppType.secondary.copyWith(
-                    color: AppColors.text,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppType.secondary.copyWith(color: AppColors.text),
                 ),
               ),
             ),
@@ -170,11 +163,6 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      appText(context).expenseTotal,
-                      style: AppType.body.copyWith(color: AppColors.surface),
-                    ),
-                    const SizedBox(height: AppSpace.xs),
                     data.when(
                       loading: () => const LinearProgressIndicator(),
                       error: (_, _) => Text(
@@ -183,7 +171,13 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                           color: AppColors.surface,
                         ),
                       ),
-                      data: (p) => MoneyText(p.total, color: AppColors.surface),
+                      data: (p) => FinancialMetricLine(
+                        label: appText(context).expenseTotal,
+                        centavos: p.total,
+                        tone: FinancialTone.expenses,
+                        onDark: true,
+                        large: true,
+                      ),
                     ),
                     data.maybeWhen(
                       data: (expenses) => Text(
@@ -275,10 +269,21 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                                         ),
                                       ),
                                       const SizedBox(width: AppSpace.sm),
+                                      if (admin) ...[
+                                        const Icon(
+                                          Icons.trending_down_outlined,
+                                          size: 18,
+                                          color: AppColors.moneyExpenseLight,
+                                        ),
+                                        const SizedBox(width: AppSpace.xs),
+                                      ],
                                       Text(
                                         pesos(e.amount),
                                         style: AppType.money.copyWith(
                                           fontSize: 18,
+                                          color: admin
+                                              ? AppColors.moneyExpenseLight
+                                              : AppColors.text,
                                         ),
                                       ),
                                     ],
@@ -331,6 +336,10 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             onPressed: adding ? null : () => _add(context),
             icon: const Icon(Icons.add),
             label: Text(appText(context).homeAddExpense),
+            backgroundColor: AppColors.brand,
+            foregroundColor: AppColors.surface,
+            shape: const StadiumBorder(),
+            elevation: 0,
           );
     if (widget.embedded) {
       return Stack(

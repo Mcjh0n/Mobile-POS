@@ -29,44 +29,75 @@ class SalesViewSegmentedControl extends ConsumerWidget {
     return Padding(
       key: const ValueKey('sales-view-segmented-control'),
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-      child: SegmentedButton<int>(
-        segments: [
-          ButtonSegment(
-            value: 0,
-            label: Text(
-              l10n.salesTabReceipts,
-              semanticsLabel: l10n.salesTransactions,
-              textAlign: TextAlign.center,
-            ),
-          ),
-          ButtonSegment(
-            value: 1,
-            label: Text(l10n.salesTabItems, textAlign: TextAlign.center),
-          ),
-          ButtonSegment(
-            value: 2,
-            label: Text(l10n.salesTabExpenses, textAlign: TextAlign.center),
-          ),
-        ],
-        selected: {view},
-        showSelectedIcon: false,
-        style: ButtonStyle(
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.standard,
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(
-              horizontal: AppSpace.xs,
-              vertical: AppSpace.md,
-            ),
-          ),
-          textStyle: WidgetStatePropertyAll(AppType.chip),
-          minimumSize: const WidgetStatePropertyAll(
-            Size.fromHeight(AppSpace.target),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          border: Border.all(color: AppColors.border, width: AppSpace.outline),
+          borderRadius: AppSpace.pill,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.segmentInset),
+          child: Row(
+            children: [
+              for (final option in [
+                (value: 0, label: l10n.salesTabReceipts),
+                (value: 1, label: l10n.salesTabItems),
+                (value: 2, label: l10n.salesTabExpenses),
+              ])
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    selected: view == option.value,
+                    label: option.value == 0
+                        ? l10n.salesTransactions
+                        : option.label,
+                    excludeSemantics: true,
+                    child: Material(
+                      color: AppColors.transparent,
+                      child: InkWell(
+                        onTap: () => ref
+                            .read(salesItemsViewProvider.notifier)
+                            .selectItems(option.value),
+                        borderRadius: AppSpace.pill,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: view == option.value
+                                ? AppColors.brand
+                                : AppColors.transparent,
+                            borderRadius: AppSpace.pill,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: AppSpace.target,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpace.xs,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  option.label,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppType.chip.copyWith(
+                                    color: view == option.value
+                                        ? AppColors.surface
+                                        : AppColors.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
-        onSelectionChanged: (selection) => ref
-            .read(salesItemsViewProvider.notifier)
-            .selectItems(selection.single),
       ),
     );
   }

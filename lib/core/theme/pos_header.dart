@@ -40,7 +40,12 @@ class PosHeader extends StatelessWidget {
             bottom: false,
             child: Padding(
               padding: full
-                  ? PosStyle.page
+                  ? showMark && user == null
+                        ? const EdgeInsets.symmetric(
+                            horizontal: PosStyle.inset,
+                            vertical: PosStyle.gap,
+                          )
+                        : PosStyle.page
                   : EdgeInsets.symmetric(
                       horizontal: PosStyle.inset,
                       vertical: bottom == null ? PosStyle.ring : PosStyle.inset,

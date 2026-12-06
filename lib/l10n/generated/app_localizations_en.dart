@@ -805,6 +805,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get registerAddDiscountTitle => 'Add discount';
 
   @override
+  String get registerCartDiscountTitle => 'Cart discount';
+
+  @override
+  String registerDiscountPreview(String oldTotal, String newTotal) {
+    return '$oldTotal → $newTotal';
+  }
+
+  @override
+  String get registerEnterDiscountAmount => 'Enter an amount';
+
+  @override
+  String get registerRemoveDiscount => 'Remove discount';
+
+  @override
   String get registerDiscountType => 'Discount type';
 
   @override
@@ -1746,7 +1760,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginAccount => 'Account';
 
   @override
-  String get loginWhoSigningIn => 'Who\'s signing in?';
+  String get loginWhoSigningIn => 'Who’s signing in?';
+
+  @override
+  String get loginEnterFourDigitPin => 'Enter your 4-digit PIN';
 
   @override
   String get loginNoActiveUsers =>
@@ -3382,4 +3399,79 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inventoryCategoryNameRequired => 'Enter a category name.';
+
+  @override
+  String get inventoryStockFilter => 'Stock';
+
+  @override
+  String get inventoryStockAny => 'Any';
+
+  @override
+  String get inventoryStockLowChip => 'Stock: Low stock';
+
+  @override
+  String get inventoryStockZeroChip => 'Stock: 0 (out)';
+
+  @override
+  String get inventoryStockZeroOption => '0 in stock (out of stock)';
+
+  @override
+  String inventoryStockLeftChip(int count) {
+    return 'Stock: $count left';
+  }
+
+  @override
+  String get inventoryStockExactNumber => 'Exact number...';
+
+  @override
+  String inventoryStockExactLabel(int count) {
+    return 'Exactly $count in stock';
+  }
+
+  @override
+  String inventoryStockNoResults(int count) {
+    return 'No products with exactly $count in stock';
+  }
+
+  @override
+  String get inventoryStockClear => 'Clear';
+
+  @override
+  String get inventorySortHighestStock => 'Highest stock first';
+
+  @override
+  String get inventoryCheckStock => 'Check stock';
+
+  @override
+  String get inventoryStockSheetTitle => 'Filter by stock';
+
+  @override
+  String get inventoryStockApplyFilter => 'Apply filter';
+
+  @override
+  String get inventoryLoadMore => 'Load more products';
+
+  @override
+  String get inventoryStockExcelHelper => 'Active stock helper';
+
+  @override
+  String get inventoryStockExcelNote =>
+      'Colors show stock urgency. Names are grouped by exact stock count.';
+
+  @override
+  String inventoryStockExcelColumn(int count) {
+    return '$count left';
+  }
+
+  @override
+  String get inventoryStockExcelReorderSoon => 'Reorder soon';
+
+  @override
+  String get inventoryStockExcelLow => 'Low';
+
+  @override
+  String get inventoryStockExcelVeryLow => 'Very low';
+
+  @override
+  String get inventoryStockExcelOut => 'Out of stock';
 }

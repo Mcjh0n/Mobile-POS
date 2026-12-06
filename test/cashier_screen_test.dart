@@ -172,6 +172,32 @@ void main() {
               ),
             ],
           ),
+          homeLowStockProvider.overrideWith(
+            (ref) async => const [
+              Product(
+                id: 1,
+                name: 'Oil filter with a long compatibility description for several motorcycle models',
+                barcode: '001',
+                category: 'Engine',
+                price: 2000,
+                stock: 1,
+                lowStockLevel: 1,
+              ),
+            ],
+          ),
+          lowStockAlertsProvider.overrideWith(
+            (ref) async => const [
+              Product(
+                id: 1,
+                name: 'Oil filter with a long compatibility description for several motorcycle models',
+                barcode: '001',
+                category: 'Engine',
+                price: 2000,
+                stock: 1,
+                lowStockLevel: 1,
+              ),
+            ],
+          ),
           cashierSearchProvider.overrideWith(
             (ref, query) async => query.isEmpty
                 ? const []

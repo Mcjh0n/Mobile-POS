@@ -61,7 +61,7 @@ class _PinKeypadState extends State<PinKeypad> {
       children: [
         for (final (rowIndex, row) in _keys.indexed) ...[
           if (rowIndex > 0)
-            SizedBox(height: widget.compact ? AppSpace.sm : AppSpace.md),
+            SizedBox(height: widget.compact ? AppSpace.xs : AppSpace.md),
           Row(
             children: [
               for (final (columnIndex, key) in row.indexed) ...[

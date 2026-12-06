@@ -193,6 +193,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
         children: [
           AppHeader(
             shop: shopName,
+            home: true,
             showMark: true,
             action: widget.changePin
                 ? IconButton(
@@ -214,7 +215,8 @@ class _PinScreenState extends ConsumerState<PinScreen> {
           Expanded(
             child: SafeArea(
               top: false,
-              child: Center(
+              child: Align(
+                alignment: Alignment.topCenter,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpace.lg,
@@ -236,7 +238,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                               style: AppType.title,
                             ),
                           ),
-                          const SizedBox(height: AppSpace.sm),
+                          const SizedBox(height: AppSpace.xs),
                           users.when(
                             skipLoadingOnRefresh: false,
                             data: (_) => accounts.isEmpty
@@ -268,18 +270,16 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                               retry: () => ref.invalidate(loginUsersProvider),
                             ),
                           ),
-                          const SizedBox(height: AppSpace.sm),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(l10n.loginFourDigitPin, style: AppType.row),
-                              PinDots(
-                                entered: _pin.length,
-                                semanticsLabel: l10n.pinDigitsEntered(
-                                  _pin.length,
-                                ),
+                          const SizedBox(height: AppSpace.xs),
+                          Text(l10n.loginFourDigitPin, style: AppType.row),
+                          const SizedBox(height: AppSpace.xs),
+                          Center(
+                            child: PinDots(
+                              entered: _pin.length,
+                              semanticsLabel: l10n.pinDigitsEntered(
+                                _pin.length,
                               ),
-                            ],
+                            ),
                           ),
                         ] else ...[
                           Semantics(
@@ -328,13 +328,13 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                           const SizedBox(height: AppSpace.sm),
                           AuthNotice(message: error),
                         ],
-                        const SizedBox(height: AppSpace.sm),
+                        const SizedBox(height: AppSpace.xs),
                         PinKeypad(
                           enabled: enabled,
                           onKey: _keyPressed,
                           compact: true,
                         ),
-                        const SizedBox(height: AppSpace.sm),
+                        const SizedBox(height: AppSpace.xs),
                         if (widget.changePin)
                           submit
                         else
@@ -354,6 +354,15 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        if (!widget.changePin && _pin.length != 4)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpace.xs),
+                            child: Text(
+                              l10n.loginEnterFourDigitPin,
+                              textAlign: TextAlign.center,
+                              style: AppType.secondary,
+                            ),
                           ),
                       ],
                     ),

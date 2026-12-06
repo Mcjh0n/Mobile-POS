@@ -9,56 +9,86 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.selectedColor,
   });
 
   final String label;
   final Map<T, String> options;
   final T value;
   final ValueChanged<T>? onChanged;
+  final Color? selectedColor;
 
   @override
   Widget build(BuildContext context) {
     final brand = Theme.of(context).colorScheme.primary;
+    final activeColor = selectedColor ?? brand;
     return Semantics(
       container: true,
       label: label,
-      child: SizedBox(
-        width: double.infinity,
-        child: SegmentedButton<T>(
-          segments: [
-            for (final entry in options.entries)
-              ButtonSegment(
-                value: entry.key,
-                label: Text(entry.value, textAlign: TextAlign.center),
-              ),
-          ],
-          selected: {value},
-          onSelectionChanged: onChanged == null
-              ? null
-              : (selected) => onChanged!(selected.single),
-          showSelectedIcon: false,
-          style: ButtonStyle(
-            minimumSize: const WidgetStatePropertyAll(
-              Size.fromHeight(AppSpace.target),
-            ),
-            padding: const WidgetStatePropertyAll(EdgeInsets.all(AppSpace.xs)),
-            textStyle: WidgetStatePropertyAll(AppType.chip),
-            backgroundColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.disabled)) {
-                return AppColors.disabledOn(AppColors.surface);
-              }
-              return states.contains(WidgetState.selected)
-                  ? brand
-                  : AppColors.surface;
-            }),
-            foregroundColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.disabled)) {
-                return AppColors.secondary;
-              }
-              return states.contains(WidgetState.selected)
-                  ? AppColors.surface
-                  : AppColors.text;
-            }),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          border: Border.all(color: AppColors.border, width: AppSpace.outline),
+          borderRadius: AppSpace.pill,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.segmentInset),
+          child: Row(
+            children: [
+              for (final entry in options.entries)
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    selected: entry.key == value,
+                    enabled: onChanged != null,
+                    label: entry.value,
+                    excludeSemantics: true,
+                    child: Material(
+                      color: AppColors.transparent,
+                      child: InkWell(
+                        onTap: onChanged == null
+                            ? null
+                            : () => onChanged!(entry.key),
+                        borderRadius: AppSpace.pill,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: entry.key == value
+                                ? activeColor
+                                : AppColors.transparent,
+                            borderRadius: AppSpace.pill,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: AppSpace.target,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpace.xs,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  entry.value,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppType.chip.copyWith(
+                                    color: onChanged == null
+                                        ? AppColors.secondary
+                                        : entry.key == value
+                                        ? AppColors.surface
+                                        : AppColors.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

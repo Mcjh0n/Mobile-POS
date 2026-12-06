@@ -24,6 +24,9 @@ final Provider<CategoryRepository> categoryRepositoryProvider =
           );
           ref.container.invalidate(categoryMigrationReportProvider);
           ref.container.invalidate(inventoryProductsProvider, asReload: true);
+          ref.container.invalidate(inventoryPageProvider, asReload: true);
+          ref.container.invalidate(homeLowStockProvider, asReload: true);
+          ref.container.invalidate(lowStockAlertsProvider, asReload: true);
           invalidateInventoryValue(ref.container);
         },
       );

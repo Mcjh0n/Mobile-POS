@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/native.dart';
 import 'package:excel/excel.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_mobile/core/db/app_database.dart';
@@ -12,6 +13,7 @@ import 'package:pos_mobile/features/cashier/data/checkout_repository.dart';
 import 'package:pos_mobile/features/inventory/data/inventory_repository.dart';
 import 'package:pos_mobile/features/inventory/domain/inventory_value.dart';
 import 'package:pos_mobile/features/inventory/domain/product.dart';
+import 'package:pos_mobile/features/inventory/presentation/inventory_value_card.dart';
 import 'package:pos_mobile/features/settings/data/settings_repository.dart';
 
 const admin = Session(
@@ -26,6 +28,40 @@ const cashier = Session(
 );
 
 void main() {
+  testWidgets('collapsed inventory value keeps label and amount on one row', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: 360,
+              child: InventoryValueCard(
+                value: const InventoryValue(cost: 123450),
+                expanded: false,
+                onToggle: () {},
+                onMissingCost: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final labelCenter = tester.getCenter(find.text('Inventory value'));
+    final amountCenter = tester.getCenter(find.text('P1,234.50'));
+    expect((labelCenter.dy - amountCenter.dy).abs(), lessThan(1));
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'valuation filters, warnings, and Excel use the same integer centavos',
     () async {
@@ -100,7 +136,7 @@ void main() {
       );
 
       final book = Excel.decodeBytes(await repo.exportExcel());
-      final sheet = book['Sheet1'];
+      final sheet = book['Inventory'];
       expect(sheet.rows.first[7]?.value, TextCellValue('Total cost (PHP)'));
       expect(sheet.rows.first[8]?.value, TextCellValue('Retail value (PHP)'));
       final activeRows = sheet.rows.skip(1).take(sheet.maxRows - 2);

@@ -17,6 +17,14 @@ abstract final class AppColors {
   static const dangerSurface = Color(0xFFFEE2E2);
   static const info = Color(0xFF1E3A8A);
   static const infoSurface = Color(0xFFDBEAFE);
+  static const moneyNetSalesDark = Color(0xFF93C5FD);
+  static const moneyNetSalesLight = Color(0xFF1E3A8A);
+  static const moneyProfitDark = Color(0xFF6EE7B7);
+  static const moneyProfitLight = Color(0xFF065F46);
+  static const moneyExpenseDark = Color(0xFFFCA5A5);
+  static const moneyExpenseLight = Color(0xFF991B1B);
+  static const moneyNeutralDark = Colors.white;
+  static const moneyNeutralLight = Color(0xFF111827);
   static const transparent = Colors.transparent;
   static const scannerBackdrop = Color(0xFF000000);
   static const scannerOnBackdrop = Color(0xFFFFFFFF);
@@ -54,6 +62,7 @@ abstract final class AppSpace {
   static const xxl = 32.0;
   static const icon = 24.0;
   static const target = 48.0;
+  static const segmentInset = 2.0;
   static const largeTarget = 56.0;
   static const keypadKey = 72.0;
   static const compactKeypadKey = 62.0;
@@ -61,11 +70,12 @@ abstract final class AppSpace {
   static const authMaxWidth = 412.0;
   static const cashButton = 60.0;
   static const nav = 64.0;
-  static const pinDot = 14.0;
+  static const pinDot = 18.0;
   static const outline = 1.0;
   static const sheetLimit = .85;
   static const registerCompactHeight = 320.0;
   static const card = BorderRadius.all(Radius.circular(20));
+  static const productCardPadding = 14.0;
   static const sheet = BorderRadius.vertical(top: Radius.circular(28));
   static const pill = BorderRadius.all(Radius.circular(999));
   static const page = EdgeInsets.all(lg);

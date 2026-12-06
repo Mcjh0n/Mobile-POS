@@ -27,9 +27,9 @@ abstract final class PosStyle {
   static const lowTint = AppColors.warningSurface;
   static const success = AppColors.success;
   static const successTint = AppColors.successSurface;
-  static const profit = Color(0xFF0F766E);
-  static const heroProfit = Color(0xFF5EEAD4);
-  static const heroLoss = Color(0xFFFFB4AB);
+  static const profit = AppColors.moneyProfitLight;
+  static const heroProfit = AppColors.moneyProfitDark;
+  static const heroLoss = AppColors.moneyExpenseDark;
   static const error = AppColors.danger;
   static const errorTint = AppColors.dangerSurface;
   static const headerText = white;

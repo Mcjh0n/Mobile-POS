@@ -8,6 +8,7 @@ import '../../../core/widgets/app_choices.dart';
 import '../../../core/widgets/app_fields.dart';
 import '../../../core/widgets/app_overlays.dart';
 import '../../../core/widgets/app_surfaces.dart';
+import '../../../core/utils/money_format.dart';
 import '../domain/sales_range.dart';
 import 'sales_transaction_card.dart';
 
@@ -61,36 +62,19 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
       _sortItems(visible);
       return SliverList.builder(
         itemCount: ranked.isEmpty
-            ? 2
-            : 4 + (visible.isEmpty ? 1 : visible.length),
+            ? 1
+            : 2 + (visible.isEmpty ? 1 : visible.length),
         itemBuilder: (context, index) {
           if (ranked.isEmpty) {
-            return index == 0
-                ? Padding(
-                    padding: AppSpace.page,
-                    child: AppSectionHeader(title: l10n.salesItemsSold),
-                  )
-                : _empty(
-                    message: l10n.salesNoItemsInPeriod,
-                    icon: Icons.inventory_2_outlined,
-                    action: l10n.salesChangePeriod,
-                    onAction: widget.onPickPeriod,
-                  );
+            return _empty(
+              message: l10n.salesNoItemsInPeriod,
+              icon: Icons.inventory_2_outlined,
+              action: l10n.salesChangePeriod,
+              onAction: widget.onPickPeriod,
+            );
           }
           if (index == 0) return _topFive(context, ranked);
           if (index == 1) return _searchField(context);
-          if (index == 2) return _sortMenu(context);
-          if (index == 3) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpace.lg,
-                AppSpace.xs,
-                AppSpace.lg,
-                AppSpace.sm,
-              ),
-              child: AppSectionHeader(title: l10n.salesItemsSold),
-            );
-          }
           if (visible.isEmpty) {
             return _empty(
               message: l10n.salesNoItemsMatch,
@@ -102,7 +86,7 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
               },
             );
           }
-          return _itemCard(visible[index - 4]);
+          return _itemCard(visible[index - 2]);
         },
       );
     },
@@ -172,39 +156,47 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
       AppSpace.lg,
       0,
       AppSpace.lg,
-      AppSpace.sm,
+      AppSpace.md,
     ),
-    child: AppSearchField(
-      label: appText(context).salesSearchByNameOrBarcode,
-      hint: appText(context).salesProductNameOrBarcode,
-      controller: _controller,
-      onChanged: (value) => _query.value = value.trim().toLowerCase(),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSearchField(
+          label: appText(context).salesSearchByNameOrBarcode,
+          hint: appText(context).salesProductNameOrBarcode,
+          controller: _controller,
+          onChanged: (value) => _query.value = value.trim().toLowerCase(),
+          showLabel: false,
+        ),
+        Align(alignment: Alignment.centerRight, child: _sortMenu(context)),
+      ],
     ),
   );
 
-  Widget _sortMenu(BuildContext context) => Align(
-    alignment: Alignment.centerRight,
-    child: PopupMenuButton<_ItemSort>(
-      tooltip: appText(context).salesSortItems,
-      onSelected: (value) => setState(() => _sort = value),
-      itemBuilder: (_) => [
-        for (final option in _ItemSort.values)
-          PopupMenuItem(
-            value: option,
-            child: Text(_sortLabel(context, option)),
-          ),
-      ],
+  Widget _sortMenu(BuildContext context) => PopupMenuButton<_ItemSort>(
+    tooltip: appText(context).salesSortItems,
+    onSelected: (value) => setState(() => _sort = value),
+    itemBuilder: (_) => [
+      for (final option in _ItemSort.values)
+        PopupMenuItem(value: option, child: Text(_sortLabel(context, option))),
+    ],
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: AppSpace.target,
+        minHeight: AppSpace.target,
+      ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.lg,
-          vertical: AppSpace.sm,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.sort_outlined),
             const SizedBox(width: AppSpace.xs),
-            Text(_sortLabel(context, _sort)),
+            Text(
+              _sortLabel(context, _sort),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ],
         ),
       ),
@@ -235,13 +227,20 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
         borderRadius: AppSpace.card,
         onTap: () => _showItemTransactions(item),
         child: Padding(
-          padding: AppSpace.page,
+          padding: const EdgeInsets.all(AppSpace.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Expanded(child: Text(item.name, style: AppType.row)),
+                  Expanded(
+                    child: Text(
+                      item.name,
+                      style: AppType.row,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   AppBadge(
                     label: appText(context).countUnits(item.quantity),
                     foreground: AppColors.info,
@@ -267,7 +266,10 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
                           appText(context).salesItemSales,
                           style: AppType.secondary,
                         ),
-                        MoneyText(item.amount),
+                        _compactMoney(
+                          item.amount,
+                          AppColors.moneyNetSalesLight,
+                        ),
                       ],
                     ),
                   ),
@@ -280,7 +282,28 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
                             appText(context).salesEstimatedProfit,
                             style: AppType.secondary,
                           ),
-                          MoneyText(profit),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                profit < 0
+                                    ? Icons.trending_down_outlined
+                                    : Icons.trending_up_outlined,
+                                size: 18,
+                                color: profit < 0
+                                    ? AppColors.moneyExpenseLight
+                                    : AppColors.moneyProfitLight,
+                              ),
+                              const SizedBox(width: AppSpace.xs),
+                              _compactMoney(
+                                profit,
+                                profit < 0
+                                    ? AppColors.moneyExpenseLight
+                                    : AppColors.moneyProfitLight,
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -291,6 +314,16 @@ class _AdminItemsSoldListState extends ConsumerState<AdminItemsSoldList> {
         ),
       ),
     ),
+  );
+
+  Widget _compactMoney(int centavos, Color color) => Text(
+    pesos(centavos),
+    style: AppType.money.copyWith(
+      fontSize: AppType.chip.fontSize,
+      color: color,
+    ),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
   );
 
   Widget _empty({

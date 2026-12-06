@@ -24,6 +24,7 @@ class AppTextField extends StatelessWidget {
     this.enableSuggestions = true,
     this.textCapitalization = TextCapitalization.none,
     this.autofocus = false,
+    this.showLabel = true,
   });
 
   final String label;
@@ -42,13 +43,16 @@ class AppTextField extends StatelessWidget {
   final bool enableSuggestions;
   final TextCapitalization textCapitalization;
   final bool autofocus;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      ExcludeSemantics(child: Text(label, style: AppType.row)),
-      const SizedBox(height: AppSpace.xs),
+      if (showLabel) ...[
+        ExcludeSemantics(child: Text(label, style: AppType.row)),
+        const SizedBox(height: AppSpace.xs),
+      ],
       Semantics(
         label: label,
         child: TextField(
@@ -136,6 +140,7 @@ class AppSearchField extends StatelessWidget {
     this.controller,
     this.onChanged,
     this.enabled = true,
+    this.showLabel = true,
   });
 
   final String label;
@@ -143,6 +148,7 @@ class AppSearchField extends StatelessWidget {
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
   final bool enabled;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) => AppTextField(
@@ -152,6 +158,7 @@ class AppSearchField extends StatelessWidget {
     controller: controller,
     onChanged: onChanged,
     enabled: enabled,
+    showLabel: showLabel,
   );
 }
 

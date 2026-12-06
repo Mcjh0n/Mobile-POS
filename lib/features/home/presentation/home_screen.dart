@@ -32,7 +32,7 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = appText(context);
-    final products = ref.watch(inventoryProductsProvider);
+    final products = ref.watch(homeLowStockProvider);
     final admin = ref.watch(sessionProvider)?.isAdmin == true;
     final day = localDay(DateTime.now());
     final cashierRecent = cashierSalesProvider(
@@ -100,7 +100,7 @@ class HomeScreen extends ConsumerWidget {
           action: AppButton(
             label: l10n.homeMore,
             kind: AppButtonKind.text,
-            onPressed: () => showLowStockAlerts(context),
+            onPressed: () => context.go('/inventory?stock=low'),
           ),
         ),
         products.when(
@@ -108,10 +108,10 @@ class HomeScreen extends ConsumerWidget {
           loading: LoadingSkeleton.new,
           error: (_, _) => ErrorState(
             message: l10n.homeCouldNotLoadInventory,
-            retry: () => ref.invalidate(inventoryProductsProvider),
+            retry: () => ref.invalidate(homeLowStockProvider),
           ),
           data: (items) {
-            final low = items.where((item) => item.isLow).take(3);
+            final low = items;
             if (low.isEmpty) {
               return _HomeEmpty(
                 message: l10n.homeNoLowStockItems,
@@ -184,6 +184,7 @@ class _HomeHero extends ConsumerWidget {
             retry: () => ref.invalidate(provider),
           ),
           data: (report) {
+            final profit = report.adminProfit;
             final expenses = ref
                 .watch(expenseTotalProvider((start: day, end: day)))
                 .asData
@@ -200,10 +201,30 @@ class _HomeHero extends ConsumerWidget {
               label: l10n.homeSalesToday,
               centavos: report.total,
               details: [
-                if (report.adminProfit case final profit?)
-                  (l10n.homeProfitToday, profit.profit),
-                if (expenses != null) (l10n.homeExpensesToday, expenses),
-                if (value != null) (l10n.homeInventoryValue, value.cost),
+                if (profit != null)
+                  FinancialMetric(
+                    label: l10n.homeProfitToday,
+                    centavos: profit.profit,
+                    tone: FinancialTone.profit,
+                  ),
+                if (expenses != null)
+                  FinancialMetric(
+                    label: l10n.homeExpensesToday,
+                    centavos: expenses,
+                    tone: FinancialTone.expenses,
+                  ),
+                if (profit != null && expenses != null)
+                  FinancialMetric(
+                    label: l10n.salesNetAfterExpenses,
+                    centavos: profit.profit - expenses,
+                    tone: FinancialTone.netAfterExpenses,
+                  ),
+                if (value != null)
+                  FinancialMetric(
+                    label: l10n.homeInventoryValue,
+                    centavos: value.cost,
+                    tone: FinancialTone.neutral,
+                  ),
               ],
             );
           },
